@@ -86,9 +86,11 @@ namespace OsuVR
             tabButtons = new Button[keys.Length];
             for (int i = 0; i < keys.Length; i++)
                 CreateTabButton(tabs, i, keys[i], labels[i]);
+            MenuReveal.Fade(tabs);
 
             var well = MenuPageStyle.Rect(container, "SettingsWell", 28, 64, 604, 342);
-            SongSelectionStyle.Fill(well, new Color32(14, 12, 21, 86));
+            SongSelectionStyle.Fill(well, new Color32(14, 12, 21, 110));
+            MainMenuStyle.Stroke(well, 0, 12, 0, 94, MainMenuStyle.DimRule);
             settingsScrollRect = MenuPageStyle.Scroll(
                 container,
                 "ContentArea",
@@ -139,6 +141,7 @@ namespace OsuVR
                 pages[i].BuildContent(panel, tempSettings, 0);
                 pagePanels[i] = panel;
                 panel.gameObject.SetActive(i == 0);
+                MenuReveal.Fade(panel, 0.025f, 0.19f);
             }
 
             var bottom = MenuPageStyle.Rect(container, "BottomButtons", 60, 425, 540, 50);
@@ -165,11 +168,12 @@ namespace OsuVR
                 end: 0.61f
             );
             var reset = CreateBottomButton(bottom, "Reset", "ui_reset", OnResetClicked);
-            MainMenuStyle.StyleButton(
+            MainMenuStyle.StyleAction(
                 reset,
                 Color.Lerp(MainMenuStyle.Control, MainMenuStyle.RoseSurface, 0.5f),
                 MainMenuStyle.Rose
             );
+            MenuReveal.Fade(bottom, 0.06f);
             currentTabIndex = 0;
             UpdateTabVisuals();
             StartCoroutine(NotifyRayControllerNextFrame());

@@ -126,7 +126,15 @@ namespace OsuVR
             versionRule.a = 0.46f;
             MainMenuStyle.HeaderSeam(container, 54, 28, 0.81f, versionRule);
 
-            MenuPageStyle.Scroll(container, "ContentArea", 28, 68, 604, 338, out var content);
+            var reading = MenuPageStyle.Scroll(
+                container,
+                "ContentArea",
+                28,
+                68,
+                604,
+                338,
+                out var content
+            );
             var layout = content.gameObject.AddComponent<VerticalLayoutGroup>();
             layout.padding = new RectOffset(8, 10, 4, 12);
             layout.spacing = 6;
@@ -134,6 +142,8 @@ namespace OsuVR
             layout.childForceExpandWidth = true;
             layout.childForceExpandHeight = false;
             BuildSections(content);
+            MenuReveal.Fade(header);
+            MenuReveal.Fade(reading.transform, 0.06f, 0.28f);
 
             var bottom = MenuPageStyle.Rect(container, "BottomButtons", 28, 425, 604, 50);
             var bottomLayout = bottom.gameObject.AddComponent<HorizontalLayoutGroup>();
@@ -151,7 +161,10 @@ namespace OsuVR
                 }
             );
             MainMenuStyle.StyleButton(back, new Color32(28, 24, 38, 203));
-            MainMenuStyle.HorizontalRule((RectTransform)back.transform, 0, MainMenuStyle.DimRule);
+            var footer = (RectTransform)back.transform;
+            MainMenuStyle.HorizontalRule(footer, 0, MainMenuStyle.DimRule, end: 0.84f);
+            MainMenuStyle.HorizontalRule(footer, 4, versionRule, start: 0.86f, end: 0.97f);
+            MenuReveal.Fade(bottom, 0.10f);
             MenuControlSound.Watch(back, "Credits/Back", hoverSound);
             StartCoroutine(NotifyRayControllerNextFrame());
         }

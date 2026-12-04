@@ -143,6 +143,8 @@ namespace OsuVR
                 { "ui_length", new[] { "Length", "时长", "長さ" } },
                 { "ui_difficulty", new[] { "Difficulty", "难度", "難易度" } },
                 { "ui_mapper", new[] { "Mapper", "谱师", "マッパー" } },
+                { "ui_spinner_prepare", new[] { "SPINNER READY", "转盘预备", "スピナー準備" } },
+                { "ui_spinner_spin", new[] { "SPIN", "画圈旋转", "回して！" } },
                 { "ui_spinner_bonus", new[] { "Spinner Bonus", "转盘奖励", "スピナーボーナス" } },
                 { "ui_max", new[] { "MAX", "MAX", "MAX" } },
                 { "ui_tab_controller", new[] { "Controller", "控制器", "コントローラー" } },

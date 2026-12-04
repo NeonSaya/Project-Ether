@@ -38,6 +38,9 @@ namespace OsuVR
         private float searchDeadline;
         private int visibleCount;
         private int totalCount;
+        private string shownMapPath;
+        private MenuReveal statReveal;
+        private MenuReveal difficultyReveal;
         private readonly Dictionary<TextMeshProUGUI, string> labels =
             new Dictionary<TextMeshProUGUI, string>();
         private readonly List<Button[]> filterRows = new List<Button[]>();
@@ -160,6 +163,7 @@ namespace OsuVR
                 }
             }
             SongSelectionStyle.AddScrollbar(scroll, "SongLibraryScrollbar");
+            MenuReveal.Fade(left, 0.02f);
             var listLayout = owner.listContent.GetComponent<VerticalLayoutGroup>();
             if (listLayout != null)
             {
@@ -228,6 +232,7 @@ namespace OsuVR
                 keyboard?.Close();
             });
             MenuControlSound.Input(search);
+            MainMenuStyle.HorizontalRule(root, 43, MainMenuStyle.DimRule, 12, end: 0.86f);
             SongSelectionStyle.Button(
                 root,
                 "ClearSearch",
@@ -314,7 +319,7 @@ namespace OsuVR
             SongSelectionStyle.Place(text.rectTransform, 14, 8, 280, 34);
             text.color = MainMenuStyle.Foreground;
             Bind(text, heading);
-            MainMenuStyle.HorizontalRule(menu, 43, MainMenuStyle.DimRule, 14);
+            MainMenuStyle.HeaderSeam(menu, 43, 14, height < 300 ? 0.37f : 0.72f);
             SongSelectionStyle.Button(
                 menu,
                 "Close",
@@ -329,6 +334,7 @@ namespace OsuVR
                 MenuCue.Back
             );
             menu.gameObject.SetActive(false);
+            MenuReveal.Fade(menu, duration: 0.16f);
             return menu;
         }
 
@@ -469,6 +475,16 @@ namespace OsuVR
         private void StyleDetails(RectTransform info)
         {
             SongSelectionStyle.Fill(info, Color.clear);
+            // 在详情左侧衬托标题和元数据，渐隐于原曲绘。
+            var shade = SongSelectionStyle.Rect(info, "DetailContrastShade", 0, 0, 550, 306);
+            shade.SetAsFirstSibling();
+            var dark = MainMenuStyle.Surface;
+            dark.a = 0.62f;
+            var transparent = dark;
+            transparent.a = 0;
+            var shadeGraphic = shade.gameObject.AddComponent<SongSelectionBackdropGraphic>();
+            shadeGraphic.Configure(dark, transparent, start: 0.34f, featherSize: 26);
+
             var header = info.Find("HeaderBar");
             if (header != null)
                 header.gameObject.SetActive(false);
@@ -503,6 +519,7 @@ namespace OsuVR
             var statsColor = MainMenuStyle.Surface;
             statsColor.a = 0.92f;
             SongSelectionStyle.Fill(stats, statsColor);
+            statReveal = MenuReveal.Fade(stats, 0.025f, 0.17f);
             var horizontal = stats.GetComponent<HorizontalLayoutGroup>();
             if (horizontal != null)
                 horizontal.enabled = false;
@@ -532,6 +549,8 @@ namespace OsuVR
                 value.rectTransform.anchorMax = new Vector2(1, 1);
                 value.rectTransform.sizeDelta = new Vector2(-8, 44);
                 SongSelectionStyle.ConfigureText(value, 24, TextAlignmentOptions.Center);
+                if (MainMenuStyle.DisplayFont != null)
+                    value.font = MainMenuStyle.DisplayFont;
             }
             PlaceDivider(info.Find("Divider1"), 146, joint: 0.57f);
             PlaceDivider(info.Find("Divider2"), 248, 0.54f);
@@ -558,9 +577,12 @@ namespace OsuVR
                 new Vector2(334, 44)
             );
             owner.difficultyDropdownContainer = difficultyScroll.content;
+            difficultyReveal = MenuReveal.Fade(difficultyScroll.content, 0.04f, 0.18f);
             metadata = SongSelectionStyle.Label(info, "MapMetadata", font, 14);
             SongSelectionStyle.Place(metadata.rectTransform, 24, 114, 702, 28);
             metadata.color = MainMenuStyle.Muted;
+            MenuReveal.Fade(owner.titleText.rectTransform);
+            MenuReveal.Fade(owner.artistText.rectTransform, 0.035f);
         }
 
         private void StyleMods()
@@ -580,6 +602,8 @@ namespace OsuVR
                 28,
                 TextAlignmentOptions.MidlineRight
             );
+            if (MainMenuStyle.DisplayFont != null)
+                owner.multiplierText.font = MainMenuStyle.DisplayFont;
             SongSelectionStyle.Place(owner.activeModsText.rectTransform, 24, 64, 500, 32);
             SongSelectionStyle.ConfigureText(owner.activeModsText, 15);
             owner.activeModsText.color = MainMenuStyle.Muted;
@@ -604,6 +628,7 @@ namespace OsuVR
                 new Vector2(334, 108)
             );
             owner.modButtonContainer = scroll.content;
+            MenuReveal.Fade(panel);
         }
 
         private ScrollRect MakeGridScroll(
@@ -750,6 +775,7 @@ namespace OsuVR
                 controller.button = controller.GetComponent<Button>();
             controller.SetSelected(selected);
             MainMenuStyle.StyleChoice(controller.button, selected);
+            SetModSelectionMark(controller.transform, selected);
             var icon = controller.GetComponentInChildren<ModSymbolGraphic>(true);
             if (icon == null)
             {
@@ -766,6 +792,7 @@ namespace OsuVR
                 icon.SetMod(type);
             }
             icon.color = selected ? MainMenuStyle.Cyan : MainMenuStyle.Rule;
+            controller.GetComponent<MenuControlSound>()?.SetVisual(icon.rectTransform);
             if (controller.shortNameText != null)
             {
                 SongSelectionStyle.Place(controller.shortNameText.rectTransform, 14, 51, 64, 30);
@@ -791,6 +818,18 @@ namespace OsuVR
                 controller.descriptionText.enableWordWrapping = true;
                 controller.descriptionText.color = MainMenuStyle.Muted;
             }
+        }
+
+        private static void SetModSelectionMark(Transform card, bool selected)
+        {
+            var mark = card.Find("ModSelectedMark") as RectTransform;
+            if (mark == null)
+            {
+                mark = SongSelectionStyle.Rect(card, "ModSelectedMark", 6, 25, 20, 16);
+                MainMenuStyle.Stroke(mark, 2, 8, 7, 13, MainMenuStyle.Foreground, 1.75f);
+                MainMenuStyle.Stroke(mark, 7, 13, 18, 2, MainMenuStyle.Foreground, 1.75f);
+            }
+            mark.gameObject.SetActive(selected);
         }
 
         private void LateUpdate()
@@ -830,6 +869,12 @@ namespace OsuVR
         public void RefreshSelected(BeatmapMetadata map)
         {
             RefreshBackground();
+            if (shownMapPath != map?.OsuFilePath)
+            {
+                shownMapPath = map?.OsuFilePath;
+                statReveal?.Play();
+                difficultyReveal?.Play();
+            }
             bool favorite = map != null && owner.IsFavorite(map.FolderPath);
             selectedFavorite.interactable = map != null;
             var favoriteLabel = selectedFavorite.GetComponentInChildren<TextMeshProUGUI>();

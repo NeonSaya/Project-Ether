@@ -96,7 +96,10 @@ namespace OsuVR
             public string path; // .osu 绝对路径
             public long lastWriteTicks; // LastWriteTimeUtc.Ticks (文件最后写入时间戳)
             public long fileSize;
-            public BeatmapMetadata meta; // null = 已知无效（坏谱/非 osu! 模式）
+
+            // JsonUtility 会把内联的 null 元数据读成默认对象，必须显式保留解析状态。
+            public bool isValid;
+            public BeatmapMetadata meta;
         }
 
         [Serializable]
@@ -106,7 +109,7 @@ namespace OsuVR
             public List<SongIndexEntry> entries = new List<SongIndexEntry>();
         }
 
-        private const int IndexCacheVersion = 3; // 解析逻辑变更时 +1，使旧缓存自动失效重建
+        private const int IndexCacheVersion = 4; // 版本 3 无法区分默认元数据和无效谱面
         private static string IndexCachePath =>
             Path.Combine(Application.persistentDataPath, "song_index.json");
 
@@ -165,19 +168,21 @@ namespace OsuVR
 
                     if (!hit)
                     {
+                        var metadata = ParseHeader(osuFile);
                         entry = new SongIndexEntry
                         {
                             path = osuFile,
                             lastWriteTicks = fi.LastWriteTimeUtc.Ticks,
                             fileSize = fi.Length,
-                            meta = ParseHeader(osuFile), // 坏谱/非 osu! 模式返回 null（负缓存）
+                            isValid = metadata != null,
+                            meta = metadata,
                         };
                         dirty = true;
                     }
 
                     newEntries.Add(entry);
 
-                    if (entry.meta == null)
+                    if (!entry.isValid || entry.meta == null || entry.meta.Mode != 0)
                         continue; // 已知无效，不入列表
 
                     entry.meta.FolderPath = dir;
@@ -471,13 +476,14 @@ namespace OsuVR
                     meta.PreviewTime = preview;
                     break;
                 case "Mode":
-                    int.TryParse(
+                    meta.Mode = int.TryParse(
                         value,
                         NumberStyles.Integer,
                         CultureInfo.InvariantCulture,
                         out int mode
-                    );
-                    meta.Mode = mode;
+                    )
+                        ? mode
+                        : -1;
                     break;
             }
         }

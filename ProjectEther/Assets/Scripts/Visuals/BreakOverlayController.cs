@@ -236,6 +236,7 @@ namespace OsuVR
             remainingText = CreateText(60f, 104f);
             remainingText.name = "RemainingTime";
             remainingText.fontStyle = FontStyles.Bold;
+            remainingText.color = MainMenuStyle.Foreground;
             remainingText.rectTransform.anchoredPosition = new Vector2(0f, 44f);
 
             leftArrow = CreateText(46f, 80f);
@@ -254,7 +255,7 @@ namespace OsuVR
             progressBar = UILayoutHelper.CreatePanel(
                 content,
                 "RemainingProgress",
-                new Color(0.65f, 0.87f, 1f, 0.95f),
+                MainMenuStyle.Cyan,
                 ProgressWidth,
                 ProgressHeight
             );
@@ -264,7 +265,7 @@ namespace OsuVR
 
             accuracyText = CreateText(26f, 50f);
             accuracyText.name = "AccuracyAndRank";
-            accuracyText.color = new Color(0.85f, 0.89f, 0.95f, 0.9f);
+            accuracyText.color = MainMenuStyle.Muted;
             accuracyText.rectTransform.anchoredPosition = new Vector2(0f, -64f);
         }
 

@@ -255,7 +255,7 @@ namespace OsuVR
             var handleImg = handleGo.AddComponent<Image>();
             handleImg.color = new Color(0.8f, 0.85f, 0.95f, 1f);
 
-            var slider = sliderGo.AddComponent<Slider>();
+            var slider = sliderGo.AddComponent<AudioOffsetSlider>();
             slider.fillRect = fillRt;
             slider.handleRect = handleRt;
             slider.targetGraphic = handleImg;

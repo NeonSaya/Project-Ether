@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
@@ -36,8 +37,14 @@ namespace OsuVR
         [SerializeField]
         private bool optionKey;
 
+        [SerializeField]
+        private RectTransform visual;
+
         private MenuCue buttonCue;
         private HashSet<PointerEventData> hovering;
+        private Coroutine visualMotion;
+        private Vector3 visualRestScale;
+        private float pressedUntil;
 
         internal static MenuControlSound Watch(
             Selectable control,
@@ -51,7 +58,20 @@ namespace OsuVR
             feedback.control = control;
             feedback.key = key ?? $"{control.transform.parent?.name}/{control.name}";
             feedback.hover = hoverClip;
+            if (control is Button && control is not MainMenuButton && feedback.visual == null)
+                feedback.SetVisual(
+                    control.GetComponentInChildren<TextMeshProUGUI>(true)?.rectTransform
+                );
             return feedback;
+        }
+
+        internal void SetVisual(RectTransform target)
+        {
+            if (visual == target)
+                return;
+            visual = target;
+            if (visual != null)
+                visualRestScale = visual.localScale;
         }
 
         internal static void Button(
@@ -113,20 +133,84 @@ namespace OsuVR
                 return;
             hovering ??= new HashSet<PointerEventData>();
             if (hovering.Add(eventData) && hovering.Count == 1)
+            {
                 MenuSounds.Play(MenuCue.Focus, SoundKey(), hover);
+                UpdateVisual();
+            }
         }
 
-        public void OnPointerExit(PointerEventData eventData) => hovering?.Remove(eventData);
+        public void OnPointerExit(PointerEventData eventData)
+        {
+            if (hovering?.Remove(eventData) == true && hovering.Count == 0)
+                UpdateVisual();
+        }
 
         public void OnPointerClick(PointerEventData eventData)
         {
-            if (eventData.button == PointerEventData.InputButton.Left)
-                PlayPointer();
+            if (eventData.button != PointerEventData.InputButton.Left)
+                return;
+            PlayPointer();
+            PulseVisual();
         }
 
-        public void OnSubmit(BaseEventData eventData) => PlayPointer();
+        public void OnSubmit(BaseEventData eventData)
+        {
+            PlayPointer();
+            PulseVisual();
+        }
 
-        private void OnDisable() => hovering?.Clear();
+        private void OnDisable()
+        {
+            hovering?.Clear();
+            if (visualMotion != null)
+                StopCoroutine(visualMotion);
+            visualMotion = null;
+            pressedUntil = 0f;
+            if (visual != null)
+                visual.localScale = visualRestScale;
+        }
+
+        private void PulseVisual()
+        {
+            if (visual == null || !CanPlay())
+                return;
+            pressedUntil = Time.unscaledTime + 0.085f;
+            UpdateVisual();
+        }
+
+        private void UpdateVisual()
+        {
+            if (visual != null && visualMotion == null && isActiveAndEnabled)
+                visualMotion = StartCoroutine(AnimateVisual());
+        }
+
+        private IEnumerator AnimateVisual()
+        {
+            // 射线点击同帧抬起时也给一次短促反馈。缩放只作用于不参与布局的图文。
+            do
+            {
+                yield return null;
+                if (visual == null)
+                    break;
+                bool pressed = CanPlay() && Time.unscaledTime < pressedUntil;
+                float scale =
+                    pressed ? 0.95f
+                    : CanPlay() && hovering?.Count > 0 ? 1.025f
+                    : 1f;
+                Vector3 target = visualRestScale * scale;
+                visual.localScale = Vector3.MoveTowards(
+                    visual.localScale,
+                    target,
+                    Time.unscaledDeltaTime * (pressed ? 2.8f : 1.4f)
+                );
+                if (!pressed && visual.localScale == target)
+                {
+                    visual.localScale = target;
+                    break;
+                }
+            } while (true);
+            visualMotion = null;
+        }
 
         private void PlayButton()
         {

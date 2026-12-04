@@ -197,6 +197,8 @@ namespace OsuVR
 
         internal static void Slider(Slider slider, bool standalone = false)
         {
+            const float handleWidth = 12f;
+            var offsetSlider = slider as AudioOffsetSlider;
             if (!standalone)
             {
                 var row = (RectTransform)slider.transform.parent;
@@ -213,6 +215,8 @@ namespace OsuVR
             var rootImage = slider.GetComponent<Image>() ?? slider.gameObject.AddComponent<Image>();
             rootImage.color = Color.clear;
             rootImage.raycastTarget = true;
+            if (offsetSlider != null)
+                rootImage.canvasRenderer.cullTransparentMesh = false;
             var background = (RectTransform)slider.transform.Find("Background");
             var fillArea = (RectTransform)slider.transform.Find("Fill Area");
             foreach (var track in new[] { background, fillArea })
@@ -235,16 +239,34 @@ namespace OsuVR
             var fill = slider.fillRect.GetComponent<Image>();
             fill.color = Color.clear;
             fill.raycastTarget = false;
-            // 轨道和填充只换显示层，仍由 Slider 的原有矩形决定进度。
-            SliderRail(background, MainMenuStyle.Control).SetAsFirstSibling();
-            SliderRail(slider.fillRect, MainMenuStyle.Cyan);
+            if (offsetSlider != null)
+            {
+                // 细轨与柄的行程同宽，避免满值时填充越过柄中心。
+                background.sizeDelta = new Vector2(-handleWidth, 8);
+                var rail = SliderRail(background, MainMenuStyle.DimRule);
+                rail.sizeDelta = new Vector2(0, 2);
+                rail.SetAsFirstSibling();
+                var range = SliderRail(background, MainMenuStyle.Cyan);
+                range.name = "OffsetRange";
+                var zero = Rect(background, "ZeroTick", 0, 0, 2, 30);
+                zero.pivot = Vector2.one * 0.5f;
+                zero.anchoredPosition = Vector2.zero;
+                SongSelectionStyle.Fill(zero, MainMenuStyle.Rule);
+                offsetSlider.SetCenteredTrack(range.GetComponent<Image>(), zero);
+            }
+            else
+            {
+                // 常规滑条仍由 Slider 的原有矩形决定进度。
+                SliderRail(background, MainMenuStyle.Control).SetAsFirstSibling();
+                SliderRail(slider.fillRect, MainMenuStyle.Cyan);
+            }
             var handleArea = (RectTransform)slider.handleRect.parent;
             // Slider.UpdateVisuals 会把柄的纵向锚点重设为全拉伸，因此由父区域限定高度。
             handleArea.anchorMin = new Vector2(0, 0.5f);
             handleArea.anchorMax = new Vector2(1, 0.5f);
             handleArea.anchoredPosition = Vector2.zero;
-            handleArea.sizeDelta = new Vector2(-12, 24);
-            slider.handleRect.sizeDelta = new Vector2(12, 0);
+            handleArea.sizeDelta = new Vector2(-handleWidth, 24);
+            slider.handleRect.sizeDelta = new Vector2(handleWidth, 0);
             var handle = slider.handleRect.GetComponent<Image>();
             handle.color = MainMenuStyle.Foreground;
             slider.targetGraphic = handle;

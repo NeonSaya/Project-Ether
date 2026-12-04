@@ -14,6 +14,9 @@ namespace OsuVR
     [RequireComponent(typeof(Canvas), typeof(HUDFollower), typeof(GraphicRaycaster))]
     public sealed class IntroSkipOverlay : MonoBehaviour
     {
+        private const float IdleAlpha = 0.28f;
+        private const float IdleForegroundAlpha = 0.9f;
+
         [SerializeField]
         private RhythmGameManager gameManager;
 
@@ -22,6 +25,10 @@ namespace OsuVR
 
         private Canvas overlayCanvas;
         private CanvasGroup group;
+        private FeatheredShadowGraphic backing;
+        private Image buttonFace;
+        private Material labelOutline;
+        private Material iconOutline;
         private RectTransform content;
         private RectTransform progress;
         private Button skipButton;
@@ -53,6 +60,14 @@ namespace OsuVR
         {
             LocalizationManager.OnLanguageChanged -= UpdateLabels;
             HideImmediately();
+        }
+
+        private void OnDestroy()
+        {
+            if (labelOutline != null)
+                Destroy(labelOutline);
+            if (iconOutline != null)
+                Destroy(iconOutline);
         }
 
         private void Update()
@@ -87,10 +102,10 @@ namespace OsuVR
             // 仅刚出现的半秒防误触；闲置时仍留淡提示，避免不可见的点击区域。
             bool armed = available && Time.unscaledTime - shownAt >= 0.5f;
             float targetAlpha = available
-                ? (hoverCount > 0 || Time.unscaledTime - shownAt < 1.5f ? 1f : 0.28f)
+                ? (hoverCount > 0 || Time.unscaledTime - shownAt < 1.5f ? 1f : IdleAlpha)
                 : 0f;
             alpha = Mathf.MoveTowards(alpha, targetAlpha, Time.unscaledDeltaTime / 0.25f);
-            group.alpha = alpha;
+            ApplyOpacity();
             group.interactable = armed;
             group.blocksRaycasts = armed && alpha >= 0.1f;
             skipButton.interactable = armed;
@@ -116,6 +131,18 @@ namespace OsuVR
                 RequestSkip();
         }
 
+        private void ApplyOpacity()
+        {
+            // 底面在闲置时淡出，字和细线保留足够亮度；两者沿用同一段淡入淡出时序。
+            float backingAlpha = Mathf.InverseLerp(IdleAlpha, 1f, alpha);
+            group.alpha =
+                alpha <= IdleAlpha
+                    ? IdleForegroundAlpha * (alpha / IdleAlpha)
+                    : Mathf.Lerp(IdleForegroundAlpha, 1f, backingAlpha);
+            buttonFace.color = new Color(1f, 1f, 1f, backingAlpha);
+            backing.canvasRenderer.SetAlpha(backingAlpha);
+        }
+
         private void RequestSkip()
         {
             if (!group.interactable || gameManager == null || !gameManager.TrySkipIntro())
@@ -136,7 +163,7 @@ namespace OsuVR
                 overlayCanvas.enabled = false;
             if (group != null)
             {
-                group.alpha = 0f;
+                ApplyOpacity();
                 group.interactable = false;
                 group.blocksRaycasts = false;
             }
@@ -170,9 +197,11 @@ namespace OsuVR
             );
             shadowObject.transform.SetParent(content, false);
             shadowObject.GetComponent<RectTransform>().sizeDelta = new Vector2(520f, 240f);
-            var shadow = shadowObject.GetComponent<FeatheredShadowGraphic>();
-            shadow.color = new Color(0f, 0f, 0f, 0.28f);
-            shadow.raycastTarget = false;
+            backing = shadowObject.GetComponent<FeatheredShadowGraphic>();
+            var shadowColor = MainMenuStyle.Surface;
+            shadowColor.a = 0.28f;
+            backing.color = shadowColor;
+            backing.raycastTarget = false;
 
             var buttonObject = new GameObject(
                 "SkipIntroButton",
@@ -183,17 +212,22 @@ namespace OsuVR
             buttonObject.transform.SetParent(content, false);
             var buttonRect = buttonObject.GetComponent<RectTransform>();
             buttonRect.sizeDelta = new Vector2(380f, 136f);
-            var background = buttonObject.GetComponent<Image>();
-            background.raycastTarget = true;
-            // 命中范围略宽于可见卡片，容忍手柄射线抖动，不需要物理碰撞体。
-            background.raycastPadding = new Vector4(-18f, -16f, -18f, -16f);
+            buttonFace = buttonObject.GetComponent<Image>();
+            buttonFace.raycastTarget = true;
+            // 闲置底面全透明时仍维持原命中范围。
+            buttonFace.canvasRenderer.cullTransparentMesh = false;
+            buttonFace.raycastPadding = new Vector4(-18f, -16f, -18f, -16f);
             skipButton = buttonObject.GetComponent<Button>();
-            skipButton.targetGraphic = background;
+            skipButton.targetGraphic = buttonFace;
             skipButton.navigation = new Navigation { mode = Navigation.Mode.None };
             var colors = skipButton.colors;
-            colors.normalColor = new Color(0.055f, 0.07f, 0.09f, 0.9f);
-            colors.highlightedColor = new Color(0.10f, 0.15f, 0.19f, 0.98f);
-            colors.pressedColor = new Color(0.18f, 0.23f, 0.26f, 1f);
+            colors.normalColor = MainMenuStyle.Surface;
+            colors.highlightedColor = MainMenuStyle.SelectedSurface;
+            colors.pressedColor = Color.Lerp(
+                MainMenuStyle.SelectedSurface,
+                MainMenuStyle.Cyan,
+                0.25f
+            );
             colors.selectedColor = colors.normalColor;
             colors.fadeDuration = 0.12f;
             skipButton.colors = colors;
@@ -211,35 +245,43 @@ namespace OsuVR
             exit.callback.AddListener(_ => hoverCount = Mathf.Max(0, hoverCount - 1));
             events.triggers.Add(exit);
 
-            label = CreateText(buttonRect, 29f, new Vector2(300f, 54f), new Vector2(-22f, 14f));
+            label = CreateText(buttonRect, 34f, new Vector2(294f, 62f), new Vector2(-25f, 14f));
             label.alignment = TextAlignmentOptions.MidlineLeft;
             label.fontStyle = FontStyles.Bold;
+            label.enableAutoSizing = true;
+            label.fontSizeMin = 27f;
+            label.fontSizeMax = 34f;
+            label.color = MainMenuStyle.Foreground;
+            labelOutline = GameplayUiStyle.OutlineHint(label);
             var icon = CreateText(buttonRect, 30f, new Vector2(52f, 54f), new Vector2(152f, 14f));
             icon.richText = false;
-            icon.fontStyle = FontStyles.Bold;
+            icon.font = MainMenuStyle.DisplayFont ?? icon.font;
+            icon.fontStyle = FontStyles.Normal;
             icon.text = ">>";
-            icon.color = new Color(1f, 0.8f, 0.5f, 1f);
+            icon.color = MainMenuStyle.Cyan;
+            iconOutline = GameplayUiStyle.OutlineHint(icon);
 
             var accent = UILayoutHelper.CreatePanel(
                 buttonRect,
                 "Accent",
-                new Color(1f, 0.78f, 0.44f, 0.85f),
-                3f,
-                86f
+                MainMenuStyle.Rose,
+                2f,
+                36f
             );
-            accent.anchoredPosition = new Vector2(-190f, 0f);
+            accent.anchoredPosition = new Vector2(-190f, 25f);
             var track = UILayoutHelper.CreatePanel(
                 buttonRect,
                 "TimeTrack",
-                new Color(1f, 1f, 1f, 0.1f),
+                MainMenuStyle.Surface,
                 344f,
-                3f
+                5f
             );
             track.anchoredPosition = new Vector2(0f, -46f);
+            UILayoutHelper.CreatePanel(track, "TimeTrackRule", MainMenuStyle.DimRule, 344f, 1f);
             progress = UILayoutHelper.CreatePanel(
                 buttonRect,
                 "TimeRemaining",
-                new Color(1f, 0.78f, 0.44f, 0.8f),
+                MainMenuStyle.Cyan,
                 344f,
                 3f
             );

@@ -1,3 +1,4 @@
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -18,6 +19,12 @@ namespace OsuVR
         internal static readonly Color SelectedSurface = new Color32(30, 47, 55, 247);
         internal static readonly Color RoseSurface = new Color32(65, 41, 56, 249);
         internal static readonly Color DimRule = new Color32(145, 156, 175, 124);
+        internal static readonly Color Amber = new Color32(232, 196, 140, 255);
+
+        private static TMP_FontAsset displayFont;
+
+        internal static TMP_FontAsset DisplayFont =>
+            displayFont ??= Resources.Load<TMP_FontAsset>("MainMenu/Oxanium Title SDF");
 
         internal static Image HorizontalRule(
             RectTransform parent,
@@ -61,7 +68,7 @@ namespace OsuVR
             tail.anchorMax = Vector2.one;
             tail.offsetMin = new Vector2(16, 4 - LineThickness);
             tail.offsetMax = new Vector2(0, 4);
-            SongSelectionStyle.Fill(tail, tailColor ?? DimRule);
+            MenuReveal.Trace(SongSelectionStyle.Fill(tail, tailColor ?? DimRule));
         }
 
         internal static void StyleButton(Button button, Color surface, Color? accent = null) =>
@@ -85,7 +92,7 @@ namespace OsuVR
                 mark.anchorMax = new Vector2(0.71f, 0);
                 mark.offsetMin = new Vector2(0, 2);
                 mark.offsetMax = new Vector2(0, 2 + LineThickness);
-                SongSelectionStyle.Fill(mark, Cyan);
+                MenuReveal.Trace(SongSelectionStyle.Fill(mark, Cyan), 0f);
             }
             if (mark != null)
                 mark.gameObject.SetActive(selected);

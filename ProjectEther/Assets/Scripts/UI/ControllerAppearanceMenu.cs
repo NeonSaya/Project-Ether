@@ -140,7 +140,7 @@ namespace OsuVR
             Label(header, "Hint", "ui_controller_appearance_hint", Left, 80, 632, 28, 15, Muted);
             Stroke(header, Left, 116, 414, 116, Rule);
             Stroke(header, 420, 116, 430, 110, Rule);
-            Stroke(header, 438, 110, CanvasWidth - Left, 110, Rule);
+            MenuReveal.Trace(Stroke(header, 438, 110, CanvasWidth - Left, 110, Rule));
 
             for (int i = 0; i < cards.Length; i++)
                 cards[i] = CreateCard(root, i);

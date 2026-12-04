@@ -24,13 +24,18 @@ namespace OsuVR
             heading = SongSelectionStyle.Label(rect, "KeyboardHeading", font, 16);
             SongSelectionStyle.Place(heading.rectTransform, 14, 8, 670, 30);
             heading.color = MainMenuStyle.Foreground;
-            MainMenuStyle.HorizontalRule(rect, 38, MainMenuStyle.DimRule, 14);
+            MainMenuStyle.HeaderSeam(rect, 38, 14, 0.28f);
             string[] rows = { "1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm,./" };
+            var numberSurface = Color.Lerp(
+                MainMenuStyle.Surface,
+                MainMenuStyle.SelectedSurface,
+                0.55f
+            );
             for (int row = 0; row < rows.Length; row++)
             for (int column = 0; column < rows[row].Length; column++)
             {
                 string key = rows[row][column].ToString();
-                SongSelectionStyle.Button(
+                var button = SongSelectionStyle.Button(
                     rect,
                     "Key_" + key,
                     key,
@@ -43,6 +48,11 @@ namespace OsuVR
                     17,
                     MenuCue.Key
                 );
+                if (row == 0)
+                {
+                    MainMenuStyle.StyleButton(button, numberSurface);
+                    button.GetComponentInChildren<TextMeshProUGUI>().color = MainMenuStyle.Muted;
+                }
             }
             paste = SongSelectionStyle.Button(
                 rect,
@@ -92,9 +102,17 @@ namespace OsuVR
                 40,
                 cue: MenuCue.Confirm
             );
-            MainMenuStyle.StyleButton(done, MainMenuStyle.SelectedSurface, MainMenuStyle.Cyan);
+            paste.GetComponentInChildren<TextMeshProUGUI>().color = MainMenuStyle.Muted;
+            MainMenuStyle.StyleButton(
+                backspace,
+                Color.Lerp(MainMenuStyle.Control, MainMenuStyle.RoseSurface, 0.60f),
+                MainMenuStyle.Rose
+            );
+            MainMenuStyle.StyleAction(done, MainMenuStyle.SelectedSurface, MainMenuStyle.Cyan);
+            done.GetComponentInChildren<TextMeshProUGUI>().fontStyle = FontStyles.Bold;
             RefreshLanguage();
             gameObject.SetActive(false);
+            MenuReveal.Fade(rect, duration: 0.17f);
         }
 
         public void Show()

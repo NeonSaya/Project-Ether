@@ -7,8 +7,6 @@ namespace OsuVR
     /// <summary>游玩 HUD 与暂停界面的显示样式，复用现有布局、热区与更新时序。</summary>
     internal static class GameplayUiStyle
     {
-        private static TMP_FontAsset displayFont;
-
         internal static void Hud(ScoreBoardController board)
         {
             var background = board.transform.Find("Background_Bar") as RectTransform;
@@ -56,6 +54,7 @@ namespace OsuVR
                 3
             );
 
+            MenuReveal.Fade(background, duration: 0.18f);
             var label = board.comboGroup?.transform.Find("Label_Combo")?.GetComponent<TMP_Text>();
             Display(board.textAcc, MainMenuStyle.Foreground);
             Display(board.textScore, MainMenuStyle.Foreground, 0.65f);
@@ -101,6 +100,7 @@ namespace OsuVR
 
             if (panel.TryGetComponent<Image>(out var background))
                 background.color = WithAlpha(MainMenuStyle.Surface, 0.94f);
+            MenuReveal.Fade(panel, duration: 0.20f);
 
             var title = panel.Find("Title")?.GetComponent<TMP_Text>();
             // 本地化组件会记住英文用的字体，并按语言切回已有的思源黑体。
@@ -147,6 +147,7 @@ namespace OsuVR
                 MainMenuStyle.Stroke(clock, 32, 118, 43, 129, MainMenuStyle.DimRule);
                 MainMenuStyle.Stroke(clock, 157, 71, 168, 82, WithAlpha(MainMenuStyle.Cyan, 0.76f));
                 MainMenuStyle.Stroke(clock, 168, 82, 168, 127, MainMenuStyle.DimRule);
+                MenuReveal.Fade(clock, duration: 0.16f);
             }
         }
 
@@ -164,8 +165,7 @@ namespace OsuVR
         {
             if (text == null)
                 return;
-            if (displayFont == null)
-                displayFont = Resources.Load<TMP_FontAsset>("MainMenu/Oxanium Title SDF");
+            var displayFont = MainMenuStyle.DisplayFont;
             if (displayFont != null)
             {
                 text.font = displayFont;
@@ -173,6 +173,25 @@ namespace OsuVR
             }
             text.color = color;
             text.characterSpacing = spacing;
+        }
+
+        // 只强化字形边缘，浅色幕布上也可读。调用方负责释放这份显示材质。
+        internal static Material OutlineHint(TextMeshProUGUI text)
+        {
+            var source = text.fontSharedMaterial;
+            if (source == null || !source.HasProperty(ShaderUtilities.ID_OutlineWidth))
+                return null;
+
+            var material = new Material(source);
+            material.SetColor(ShaderUtilities.ID_OutlineColor, MainMenuStyle.Surface);
+            material.SetFloat(ShaderUtilities.ID_OutlineWidth, 0.44f);
+            material.SetFloat(ShaderUtilities.ID_FaceDilate, 0.34f);
+            var keyword = material.shader.keywordSpace.FindKeyword(ShaderUtilities.Keyword_Outline);
+            if (keyword.isValid)
+                material.EnableKeyword(keyword);
+            text.fontSharedMaterial = material;
+            text.UpdateMeshPadding();
+            return material;
         }
 
         private static Color WithAlpha(Color color, float alpha) =>

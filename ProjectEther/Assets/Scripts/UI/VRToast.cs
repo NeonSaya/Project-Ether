@@ -170,10 +170,11 @@ namespace OsuVR
                 }
 
                 float fadeStart = _duration * 0.6f;
+                float emerge = MenuReveal.EaseOut(_elapsed / Mathf.Min(0.13f, fadeStart));
                 float alpha =
                     _elapsed > fadeStart
                         ? 1f - (_elapsed - fadeStart) / (_duration - fadeStart)
-                        : 1f;
+                        : Mathf.Lerp(0.65f, 1f, emerge);
                 _tmp.color = new Color(_color.r, _color.g, _color.b, _color.a * alpha);
             }
         }
