@@ -102,7 +102,6 @@ namespace OsuVR
                             OffsetFormat,
                             newVal
                         );
-                    PlayClickSound();
                 }
             );
 

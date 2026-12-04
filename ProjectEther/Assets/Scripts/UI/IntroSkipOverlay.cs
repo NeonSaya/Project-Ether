@@ -120,6 +120,7 @@ namespace OsuVR
         {
             if (!group.interactable || gameManager == null || !gameManager.TrySkipIntro())
                 return;
+            MenuSounds.Play(MenuCue.Confirm, "Game/SkipIntro");
             group.interactable = false;
             group.blocksRaycasts = false;
             skipButton.interactable = false;
@@ -200,7 +201,11 @@ namespace OsuVR
 
             var events = buttonObject.AddComponent<EventTrigger>();
             var enter = new EventTrigger.Entry { eventID = EventTriggerType.PointerEnter };
-            enter.callback.AddListener(_ => hoverCount++);
+            enter.callback.AddListener(_ =>
+            {
+                if (hoverCount++ == 0 && skipButton.IsInteractable())
+                    MenuSounds.Play(MenuCue.Focus, "Game/SkipIntro");
+            });
             events.triggers.Add(enter);
             var exit = new EventTrigger.Entry { eventID = EventTriggerType.PointerExit };
             exit.callback.AddListener(_ => hoverCount = Mathf.Max(0, hoverCount - 1));

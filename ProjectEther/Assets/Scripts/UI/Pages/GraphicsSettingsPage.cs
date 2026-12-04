@@ -78,7 +78,6 @@ namespace OsuVR
                             PercentFormat,
                             100f
                         );
-                    PlayClickSound();
                 }
             );
 
@@ -103,7 +102,6 @@ namespace OsuVR
                     int aaValue = AaIndexToValue[Mathf.Clamp(v, 0, AaIndexToValue.Length - 1)];
                     tempSettings.antiAliasing = aaValue;
                     SettingsManager.Instance.SetAntiAliasing(aaValue);
-                    PlayClickSound();
                 }
             );
 #endif
@@ -156,7 +154,6 @@ namespace OsuVR
                 {
                     tempSettings.showFps = v;
                     SettingsManager.Instance.SetShowFps(v);
-                    PlayClickSound();
                 }
             );
 
@@ -173,7 +170,6 @@ namespace OsuVR
                     SettingsManager.Instance.Settings.enableStoryboard = v;
                     SettingsManager.Instance.SaveSettings();
                     HolographicScreenManager.Instance?.OnSettingsChanged();
-                    PlayClickSound();
                 }
             );
 
@@ -188,7 +184,6 @@ namespace OsuVR
                     SettingsManager.Instance.Settings.enableStoryboardPlayback = v;
                     SettingsManager.Instance.SaveSettings();
                     HolographicScreenManager.Instance?.OnSettingsChanged();
-                    PlayClickSound();
                 }
             );
 

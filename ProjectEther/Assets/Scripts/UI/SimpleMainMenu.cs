@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using static OsuVR.MainMenuStyle;
 
 namespace OsuVR
 {
@@ -21,21 +22,12 @@ namespace OsuVR
         private const float CanvasScale = 0.0025f;
         private const float Left = 84f;
         private const float DividerY = 142f;
-        private const float LineThickness = 1.1f;
         private const float RevealDuration = 0.36f;
-
-        private static readonly Color Foreground = new Color32(243, 242, 247, 255);
-        private static readonly Color Muted = new Color32(193, 189, 205, 255);
-        private static readonly Color Rule = new Color32(148, 173, 181, 225);
-        private static readonly Color Cyan = new Color32(102, 205, 211, 255);
-        private static readonly Color Rose = new Color32(207, 152, 176, 255);
 
         private readonly List<RectTransform> lines = new();
         private readonly List<MainMenuButton> buttons = new(5);
         private Canvas rootCanvas;
         private CanvasGroup headerGroup;
-        private AudioSource audioSource;
-        private AudioClip defaultFeedback;
         private ControllerAppearanceMenu controllerAppearanceMenu;
         private LocalizedText controllerAppearanceName;
         private RawImage controllerPreview;
@@ -101,11 +93,6 @@ namespace OsuVR
 
         private void BuildUI()
         {
-            audioSource = gameObject.AddComponent<AudioSource>();
-            audioSource.playOnAwake = false;
-            audioSource.spatialBlend = 0f;
-            defaultFeedback = Resources.Load<AudioClip>("MainMenu/KeyTick");
-
             rootCanvas = UILayoutHelper.CreateCanvas("MenuCanvas", CanvasWidth, CanvasHeight);
             rootCanvas.sortingOrder = 100;
             rootCanvas.worldCamera = Camera.main;
@@ -199,15 +186,30 @@ namespace OsuVR
                 start.rectTransform,
                 startAccent,
                 Cyan,
+                MenuCue.Confirm,
                 () => OpenScene("SongSelectScene")
             );
 
             var settings = MenuPageStyle.Rect(root, "Btn_Settings", Left, 255, 96, 50);
-            BuildTextButton(settings, "ui_settings", 90, Cyan, () => OpenScene("SettingsScene"));
+            BuildTextButton(
+                settings,
+                "ui_settings",
+                90,
+                Cyan,
+                MenuCue.Open,
+                () => OpenScene("SettingsScene")
+            );
             var credits = MenuPageStyle.Rect(root, "Btn_Credits", Left + 107, 255, 98, 50);
-            BuildTextButton(credits, "ui_credits", 92, Rose, () => OpenScene("CreditsScene"));
+            BuildTextButton(
+                credits,
+                "ui_credits",
+                92,
+                Rose,
+                MenuCue.Open,
+                () => OpenScene("CreditsScene")
+            );
             var quit = MenuPageStyle.Rect(root, "Btn_Quit", Left, 311, 80, 46);
-            BuildTextButton(quit, "ui_quit", 57, Cyan, OnQuitClicked);
+            BuildTextButton(quit, "ui_quit", 57, Cyan, MenuCue.Back, OnQuitClicked);
         }
 
         private void BuildTextButton(
@@ -215,6 +217,7 @@ namespace OsuVR
             string key,
             float underlineWidth,
             Color accent,
+            MenuCue cue,
             Action onClick
         )
         {
@@ -233,7 +236,7 @@ namespace OsuVR
                 Color.white
             );
             Line(visuals, underlineWidth - 5, lineY, underlineWidth, lineY - 5, accent);
-            BindButton(rect, visuals, label.rectTransform, end, accent, onClick);
+            BindButton(rect, visuals, label.rectTransform, end, accent, cue, onClick);
         }
 
         private void BuildControllerAppearanceEntry(RectTransform root)
@@ -294,24 +297,10 @@ namespace OsuVR
                 controllerPreview.rectTransform,
                 accent,
                 Cyan,
+                MenuCue.Open,
                 OnControllerAppearanceClicked
             );
             button.navigation = new Navigation { mode = Navigation.Mode.None };
-        }
-
-        private static RectTransform ButtonVisuals(RectTransform button)
-        {
-            var visuals = MenuPageStyle.Rect(
-                button,
-                "Visuals",
-                0,
-                0,
-                button.rect.width,
-                button.rect.height
-            );
-            visuals.anchorMin = visuals.anchorMax = visuals.pivot = Vector2.one * 0.5f;
-            visuals.anchoredPosition = Vector2.zero;
-            return visuals;
         }
 
         private static TextMeshProUGUI ButtonLabel(
@@ -346,16 +335,9 @@ namespace OsuVR
             float thickness = LineThickness
         )
         {
-            var direction = new Vector2(x2 - x1, y1 - y2);
-            var rect = MenuPageStyle.Rect(parent, "Line", x1, y1, direction.magnitude, thickness);
-            rect.pivot = new Vector2(0, 0.5f);
-            rect.localRotation = Quaternion.Euler(
-                0,
-                0,
-                Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg
-            );
-            lines.Add(rect);
-            return SongSelectionStyle.Fill(rect, color);
+            var stroke = Stroke(parent, x1, y1, x2, y2, color, thickness);
+            lines.Add(stroke.rectTransform);
+            return stroke;
         }
 
         private MainMenuButton BindButton(
@@ -364,6 +346,7 @@ namespace OsuVR
             RectTransform focusContent,
             Image accent,
             Color color,
+            MenuCue cue,
             Action onClick
         )
         {
@@ -376,7 +359,7 @@ namespace OsuVR
                 accent,
                 color,
                 CanActivate,
-                PlayHoverSound
+                () => MenuSounds.Play(MenuCue.Focus, rect.name, hoverSound)
             );
             buttons.Add(button);
             button.onClick.AddListener(() =>
@@ -388,10 +371,7 @@ namespace OsuVR
                 pendingAction = onClick;
                 activateAt = Time.unscaledTime + MainMenuButton.ConfirmationDuration;
                 button.PlayConfirmation();
-                PlaySound(
-                    clickSound != null ? clickSound : defaultFeedback,
-                    clickSound != null ? 0.8f : 0.38f
-                );
+                MenuSounds.Play(cue, rect.name, clickSound);
             });
             return button;
         }
@@ -450,8 +430,7 @@ namespace OsuVR
                 controllerAppearanceMenu.Initialize(
                     () => rootCanvas.gameObject.SetActive(false),
                     ShowMainCanvas,
-                    () => PlaySound(clickSound, 0.8f),
-                    audioSource,
+                    clickSound,
                     hoverSound
                 );
             }
@@ -475,28 +454,6 @@ namespace OsuVR
             var texture = Resources.Load<Texture2D>($"ControllerAppearance/Previews/{id}");
             controllerPreview.texture = texture;
             controllerPreview.enabled = texture != null;
-        }
-
-        private void PlayHoverSound()
-        {
-            if (CanActivate())
-                PlaySound(
-                    hoverSound != null ? hoverSound : defaultFeedback,
-                    hoverSound != null ? 0.5f : 0.13f
-                );
-        }
-
-        private void PlaySound(AudioClip clip, float volume)
-        {
-            if (clip == null)
-                return;
-
-            var settings = SettingsManager.Instance?.Settings;
-            if (settings != null)
-                volume *= Mathf.Clamp01(settings.masterVolume) * Mathf.Clamp01(settings.sfxVolume);
-
-            if (volume > 0f)
-                audioSource.PlayOneShot(clip, volume);
         }
 
         private static IEnumerator NotifyRayControllerNextFrame()

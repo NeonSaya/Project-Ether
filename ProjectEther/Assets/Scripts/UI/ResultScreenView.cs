@@ -30,16 +30,21 @@ namespace OsuVR
             var background = backgroundRect.gameObject.AddComponent<SongSelectionBackground>();
             background.Build();
             background.ConfigureTint(
-                new Color(0.07f, 0.09f, 0.15f),
-                new Color(0.30f, 0.33f, 0.40f)
+                new Color(0.075f, 0.066f, 0.12f),
+                new Color(0.29f, 0.27f, 0.37f)
             );
             background.SetPath(FindBackground(GameContext.Instance?.CurrentBeatmapPath));
+            var scoreWell = MenuPageStyle.Rect(panel, "ScoreWell", 45, 177, 655, 309);
+            scoreWell.SetSiblingIndex(1);
+            SongSelectionStyle.Fill(scoreWell, new Color32(18, 15, 27, 85));
 
             // 歌名独占顶部约 75% 宽度，其余信息止于 x=688，保留右侧背景展示区。
             Place(owner.textTitle, 56, 22, 900, 54, 30);
-            Place(owner.textArtist, 56, 76, 632, 32, 17, SongSelectionStyle.Muted);
-            Place(owner.textDifficulty, 56, 107, 632, 32, 17, SongSelectionStyle.Accent);
-            Place(owner.textMapper, 56, 139, 632, 28, 14, SongSelectionStyle.Muted);
+            Place(owner.textArtist, 56, 76, 632, 32, 17, MainMenuStyle.Muted);
+            Place(owner.textDifficulty, 56, 107, 632, 32, 17, MainMenuStyle.Cyan);
+            Place(owner.textMapper, 56, 139, 632, 28, 14, MainMenuStyle.Muted);
+            var header = MenuPageStyle.Rect(panel, "ResultHeader", 56, 176, 632, 1);
+            MainMenuStyle.HeaderSeam(header, 0, 0, 0.43f);
             Caption(panel, "RankLabel", "ui_rank", 56, 184, 200, 28, 14);
             Place(
                 owner.textRank,
@@ -71,7 +76,7 @@ namespace OsuVR
             string[] keys = { "ui_hit300", "ui_hit100", "ui_hit50", "ui_miss" };
             Color[] colors =
             {
-                SongSelectionStyle.Accent,
+                MainMenuStyle.Cyan,
                 new Color32(121, 222, 182, 255),
                 new Color32(237, 194, 102, 255),
                 MissColor,
@@ -103,8 +108,8 @@ namespace OsuVR
                 if (i > 0)
                     Line(panel, $"JudgementDivider_{i}", 56 + i * 158, 414, 1, 60);
             }
-            Button(owner.buttonRetry, "ui_retry", 56, SongSelectionStyle.Pink, 300);
-            Button(owner.buttonBackToMenu, "ui_song_select", 372, SongSelectionStyle.Control, 316);
+            Button(owner.buttonRetry, "ui_retry", 56, 300, retry: true);
+            Button(owner.buttonBackToMenu, "ui_song_select", 372, 316, retry: false);
         }
 
         private static void Place(
@@ -132,7 +137,7 @@ namespace OsuVR
             text.fontStyle = FontStyles.Normal;
             text.margin = Vector4.zero;
             SongSelectionStyle.ConfigureText(text, size, alignment);
-            text.color = color ?? SongSelectionStyle.Text;
+            text.color = color ?? MainMenuStyle.Foreground;
             if (numbers)
             {
                 text.font =
@@ -168,7 +173,7 @@ namespace OsuVR
                 width,
                 height,
                 size,
-                SongSelectionStyle.Muted
+                MainMenuStyle.Muted
             );
         }
 
@@ -183,16 +188,39 @@ namespace OsuVR
         {
             SongSelectionStyle.Fill(
                 MenuPageStyle.Rect(parent, name, x, y, width, height),
-                SongSelectionStyle.Line
+                MainMenuStyle.DimRule
             );
         }
 
-        private static void Button(Button button, string key, float x, Color color, float width)
+        private static void Button(Button button, string key, float x, float width, bool retry)
         {
             if (button == null)
                 return;
             SongSelectionStyle.Place((RectTransform)button.transform, x, 509, width, 58);
-            MenuPageStyle.ButtonStyle(button, color, 22);
+            var surface = retry ? MainMenuStyle.RoseSurface : MainMenuStyle.Control;
+            var accent = retry ? MainMenuStyle.Rose : MainMenuStyle.Cyan;
+            MenuPageStyle.ButtonStyle(button, surface, 22, accent);
+            if (retry)
+                MainMenuStyle.StyleAction(button, surface, accent, cutLeft: true);
+            else
+            {
+                var rect = (RectTransform)button.transform;
+                MainMenuStyle.HorizontalRule(
+                    rect,
+                    55,
+                    MainMenuStyle.DimRule,
+                    start: 0.45f,
+                    end: 0.95f
+                );
+                MainMenuStyle.Stroke(
+                    rect,
+                    width * 0.95f,
+                    55.5f,
+                    width - 8,
+                    50.5f,
+                    MainMenuStyle.DimRule
+                );
+            }
             var label = button.GetComponentInChildren<TextMeshProUGUI>(true);
             if (label == null)
                 return;

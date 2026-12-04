@@ -20,10 +20,10 @@ namespace OsuVR
         private const float CanvasHeight = 495f;
 
         // ---- 颜色（沿用设置菜单配色） ----
-        private static readonly Color SectionTitleColor = SongSelectionStyle.Accent;
-        private static readonly Color GroupTitleColor = SongSelectionStyle.Muted;
-        private static readonly Color EntryColor = SongSelectionStyle.Text;
-        private static readonly Color MutedColor = SongSelectionStyle.Muted;
+        private static readonly Color SectionTitleColor = MainMenuStyle.Cyan;
+        private static readonly Color GroupTitleColor = MainMenuStyle.Muted;
+        private static readonly Color EntryColor = MainMenuStyle.Foreground;
+        private static readonly Color MutedColor = MainMenuStyle.Muted;
 
         // ---- 开源许可全文（所有文本集中在 C# 层，改这里即可） ----
         private const string MitLicenseText =
@@ -62,8 +62,6 @@ namespace OsuVR
             + "WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.\n\n"
             + "For more information, please refer to <https://unlicense.org>";
 
-        private AudioSource audioSource;
-
         // ============================================================
         //  生命周期
         // ============================================================
@@ -80,9 +78,6 @@ namespace OsuVR
 
         private void BuildUI()
         {
-            audioSource = gameObject.AddComponent<AudioSource>();
-            audioSource.playOnAwake = false;
-            audioSource.spatialBlend = 0;
             var canvas = UILayoutHelper.CreateCanvas("CreditsCanvas", CanvasWidth, CanvasHeight);
             canvas.sortingOrder = SortingOrder;
             canvas.transform.SetParent(transform, false);
@@ -102,7 +97,18 @@ namespace OsuVR
             SongSelectionStyle.Fill(container, Color.clear, true);
             MenuPageStyle.Backdrop(container);
             var header = MenuPageStyle.Rect(container, "TitleBar", 28, 8, 604, 44);
-            MenuPageStyle.Label(header, "Title", "Credits", "ui_credits", 0, 0, 300, 44, 22);
+            MenuPageStyle.Label(
+                header,
+                "Title",
+                "Credits",
+                "ui_credits",
+                0,
+                0,
+                300,
+                44,
+                22,
+                EntryColor
+            );
             MenuPageStyle.Label(
                 header,
                 "Version",
@@ -116,8 +122,9 @@ namespace OsuVR
                 MutedColor,
                 TextAlignmentOptions.MidlineRight
             );
-            var line = MenuPageStyle.Rect(container, "HeaderLine", 28, 54, 604, 1);
-            SongSelectionStyle.Fill(line, SongSelectionStyle.Line);
+            var versionRule = MainMenuStyle.Rose;
+            versionRule.a = 0.46f;
+            MainMenuStyle.HeaderSeam(container, 54, 28, 0.81f, versionRule);
 
             MenuPageStyle.Scroll(container, "ContentArea", 28, 68, 604, 338, out var content);
             var layout = content.gameObject.AddComponent<VerticalLayoutGroup>();
@@ -132,16 +139,20 @@ namespace OsuVR
             var bottomLayout = bottom.gameObject.AddComponent<HorizontalLayoutGroup>();
             bottomLayout.childControlWidth = bottomLayout.childControlHeight = true;
             bottomLayout.childForceExpandWidth = bottomLayout.childForceExpandHeight = true;
-            CreateBottomButton(
+            var back = MenuPageStyle.Button(
                 bottom,
+                "Back",
                 "Back",
                 "ui_back",
                 () =>
                 {
-                    PlayClickSound();
+                    MenuSounds.Play(MenuCue.Back, "Credits/Back", clickSound);
                     VRSceneTransitionManager.Instance.TransitionToScene("MainMenuScene");
                 }
             );
+            MainMenuStyle.StyleButton(back, new Color32(28, 24, 38, 203));
+            MainMenuStyle.HorizontalRule((RectTransform)back.transform, 0, MainMenuStyle.DimRule);
+            MenuControlSound.Watch(back, "Credits/Back", hoverSound);
             StartCoroutine(NotifyRayControllerNextFrame());
         }
 
@@ -168,6 +179,14 @@ namespace OsuVR
                 "ui_credits_word_text"
             );
             wordTmp.raycastTarget = false;
+            var quoteLine = MenuPageStyle.Rect(wordTmp.transform, "QuoteRule", -5, 0, 1, 0);
+            quoteLine.anchorMin = Vector2.zero;
+            quoteLine.anchorMax = new Vector2(0, 1);
+            quoteLine.offsetMin = new Vector2(-5, 3);
+            quoteLine.offsetMax = new Vector2(-5 + MainMenuStyle.LineThickness, -3);
+            var quoteTint = MainMenuStyle.Rose;
+            quoteTint.a = 0.58f;
+            SongSelectionStyle.Fill(quoteLine, quoteTint);
             MenuPageStyle.Divider(parent);
 
             // ============ 第 2 节：开源鸣谢 ============
@@ -221,6 +240,10 @@ namespace OsuVR
                 parent,
                 "Source Han Sans (Adobe & Google) [SIL OFL 1.1] — CJK UI font (Simplified Chinese / Japanese)"
             );
+            AddEntry(
+                parent,
+                "Oxanium SemiBold (Severin Meyer) [SIL OFL 1.1] — display font for the main title and gameplay UI"
+            );
             AddSpacing(parent, 12f);
 
             // ============ 第 3 节：开源许可 ============
@@ -263,7 +286,13 @@ namespace OsuVR
 
             AddEntry(
                 parent,
-                "Liberation Sans and Source Han Sans fonts are licensed under the SIL Open Font License 1.1 (https://openfontlicense.org).",
+                "Liberation Sans, Source Han Sans and Oxanium are licensed under the SIL Open Font License 1.1 (https://openfontlicense.org).",
+                12f,
+                MutedColor
+            );
+            AddEntry(
+                parent,
+                "Copyright 2019 The Oxanium Project Authors (https://github.com/sevmeyer/oxanium)",
                 12f,
                 MutedColor
             );
@@ -302,7 +331,7 @@ namespace OsuVR
         //  内容构建 Helper
         // ============================================================
 
-        /// <summary>节标题（三语本地化，蓝色加粗）</summary>
+        /// <summary>节标题（三语本地化，青色加粗）</summary>
         private void AddSectionTitle(RectTransform parent, string defaultText, string locKey)
         {
             var tmp = CreateText(
@@ -414,65 +443,8 @@ namespace OsuVR
         }
 
         // ============================================================
-        //  底部按钮（复刻 SimpleVRSettingsMenu）
-        // ============================================================
-
-        private void CreateBottomButton(
-            Transform parent,
-            string text,
-            string locKey,
-            UnityEngine.Events.UnityAction onClick
-        )
-        {
-            var go = new GameObject(text);
-            go.transform.SetParent(parent, false);
-            go.AddComponent<RectTransform>();
-
-            var img = go.AddComponent<Image>();
-            img.color = new Color(0.12f, 0.15f, 0.22f, 0.6f);
-
-            var button = go.AddComponent<Button>();
-            var colors = button.colors;
-            colors.normalColor = new Color(0.12f, 0.15f, 0.22f, 0.6f);
-            colors.highlightedColor = new Color(0.2f, 0.3f, 0.45f, 0.8f);
-            colors.pressedColor = new Color(0.08f, 0.1f, 0.15f, 0.7f);
-            colors.selectedColor = new Color(0.18f, 0.25f, 0.38f, 0.75f);
-            button.colors = colors;
-            button.targetGraphic = img;
-            button.onClick.AddListener(onClick);
-
-            var textGo = new GameObject("Text");
-            textGo.transform.SetParent(go.transform, false);
-            var textRt = textGo.AddComponent<RectTransform>();
-            textRt.anchorMin = Vector2.zero;
-            textRt.anchorMax = Vector2.one;
-            textRt.sizeDelta = Vector2.zero;
-            textRt.anchoredPosition = Vector2.zero;
-
-            var tmp = textGo.AddComponent<TextMeshProUGUI>();
-            tmp.text = text;
-            tmp.fontSize = 15f;
-            tmp.color = new Color(0.9f, 0.9f, 0.95f, 1f);
-            tmp.alignment = TextAlignmentOptions.Center;
-            tmp.enableAutoSizing = false;
-            tmp.raycastTarget = false;
-
-            var lt = textGo.AddComponent<LocalizedText>();
-            lt.localizationKey = locKey;
-
-            MenuPageStyle.ButtonStyle(button, SongSelectionStyle.Control);
-            UILayoutHelper.AddHoverSoundEffect(go, audioSource, hoverSound, 0.5f);
-        }
-
-        // ============================================================
         //  音效 & RayController 通知
         // ============================================================
-
-        private void PlayClickSound()
-        {
-            if (audioSource != null && clickSound != null)
-                audioSource.PlayOneShot(clickSound, 0.8f);
-        }
 
         private IEnumerator NotifyRayControllerNextFrame()
         {

@@ -25,6 +25,8 @@ namespace OsuVR
         private float pressure;
         private float confirmationAt = -1f;
 
+        internal bool IsHovered => hoverPointers.Count != 0;
+
         internal void ConfigureFeedback(
             RectTransform visuals,
             RectTransform focusContent,
@@ -70,7 +72,7 @@ namespace OsuVR
         {
             bool firstPointer = hoverPointers.Add(eventData) && hoverPointers.Count == 1;
             base.OnPointerEnter(eventData);
-            if (firstPointer && IsInteractable())
+            if (firstPointer && IsInteractable() && canActivate?.Invoke() == true)
                 onHover?.Invoke();
         }
 

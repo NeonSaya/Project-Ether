@@ -20,9 +20,11 @@ namespace OsuVR
             transform.SetParent(parent, false);
             var rect = (RectTransform)transform;
             SongSelectionStyle.Place(rect, 24, 326, 702, 278);
-            SongSelectionStyle.Fill(rect, SongSelectionStyle.Panel, true);
+            SongSelectionStyle.Fill(rect, MainMenuStyle.Surface, true);
             heading = SongSelectionStyle.Label(rect, "KeyboardHeading", font, 16);
             SongSelectionStyle.Place(heading.rectTransform, 14, 8, 670, 30);
+            heading.color = MainMenuStyle.Foreground;
+            MainMenuStyle.HorizontalRule(rect, 38, MainMenuStyle.DimRule, 14);
             string[] rows = { "1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm,./" };
             for (int row = 0; row < rows.Length; row++)
             for (int column = 0; column < rows[row].Length; column++)
@@ -38,7 +40,8 @@ namespace OsuVR
                     44 + row * 44,
                     62,
                     38,
-                    17
+                    17,
+                    MenuCue.Key
                 );
             }
             paste = SongSelectionStyle.Button(
@@ -50,7 +53,8 @@ namespace OsuVR
                 14,
                 224,
                 160,
-                40
+                40,
+                cue: MenuCue.Select
             );
             space = SongSelectionStyle.Button(
                 rect,
@@ -61,7 +65,8 @@ namespace OsuVR
                 182,
                 224,
                 160,
-                40
+                40,
+                cue: MenuCue.Key
             );
             backspace = SongSelectionStyle.Button(
                 rect,
@@ -72,10 +77,22 @@ namespace OsuVR
                 350,
                 224,
                 160,
-                40
+                40,
+                cue: MenuCue.Deselect
             );
-            done = SongSelectionStyle.Button(rect, "Done", "", font, Close, 518, 224, 170, 40);
-            SongSelectionStyle.ConfigureButton(done, SongSelectionStyle.Selected);
+            done = SongSelectionStyle.Button(
+                rect,
+                "Done",
+                "",
+                font,
+                Close,
+                518,
+                224,
+                170,
+                40,
+                cue: MenuCue.Confirm
+            );
+            MainMenuStyle.StyleButton(done, MainMenuStyle.SelectedSurface, MainMenuStyle.Cyan);
             RefreshLanguage();
             gameObject.SetActive(false);
         }

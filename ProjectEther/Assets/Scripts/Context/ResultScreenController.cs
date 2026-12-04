@@ -227,11 +227,20 @@ namespace OsuVR
         void Start()
         {
             if (buttonRetry != null)
+            {
+                MenuControlSound.Watch(buttonRetry, "Result/Retry");
                 buttonRetry.onClick.AddListener(OnRetryClicked);
+            }
             if (buttonBackToMenu != null)
+            {
+                MenuControlSound.Watch(buttonBackToMenu, "Result/Back");
                 buttonBackToMenu.onClick.AddListener(OnBackToMenuClicked);
+            }
             if (buttonWatchReplay != null)
+            {
+                MenuControlSound.Button(buttonWatchReplay, MenuCue.Tap, "Result/Replay");
                 buttonWatchReplay.onClick.AddListener(OnWatchReplayClicked);
+            }
 
             if (resultPanel != null)
                 resultPanel.SetActive(false);
@@ -770,6 +779,7 @@ namespace OsuVR
 
             if (GameContext.Instance != null)
             {
+                MenuSounds.Play(MenuCue.Confirm, "Result/Retry");
                 // 恢复谱面路径，标记为重试
                 GameContext.Instance.SelectedBeatmapPath = GameContext.Instance.CurrentBeatmapPath;
                 GameContext.Instance.ShouldRetry = true;
@@ -786,6 +796,7 @@ namespace OsuVR
         /// </summary>
         private void OnBackToMenuClicked()
         {
+            MenuSounds.Play(MenuCue.Back, "Result/Back");
             // 停止跨场景音乐
             if (MusicManager.Instance != null)
             {
