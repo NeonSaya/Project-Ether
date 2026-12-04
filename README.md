@@ -58,6 +58,7 @@
 * **数据驱动的视听演出**: 接入 `AudioLink` 与 `Lasp` 建立音频数据闭环，128 柱频谱渲染与 11 层环境粒子实时响应 BPM 节拍与 Kiai 时段；纯代码粒子引擎 (`CodeOnlyVFX`) 为低配设备提供流畅兜底方案。
 * **跨平台构建**: 支持 PC VR (Windows OpenXR) 与 Standalone VR (Android / Pico / Quest) 双平台。Vulkan 图形 API + IL2CPP + ARM64，Dummy Material 反剔除机制确保自定义 Shader 不会被剔除（Stripping）。PC 与一体机各定制四档画质预设，一体机不锁帧、实际刷新率由设备与负载决定。
 * **地面性能监视器**: 使用 Graphy 提供 FPS、内存和音频监控，支持图表显示与开关控制。
+* **统一的界面与原创转盘**: 主菜单、选歌、设置、制作人员、暂停与结算共用深紫底、开放细线与青粉点缀，菜单操作配有轻量音效；手柄外观页以实时 3D 展台呈现三款外观。转盘改用原创表盘、转子与双向转动提示，外圈随剩余时间收拢。
 
 ---
 
@@ -159,7 +160,7 @@ Android 构建已配置为使用自定义签名：keystore 放在 Unity 的用�
 
 游戏的场景流转顺序非常清晰：
 1. `MainMenuScene` (主界面): 调整语言、画面亮度，最重要的是可以在这里根据你的 VR 串流情况微调音频延迟。
-2. `SongSelectScene` (选歌界面): 射线上下滑动列表，右侧面板可开启 AutoPlay 看神仙打架，或开启其他高难 Mod。
+2. `SongSelectScene` (选歌界面): 射线上下滑动列表，曲库只列出 osu! Standard 难度；右侧面板可开启 AutoPlay 看神仙打架，或开启其他高难 Mod。
 3. `GameScene` (演奏核心): 尽情享受视听盛宴。想临时上厕所？按下左手柄的 `Menu` 键或右手柄的 `Options` 键，即可呼出包含沉浸式视角的暂停面板。
 4. `ResultScene` (结算大厅): 看看你的高光时刻，统计图表会告诉你哪里打早了、哪里打晚了，最终拿走属于你的 S 评价。
 
@@ -279,7 +280,7 @@ A: 我们的 SB 引擎参考了 osu!lazer 和 storybrew 的开源实现，力求
 * **[Effekseer](https://effekseer.github.io/)**: 极其强大且跨平台的开源粒子特效编辑工具，是我们构建二次元风格动感交互舞台的核心武器库。
 * **[Graphy](https://github.com/Tayx94/graphy) (Tayx94 / Martín Pane) [MIT]**: 为地面性能监视器提供 FPS、内存和音频统计与图表，使用 v4.0.0，固定提交为 [`1068f3de2bc9f1e4a905150abd59f31e6dead679`](https://github.com/Tayx94/graphy/commit/1068f3de2bc9f1e4a905150abd59f31e6dead679)。
 * **[Unity](https://unity.com/)**: 感谢官方提供的 **XR Interaction Toolkit**、**Universal Render Pipeline** 与 **VFX Graph**，让每一位平凡的独立开发者，都能凭一己之力打造出拥有极高流畅度与画面表现力的 3D 沉浸式世界。
-* **Oxanium SemiBold（Severin Meyer，SIL OFL 1.1）** 用于游戏主标题、游玩 HUD 和暂停界面的显示字形。[字体项目](https://github.com/sevmeyer/oxanium) · [随游戏附带的许可](ProjectEther/Assets/Resources/MainMenu/Oxanium-OFL.txt)
+* **Oxanium SemiBold（Severin Meyer，SIL OFL 1.1）** 用于游戏主标题、游玩 HUD、暂停与结算界面的显示字形。[字体项目](https://github.com/sevmeyer/oxanium) · [随游戏附带的许可](ProjectEther/Assets/Resources/MainMenu/Oxanium-OFL.txt)
 
 ---
 
