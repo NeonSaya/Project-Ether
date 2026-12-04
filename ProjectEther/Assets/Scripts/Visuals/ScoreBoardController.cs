@@ -57,6 +57,7 @@ namespace OsuVR
 
         void Start()
         {
+            GameplayUiStyle.Hud(this);
             if (textCombo)
             {
                 comboOriginalScale = Vector3.one;

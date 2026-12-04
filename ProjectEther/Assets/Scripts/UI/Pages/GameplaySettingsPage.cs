@@ -38,7 +38,6 @@ namespace OsuVR
                 {
                     LocalizationManager.SetLanguageByIndex(v);
                     SettingsManager.Instance.SaveSettings();
-                    PlayClickSound();
                 }
             );
 
@@ -54,7 +53,6 @@ namespace OsuVR
                     SettingsManager.Instance.Settings.displayOriginalLanguage = v;
                     SettingsManager.Instance.SaveSettings();
                     LocalizationManager.ForceUpdateLanguage();
-                    PlayClickSound();
                 }
             );
 
@@ -85,7 +83,6 @@ namespace OsuVR
                 {
                     tempSettings.enableHaptics = v;
                     SettingsManager.Instance.SetHapticsEnabled(v);
-                    PlayClickSound();
                 }
             );
 
@@ -96,7 +93,7 @@ namespace OsuVR
                 LocalizationManager.GetText("ui_import_osz"),
                 () =>
                 {
-                    PlayClickSound();
+                    MenuSounds.Play(MenuCue.Open, "Import", clickSound);
                     OnImportButtonClicked();
                 },
                 localizationKey: "ui_import_osz",
@@ -105,7 +102,22 @@ namespace OsuVR
                 fontSize: 18f,
                 addBoxCollider: true
             );
-            MenuPageStyle.ButtonStyle(importButton, SongSelectionStyle.Selected, 16);
+            MenuControlSound.Watch(importButton, "Import", hoverSound);
+            MenuPageStyle.ButtonStyle(
+                importButton,
+                MainMenuStyle.SelectedSurface,
+                16,
+                MainMenuStyle.Cyan
+            );
+            var rowEdge = MainMenuStyle.Cyan;
+            rowEdge.a = 0.54f;
+            MainMenuStyle.HorizontalRule(
+                (RectTransform)importButton.transform,
+                0,
+                rowEdge,
+                10,
+                end: 0.31f
+            );
         }
 
         public override void RefreshUI(GameSettings tempSettings)

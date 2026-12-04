@@ -20,15 +20,22 @@ namespace OsuVR
             transform.SetParent(parent, false);
             var rect = (RectTransform)transform;
             SongSelectionStyle.Place(rect, 24, 326, 702, 278);
-            SongSelectionStyle.Fill(rect, SongSelectionStyle.Panel, true);
+            SongSelectionStyle.Fill(rect, MainMenuStyle.Surface, true);
             heading = SongSelectionStyle.Label(rect, "KeyboardHeading", font, 16);
             SongSelectionStyle.Place(heading.rectTransform, 14, 8, 670, 30);
+            heading.color = MainMenuStyle.Foreground;
+            MainMenuStyle.HeaderSeam(rect, 38, 14, 0.28f);
             string[] rows = { "1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm,./" };
+            var numberSurface = Color.Lerp(
+                MainMenuStyle.Surface,
+                MainMenuStyle.SelectedSurface,
+                0.55f
+            );
             for (int row = 0; row < rows.Length; row++)
             for (int column = 0; column < rows[row].Length; column++)
             {
                 string key = rows[row][column].ToString();
-                SongSelectionStyle.Button(
+                var button = SongSelectionStyle.Button(
                     rect,
                     "Key_" + key,
                     key,
@@ -38,8 +45,14 @@ namespace OsuVR
                     44 + row * 44,
                     62,
                     38,
-                    17
+                    17,
+                    MenuCue.Key
                 );
+                if (row == 0)
+                {
+                    MainMenuStyle.StyleButton(button, numberSurface);
+                    button.GetComponentInChildren<TextMeshProUGUI>().color = MainMenuStyle.Muted;
+                }
             }
             paste = SongSelectionStyle.Button(
                 rect,
@@ -50,7 +63,8 @@ namespace OsuVR
                 14,
                 224,
                 160,
-                40
+                40,
+                cue: MenuCue.Select
             );
             space = SongSelectionStyle.Button(
                 rect,
@@ -61,7 +75,8 @@ namespace OsuVR
                 182,
                 224,
                 160,
-                40
+                40,
+                cue: MenuCue.Key
             );
             backspace = SongSelectionStyle.Button(
                 rect,
@@ -72,12 +87,32 @@ namespace OsuVR
                 350,
                 224,
                 160,
-                40
+                40,
+                cue: MenuCue.Deselect
             );
-            done = SongSelectionStyle.Button(rect, "Done", "", font, Close, 518, 224, 170, 40);
-            SongSelectionStyle.ConfigureButton(done, SongSelectionStyle.Selected);
+            done = SongSelectionStyle.Button(
+                rect,
+                "Done",
+                "",
+                font,
+                Close,
+                518,
+                224,
+                170,
+                40,
+                cue: MenuCue.Confirm
+            );
+            paste.GetComponentInChildren<TextMeshProUGUI>().color = MainMenuStyle.Muted;
+            MainMenuStyle.StyleButton(
+                backspace,
+                Color.Lerp(MainMenuStyle.Control, MainMenuStyle.RoseSurface, 0.60f),
+                MainMenuStyle.Rose
+            );
+            MainMenuStyle.StyleAction(done, MainMenuStyle.SelectedSurface, MainMenuStyle.Cyan);
+            done.GetComponentInChildren<TextMeshProUGUI>().fontStyle = FontStyles.Bold;
             RefreshLanguage();
             gameObject.SetActive(false);
+            MenuReveal.Fade(rect, duration: 0.17f);
         }
 
         public void Show()

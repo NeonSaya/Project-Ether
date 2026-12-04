@@ -23,10 +23,7 @@ namespace OsuVR
         private Button favoriteButton;
         private TextMeshProUGUI favoriteText;
 
-        private static readonly Color NormalColor = SongSelectionStyle.Panel;
-        private static readonly Color SelectedColor = SongSelectionStyle.Selected;
-        private static readonly Color NormalTextColor = SongSelectionStyle.Text;
-        private static readonly Color SelectedTextColor = SongSelectionStyle.Accent;
+        private Image selectionMark;
 
         public BeatmapMetadata Metadata => _metadata;
 
@@ -75,6 +72,7 @@ namespace OsuVR
             SetSelected(false);
 
             myButton.onClick.RemoveAllListeners();
+            MenuControlSound.Watch(myButton, metadata.OsuFilePath);
             myButton.onClick.AddListener(() =>
             {
                 onClickAction.Invoke(_metadata);
@@ -88,16 +86,18 @@ namespace OsuVR
             if (backgroundImage != null)
             {
                 backgroundImage.color =
-                    selected ? SelectedColor
-                    : hovered ? SongSelectionStyle.Control
-                    : NormalColor;
+                    selected ? MainMenuStyle.SelectedSurface
+                    : hovered ? MainMenuStyle.Control
+                    : MainMenuStyle.Surface;
             }
 
-            Color textColor = selected ? SelectedTextColor : NormalTextColor;
+            if (selectionMark != null)
+                selectionMark.color = selected ? MainMenuStyle.Cyan : Color.clear;
+            Color textColor = selected ? MainMenuStyle.Cyan : MainMenuStyle.Foreground;
             if (titleText)
                 titleText.color = textColor;
             if (artistText)
-                artistText.color = selected ? SelectedTextColor : SongSelectionStyle.Muted;
+                artistText.color = MainMenuStyle.Muted;
         }
 
         public bool IsSelected => _isSelected;
@@ -137,7 +137,7 @@ namespace OsuVR
                 difficultyCountText.gameObject.SetActive(false);
             metadataText = SongSelectionStyle.Label(transform, "LibraryMetadata", font, 12);
             StyleRowText(metadataText, 64, 24, 12);
-            metadataText.color = SongSelectionStyle.Muted;
+            metadataText.color = MainMenuStyle.Muted;
             favoriteButton = SongSelectionStyle.Button(
                 transform,
                 "Favorite",
@@ -148,16 +148,26 @@ namespace OsuVR
                 24,
                 40,
                 42,
-                22
+                22,
+                MenuCue.None
             );
             var favoriteRect = (RectTransform)favoriteButton.transform;
+            MenuControlSound.Watch(favoriteButton, $"Favorite/{_metadata?.OsuFilePath}");
             favoriteRect.anchorMin = favoriteRect.anchorMax = new Vector2(1, 1);
             favoriteRect.anchoredPosition = new Vector2(-48, -24);
             favoriteText = favoriteButton.GetComponentInChildren<TextMeshProUGUI>();
             var divider = SongSelectionStyle.Rect(transform, "Divider", 0, 91, 342, 1);
             divider.anchorMax = new Vector2(1, 1);
             divider.sizeDelta = new Vector2(0, 1);
-            SongSelectionStyle.Fill(divider, SongSelectionStyle.Line);
+            SongSelectionStyle.Fill(divider, MainMenuStyle.DimRule);
+            selectionMark = MainMenuStyle.Stroke(
+                transform,
+                3,
+                10,
+                3,
+                31,
+                _isSelected ? MainMenuStyle.Cyan : Color.clear
+            );
             if (myButton != null)
             {
                 var colors = myButton.colors;
@@ -182,10 +192,11 @@ namespace OsuVR
             if (favoriteText == null)
                 return;
             favoriteText.text = value ? "★" : "☆";
-            favoriteText.color = value ? SongSelectionStyle.Accent : SongSelectionStyle.Muted;
-            SongSelectionStyle.ConfigureButton(
+            favoriteText.color = value ? MainMenuStyle.Rose : MainMenuStyle.Muted;
+            MainMenuStyle.StyleButton(
                 favoriteButton,
-                value ? SongSelectionStyle.Selected : SongSelectionStyle.Panel
+                value ? MainMenuStyle.RoseSurface : MainMenuStyle.Surface,
+                value ? MainMenuStyle.Rose : (Color?)null
             );
         }
 

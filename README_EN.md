@@ -3,7 +3,7 @@
 ![Unity](https://img.shields.io/badge/Made%20with-Unity%202022.3%20LTS-black?style=flat&logo=unity)
 ![C#](https://img.shields.io/badge/Language-C%23-blue)
 ![Platform](https://img.shields.io/badge/Platform-PC%20VR%20%2F%20Standalone%20VR%20(OpenXR)-green)
-![Status](https://img.shields.io/badge/Status-v0.7.9-brightgreen)
+![Status](https://img.shields.io/badge/Status-v0.8.0-brightgreen)
 
 [中文](README.md) | **English**
 
@@ -13,11 +13,11 @@ VR already has plenty of excellent rhythm games, yet nearly all of them run into
 
 **Project Ether** was born to bridge these two worlds. Our ultimate goal is to build an **immersive VR osu! beatmap player** powered by the Unity engine.
 
-Our ambition goes beyond porting 2D notes into 3D space: we want to **fuse the exhilarating hit feedback of Beat Saber with the top-tier audiovisual spectacle of MMD stages in VRChat.**
+What we want is to **fuse the exhilarating hit feedback of Beat Saber with the top-tier audiovisual spectacle of MMD stages in VRChat.**
 
 With virtual ray pointers resting in your hands, every high-quality osu! beatmap becomes an audiovisual feast of pure sound waves and dazzling light.
 
-> 🟢 **Current Status: v0.7.9**
+> 🟢 **Current Status: v0.8.0**
 
 > The core loop (Launch -> Song Select -> Play -> Result) is fully connected, and Circle, Slider and Spinner all take part in play. Storyboard command parsing and GPU instanced rendering are live, with background / video / SB three-layer compositing and brightness plus opacity steered from the settings panel. Unity Jobs + Burst have taken over part of the timeline evaluation, matrix maths and particle colour updates, while the main thread keeps object management and draw submission. There is a first pass of a scene stage: it drifts with the AudioLink spectrum and BPM and adds a light touch of hit feedback, while menus and song select stay on a soft steady glow. It is still rough, with an Effekseer integration lined up as the next step, and the larger MMD-style dynamic stage is a way off yet.
 >
@@ -27,7 +27,7 @@ With virtual ray pointers resting in your hands, every high-quality osu! beatmap
 
 ### 🎮 Core Concept
 
-* **Relax**: Say goodbye to button mashing, mouse clicks, and full-body swinging. An innovative 3D spatial ray hover interaction mechanism delivers a smooth "point and hit" experience that keeps you comfortable even after hours of play.
+* **Relax**: No button mashing, no mouse clicks, no full-body swinging. A 3D spatial ray hover mechanism gives a smooth "point and hit" experience that stays comfortable after hours of play.
 * **Precision**: Casual on the surface, rigorous underneath. We follow `osu! Lazer` for millisecond-level timing windows and combo weight multipliers, preserving as much of that top-tier rhythm-game feel as we can; sliders, spinners and speed Mods settle according to this project's own implementation, growing ever closer to upstream with each release.
 * **Flow**: The UI and environment blend minimalism with cyberpunk aesthetics. Every flashy, distracting element is stripped away, letting your consciousness dissolve entirely into pure music and rhythm.
 
@@ -35,7 +35,7 @@ With virtual ray pointers resting in your hands, every high-quality osu! beatmap
 
 ## 💻 Tech Stack
 
-This project is built on a current Unity stack, which gives it a solid base for future cross-platform support and high-performance rendering:
+The project is built on Unity 2022.3 LTS, and both cross-platform support and high-performance rendering rest on that stack:
 
 * **Game Engine**: Unity 2022.3.22f1 LTS, which provides long-term stable support.
 * **Rendering**: Universal Render Pipeline (URP 14.0.10), which holds up visual quality while keeping frame rates high on mobile VR devices such as Quest.
@@ -59,6 +59,7 @@ This project is built on a current Unity stack, which gives it a solid base for 
 * **Data-Driven Audiovisual Performance**: Integrates `AudioLink` and `Lasp` for an audio data closed loop, 128-bar spectrum rendering and 11-layer environment particles responding in real-time to BPM beats and Kiai sections; pure code particle engine (`CodeOnlyVFX`) provides smooth fallback for low-end devices.
 * **Cross-Platform Build**: Supports PC VR (Windows OpenXR) and Standalone VR (Android / Pico / Quest) dual platforms. Vulkan Graphics API + IL2CPP + ARM64, Dummy Material anti-culling mechanism ensures Shaders are not stripped. PC and standalone headsets each have four quality presets, standalone headsets run unlocked, and the actual refresh rate depends on the device and its workload.
 * **Floor Performance Monitor**: Uses Graphy to provide FPS, memory, and audio monitoring with charts and an optional toggle.
+* **Unified Interface & Original Spinner**: Main menu, song select, settings, credits, pause and result share one deep-purple canvas with open hairlines and cyan-rose accents, and menu actions carry a light set of sounds; the controller appearance page presents three shells on a live 3D stand. The spinner uses original dial, rotor and two-way motion cues, with the outer ring closing in as time runs out.
 
 ---
 
@@ -160,9 +161,9 @@ To ensure complete data flow and initialization, **you must always start your jo
 
 The scenes flow in this order:
 1. `MainMenuScene` (Main Interface): Adjust language, screen brightness, and most importantly, fine-tune audio latency based on your VR streaming situation.
-2. `SongSelectScene` (Song Selection): Ray scrolls through the list, right panel enables AutoPlay to watch pros play, or enables other high-difficulty Mods.
+2. `SongSelectScene` (Song Selection): Ray scrolls through the list, which lists osu! Standard difficulties only; the right panel enables AutoPlay to watch pros play, or enables other high-difficulty Mods.
 3. `GameScene` (Gameplay Core): Fully enjoy the audiovisual feast. Need a bathroom break? Press the `Menu` button on the left controller or `Options` on the right controller to bring up the immersive pause panel.
-4. `ResultScene` (Results Lobby): Review your highlight moments, statistical charts will show you where you hit early and where you hit late, and claim your well-deserved S rating.
+4. `ResultScene` (Results Lobby): Review your highlight moments; the charts show where you hit early and where you hit late, and then you claim your well-deserved S rating.
 
 **Tips for the Relax interaction mechanism**:
 * Throughout the entire gameplay, **you never need to press any physical buttons on the controllers** (trigger pulling is only needed for menu selection).
@@ -280,6 +281,7 @@ This project's transformation from cocoon to butterfly would not be possible wit
 * **[Effekseer](https://effekseer.github.io/)**: An extremely powerful and cross-platform open-source particle effect editing tool, the core arsenal for building our anime-style dynamic interactive stage.
 * **[Graphy](https://github.com/Tayx94/graphy) (Tayx94 / Martín Pane) [MIT]**: FPS, Memory, and Audio stats and graphs for the floor performance monitor, using v4.0.0 pinned to commit [`1068f3de2bc9f1e4a905150abd59f31e6dead679`](https://github.com/Tayx94/graphy/commit/1068f3de2bc9f1e4a905150abd59f31e6dead679).
 * **[Unity](https://unity.com/)**: Thanks to the official **XR Interaction Toolkit**, **Universal Render Pipeline** and **VFX Graph**, enabling every ordinary indie developer to single-handedly create 3D immersive worlds with exceptional fluidity and visual fidelity.
+* **Oxanium SemiBold (Severin Meyer, SIL OFL 1.1)** is used for the game title, gameplay HUD, pause and result display text. [Font project](https://github.com/sevmeyer/oxanium) · [Bundled license](ProjectEther/Assets/Resources/MainMenu/Oxanium-OFL.txt)
 
 ---
 

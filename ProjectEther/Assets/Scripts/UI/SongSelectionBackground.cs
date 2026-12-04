@@ -29,12 +29,7 @@ namespace OsuVR
             var group = gameObject.AddComponent<CanvasGroup>();
             group.blocksRaycasts = false;
             group.interactable = false;
-            AddFull(
-                root,
-                "BackdropBase",
-                SongSelectionStyle.Background,
-                SongSelectionStyle.Background
-            );
+            AddFull(root, "BackdropBase", MainMenuStyle.Surface, MainMenuStyle.Surface);
             var images = SongSelectionStyle.Rect(root, "BackgroundImages", 0, 0, 1200, 800);
             images.anchorMin = Vector2.zero;
             images.anchorMax = Vector2.one;
@@ -42,8 +37,8 @@ namespace OsuVR
             current = AddFull(images, "BackgroundCurrent", Color.white, Color.white);
             incoming = AddFull(images, "BackgroundIncoming", Color.white, Color.white);
             // 直接在图片上统一压低亮度，避免多层羽化遮罩叠出亮边和分块感。
-            Color libraryTint = new Color(0.09f, 0.11f, 0.17f, 1);
-            Color detailTint = new Color(0.28f, 0.31f, 0.38f, 1);
+            Color libraryTint = new Color(0.095f, 0.085f, 0.145f, 1);
+            Color detailTint = new Color(0.27f, 0.25f, 0.34f, 1);
             ConfigureTint(libraryTint, detailTint);
             current.enabled = incoming.enabled = false;
         }

@@ -3,7 +3,7 @@
 ![Unity](https://img.shields.io/badge/Made%20with-Unity%202022.3%20LTS-black?style=flat&logo=unity)
 ![C#](https://img.shields.io/badge/Language-C%23-blue)
 ![Platform](https://img.shields.io/badge/Platform-PC%20VR%20%2F%20Standalone%20VR%20(OpenXR)-green)
-![Status](https://img.shields.io/badge/Status-v0.7.9-brightgreen)
+![Status](https://img.shields.io/badge/Status-v0.8.0-brightgreen)
 
 **中文** | [English](README_EN.md)
 
@@ -13,11 +13,11 @@
 
 **Project Ether** 的诞生，就是为了在这两个世界之间架起一座桥梁。我们的终极目标，是打造一款基于 Unity 引擎的**沉浸式 VR 版 osu! 谱面播放器**。
 
-我们的野心不止于把 2D 音符搬进 3D 空间——而是**让《Beat Saber》般爽快至极的打击手感，与 VRChat 中 MMD 舞台级别的顶级视听盛宴，在同一个世界里相遇。**
+我们想做的，是**让《Beat Saber》般爽快至极的打击手感，与 VRChat 中 MMD 舞台级别的顶级视听盛宴，在同一个世界里相遇。**
 
 你只需举起手中的虚拟射线，在纯粹的音波起伏与绚丽的光影交错之间，便能轻松惬意地沉浸于每一首高质量 osu! 谱面带来的视听震撼。
 
-> 🟢 **当前状态：v0.7.9**
+> 🟢 **当前状态：v0.8.0**
 
 > 核心链路（启动 -> 选曲 -> 游玩 -> 结算）已经打通，单点 (Circle)、滑条 (Slider)、转盘 (Spinner) 都已加入演奏。Storyboard 常见指令解析与 GPU 实例化渲染已上线，背景图、视频、SB 三层合成，亮度与透明度交给设置面板统一掌舵。Unity Jobs + Burst 已接手部分时间轴求值、矩阵计算与粒子颜色更新；主线程仍负责对象管理和绘制提交。打歌场景新增了一版场景舞台，会跟着 AudioLink 频谱与 BPM 起伏，再叠一层轻微的命中反馈；菜单、选歌与结算这些非打歌场景用的是柔和常亮的光。这版还比较粗糙，后续会接到 Effekseer 上继续优化，离心里那个 MMD 风格大型动态舞台也还有段距离。
 >
@@ -35,7 +35,7 @@
 
 ## 💻 技术栈与底层依赖 (Tech Stack)
 
-本项目使用最新的 Unity 技术栈打造，为未来的跨平台与高性能渲染打下了坚实基础：
+本项目基于 Unity 2022.3 LTS 构建，跨平台与高性能渲染都建立在这套技术栈上：
 * **游戏引擎**: Unity 2022.3.22f1 LTS —— 提供长期、稳定的底层架构支持。
 * **画面渲染**: 通用渲染管线 (Universal Render Pipeline, URP 14.0.10) —— 在保证极佳画面表现力的同时，为移动端 VR 设备 (如 Quest) 提供了极高的渲染效率与帧率保障。
 * **VR 交互层**: XR Interaction Toolkit (XRI 3.3.1) —— 官方强大的 XR 封装库，稳定处理头显空间定位、手柄 6DoF 移动以及复杂的射线触发逻辑。
@@ -58,6 +58,7 @@
 * **数据驱动的视听演出**: 接入 `AudioLink` 与 `Lasp` 建立音频数据闭环，128 柱频谱渲染与 11 层环境粒子实时响应 BPM 节拍与 Kiai 时段；纯代码粒子引擎 (`CodeOnlyVFX`) 为低配设备提供流畅兜底方案。
 * **跨平台构建**: 支持 PC VR (Windows OpenXR) 与 Standalone VR (Android / Pico / Quest) 双平台。Vulkan 图形 API + IL2CPP + ARM64，Dummy Material 反剔除机制确保自定义 Shader 不会被剔除（Stripping）。PC 与一体机各定制四档画质预设，一体机不锁帧、实际刷新率由设备与负载决定。
 * **地面性能监视器**: 使用 Graphy 提供 FPS、内存和音频监控，支持图表显示与开关控制。
+* **统一的界面与原创转盘**: 主菜单、选歌、设置、制作人员、暂停与结算共用深紫底、开放细线与青粉点缀，菜单操作配有轻量音效；手柄外观页以实时 3D 展台呈现三款外观。转盘改用原创表盘、转子与双向转动提示，外圈随剩余时间收拢。
 
 ---
 
@@ -159,7 +160,7 @@ Android 构建已配置为使用自定义签名：keystore 放在 Unity 的用�
 
 游戏的场景流转顺序非常清晰：
 1. `MainMenuScene` (主界面): 调整语言、画面亮度，最重要的是可以在这里根据你的 VR 串流情况微调音频延迟。
-2. `SongSelectScene` (选歌界面): 射线上下滑动列表，右侧面板可开启 AutoPlay 看神仙打架，或开启其他高难 Mod。
+2. `SongSelectScene` (选歌界面): 射线上下滑动列表，曲库只列出 osu! Standard 难度；右侧面板可开启 AutoPlay 看神仙打架，或开启其他高难 Mod。
 3. `GameScene` (演奏核心): 尽情享受视听盛宴。想临时上厕所？按下左手柄的 `Menu` 键或右手柄的 `Options` 键，即可呼出包含沉浸式视角的暂停面板。
 4. `ResultScene` (结算大厅): 看看你的高光时刻，统计图表会告诉你哪里打早了、哪里打晚了，最终拿走属于你的 S 评价。
 
@@ -279,6 +280,7 @@ A: 我们的 SB 引擎参考了 osu!lazer 和 storybrew 的开源实现，力求
 * **[Effekseer](https://effekseer.github.io/)**: 极其强大且跨平台的开源粒子特效编辑工具，是我们构建二次元风格动感交互舞台的核心武器库。
 * **[Graphy](https://github.com/Tayx94/graphy) (Tayx94 / Martín Pane) [MIT]**: 为地面性能监视器提供 FPS、内存和音频统计与图表，使用 v4.0.0，固定提交为 [`1068f3de2bc9f1e4a905150abd59f31e6dead679`](https://github.com/Tayx94/graphy/commit/1068f3de2bc9f1e4a905150abd59f31e6dead679)。
 * **[Unity](https://unity.com/)**: 感谢官方提供的 **XR Interaction Toolkit**、**Universal Render Pipeline** 与 **VFX Graph**，让每一位平凡的独立开发者，都能凭一己之力打造出拥有极高流畅度与画面表现力的 3D 沉浸式世界。
+* **Oxanium SemiBold（Severin Meyer，SIL OFL 1.1）** 用于游戏主标题、游玩 HUD、暂停与结算界面的显示字形。[字体项目](https://github.com/sevmeyer/oxanium) · [随游戏附带的许可](ProjectEther/Assets/Resources/MainMenu/Oxanium-OFL.txt)
 
 ---
 

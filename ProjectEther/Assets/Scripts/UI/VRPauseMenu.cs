@@ -2,7 +2,6 @@ using System.Collections;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace OsuVR
@@ -53,6 +52,7 @@ namespace OsuVR
             canvas = GetComponent<Canvas>();
             canvasGroup = GetComponent<CanvasGroup>();
 
+            GameplayUiStyle.Pause(this);
             AutoAttachLocalizedTexts();
 
             if (canvas.renderMode != RenderMode.WorldSpace)
@@ -141,45 +141,20 @@ namespace OsuVR
             if (continueButton != null)
             {
                 continueButton.onClick.AddListener(OnContinueClicked);
-                AddHoverEffect(continueButton);
+                MenuControlSound.Watch(continueButton, "Pause/Continue", hoverSound);
             }
 
             if (retryButton != null)
             {
                 retryButton.onClick.AddListener(OnRetryClicked);
-                AddHoverEffect(retryButton);
+                MenuControlSound.Watch(retryButton, "Pause/Retry", hoverSound);
             }
 
             if (backToMenuButton != null)
             {
                 backToMenuButton.onClick.AddListener(OnBackToMenuClicked);
-                AddHoverEffect(backToMenuButton);
+                MenuControlSound.Watch(backToMenuButton, "Pause/Back", hoverSound);
             }
-        }
-
-        void AddHoverEffect(Button button)
-        {
-            var trigger = button.gameObject.AddComponent<EventTrigger>();
-
-            var enterEntry = new EventTrigger.Entry { eventID = EventTriggerType.PointerEnter };
-            enterEntry.callback.AddListener((_) => PlayHoverSound());
-            trigger.triggers.Add(enterEntry);
-
-            var exitEntry = new EventTrigger.Entry { eventID = EventTriggerType.PointerExit };
-            exitEntry.callback.AddListener((_) => { });
-            trigger.triggers.Add(exitEntry);
-        }
-
-        void PlayHoverSound()
-        {
-            if (audioSource != null && hoverSound != null)
-                audioSource.PlayOneShot(hoverSound, 0.5f);
-        }
-
-        void PlayClickSound()
-        {
-            if (audioSource != null && clickSound != null)
-                audioSource.PlayOneShot(clickSound, 0.8f);
         }
 
         public void ShowPauseMenu()
@@ -226,7 +201,7 @@ namespace OsuVR
 
         void OnContinueClicked()
         {
-            PlayClickSound();
+            MenuSounds.Play(MenuCue.Confirm, "Pause/Continue", clickSound);
 
             // Auto 模式：按下继续时立即接管手柄并重置位置
             if (
@@ -256,7 +231,7 @@ namespace OsuVR
 
         void OnRetryClicked()
         {
-            PlayClickSound();
+            MenuSounds.Play(MenuCue.Confirm, "Pause/Retry", clickSound);
             HidePauseMenu();
             if (gameManager != null)
             {
@@ -266,7 +241,7 @@ namespace OsuVR
 
         void OnBackToMenuClicked()
         {
-            PlayClickSound();
+            MenuSounds.Play(MenuCue.Back, "Pause/Back", clickSound);
             HidePauseMenu();
             if (GameContext.Instance != null)
                 VRSceneTransitionManager.Instance.TransitionToScene(

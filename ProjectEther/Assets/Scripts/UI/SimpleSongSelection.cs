@@ -336,26 +336,31 @@ namespace OsuVR
             if (openModButton != null)
             {
                 openModButton.onClick.RemoveAllListeners();
-                openModButton.onClick.AddListener(ToggleModPanel);
+                MenuControlSound.Watch(openModButton, "Song/Mods");
+                openModButton.onClick.AddListener(OnModPanelClicked);
             }
             if (backMenuButton != null)
             {
                 backMenuButton.onClick.RemoveAllListeners();
+                MenuControlSound.Watch(backMenuButton, "Song/Back");
                 backMenuButton.onClick.AddListener(GoBack);
             }
             if (playButton != null)
             {
                 playButton.onClick.RemoveAllListeners();
+                MenuControlSound.Watch(playButton, "Song/Play");
                 playButton.onClick.AddListener(OnPlayButtonClicked);
             }
             if (scrollUpButton != null)
             {
                 scrollUpButton.onClick.RemoveAllListeners();
+                MenuControlSound.Button(scrollUpButton, MenuCue.Step);
                 scrollUpButton.onClick.AddListener(ScrollUp);
             }
             if (scrollDownButton != null)
             {
                 scrollDownButton.onClick.RemoveAllListeners();
+                MenuControlSound.Button(scrollDownButton, MenuCue.Step);
                 scrollDownButton.onClick.AddListener(ScrollDown);
             }
         }
@@ -628,6 +633,10 @@ namespace OsuVR
                 ShowToast(LocalizationManager.GetText("ui_library_favorite_failed"));
                 return;
             }
+            MenuSounds.Play(
+                Favorites.IsFavorite(folderPath) ? MenuCue.Select : MenuCue.Deselect,
+                folderPath
+            );
             if (LibraryQuery.FavoritesOnly)
                 ApplyLibraryQuery(false);
             else
@@ -662,8 +671,8 @@ namespace OsuVR
                 $"[SimpleSongSelection] 选中 BeatmapSet: {set.Title} ({set.Difficulties.Count} 个难度)"
             );
 
-            if (playSound && sfxSource != null && selectSound != null)
-                sfxSource.PlayOneShot(selectSound);
+            if (playSound)
+                MenuSounds.Play(MenuCue.Select, set.FolderPath, selectSound);
 
             if (
                 closeMods
@@ -806,6 +815,7 @@ namespace OsuVR
                 tmp.color = Color.white;
 
                 BeatmapMetadata capturedDiff = diff;
+                MenuControlSound.Watch(btn, diff.OsuFilePath);
                 btn.onClick.AddListener(() => OnDifficultySelected(capturedDiff));
 
                 difficultyButtons.Add(btnObj);
@@ -844,8 +854,7 @@ namespace OsuVR
                         selectedSet.Difficulties[i] == diff
                     );
 
-            if (sfxSource != null && selectSound != null)
-                sfxSource.PlayOneShot(selectSound);
+            MenuSounds.Play(MenuCue.Select, diff.OsuFilePath, selectSound);
         }
 
         Color GetDifficultyColor(float od)
@@ -1056,6 +1065,9 @@ namespace OsuVR
                 }
 
                 controller.Initialize(modInfo, isSelected);
+                var button = btnObj.GetComponent<Button>();
+                if (button != null)
+                    MenuControlSound.Watch(button, modInfo.shortName);
                 controller.OnModClicked += ToggleMod;
 
                 var img = btnObj.GetComponent<Image>();
@@ -1069,7 +1081,12 @@ namespace OsuVR
         void ToggleMod(ModType modType)
         {
             EnsureGameContext();
-            GameContext.Instance.SelectedMods.ToggleMod(modType);
+            var mods = GameContext.Instance.SelectedMods;
+            bool wasSelected = mods.HasMod(modType);
+            mods.ToggleMod(modType);
+            bool selected = mods.HasMod(modType);
+            if (wasSelected != selected)
+                MenuSounds.Play(selected ? MenuCue.Select : MenuCue.Deselect, modType.ToString());
             UpdateModDisplay();
         }
 
@@ -1084,7 +1101,9 @@ namespace OsuVR
                 float mult = mods.GetTotalScoreMultiplier();
                 multiplierText.text = $"{mult:F2}x";
                 multiplierText.color =
-                    mult >= 1f ? new Color(0.4f, 1f, 0.6f) : new Color(1f, 0.5f, 0.4f);
+                    mult > 1f ? MainMenuStyle.Cyan
+                    : mult < 1f ? MainMenuStyle.Rose
+                    : MainMenuStyle.Foreground;
             }
 
             if (activeModsText != null)
@@ -1130,11 +1149,23 @@ namespace OsuVR
                         img.color = inactiveColor;
                     }
                     if (libraryView != null)
-                        libraryView.ConfigureMod(img.GetComponent<ModButtonController>(), isActive);
+                        libraryView.ConfigureMod(
+                            img.GetComponent<ModButtonController>(),
+                            type,
+                            isActive
+                        );
                 }
             }
 
             UpdateStatsWithMods();
+        }
+
+        private void OnModPanelClicked()
+        {
+            if (infoPanel == null || modPanel == null)
+                return;
+            MenuSounds.Play(isModPanelActive ? MenuCue.Back : MenuCue.Open, "Song/Mods");
+            ToggleModPanel();
         }
 
         public void ToggleModPanel()
@@ -1162,7 +1193,7 @@ namespace OsuVR
             }
 
             UpdateToggleModsButtonText();
-            libraryView?.PanelChanged();
+            libraryView?.PanelChanged(isModPanelActive);
         }
 
         void UpdateToggleModsButtonText()
@@ -1202,6 +1233,7 @@ namespace OsuVR
 
             if (Application.CanStreamedLevelBeLoaded(gameSceneName))
             {
+                MenuSounds.Play(MenuCue.Confirm, "Song/Play");
                 if (songPreviewPlayer != null)
                     songPreviewPlayer.StopPreview();
                 VRSceneTransitionManager.Instance.TransitionToScene(gameSceneName);
@@ -1216,6 +1248,7 @@ namespace OsuVR
 
         public void GoBack()
         {
+            MenuSounds.Play(MenuCue.Back, "Song/Back");
             SaveSongSelectionState();
             if (songPreviewPlayer != null)
                 songPreviewPlayer.StopPreview();

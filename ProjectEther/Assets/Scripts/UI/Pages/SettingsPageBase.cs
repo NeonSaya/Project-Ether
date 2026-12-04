@@ -17,7 +17,6 @@ namespace OsuVR
         protected GameObject atomicSliderPrefab;
         protected GameObject atomicTogglePrefab;
         protected GameObject atomicDropdownPrefab;
-        protected AudioSource audioSource;
         protected AudioClip hoverSound;
         protected AudioClip clickSound;
 
@@ -33,7 +32,6 @@ namespace OsuVR
             GameObject sliderPrefab,
             GameObject togglePrefab,
             GameObject dropdownPrefab,
-            AudioSource source,
             AudioClip hover,
             AudioClip click
         )
@@ -41,7 +39,6 @@ namespace OsuVR
             atomicSliderPrefab = sliderPrefab;
             atomicTogglePrefab = togglePrefab;
             atomicDropdownPrefab = dropdownPrefab;
-            audioSource = source;
             hoverSound = hover;
             clickSound = click;
         }
@@ -107,7 +104,7 @@ namespace OsuVR
             if (slider != null)
             {
                 MenuPageStyle.Slider(slider);
-                AddControlSounds(slider.gameObject, true);
+                MenuControlSound.Watch(slider, localizationKey, hoverSound);
             }
 
             return slider;
@@ -258,7 +255,7 @@ namespace OsuVR
             var handleImg = handleGo.AddComponent<Image>();
             handleImg.color = new Color(0.8f, 0.85f, 0.95f, 1f);
 
-            var slider = sliderGo.AddComponent<Slider>();
+            var slider = sliderGo.AddComponent<AudioOffsetSlider>();
             slider.fillRect = fillRt;
             slider.handleRect = handleRt;
             slider.targetGraphic = handleImg;
@@ -282,7 +279,7 @@ namespace OsuVR
                 );
             });
 
-            AddControlSounds(sliderGo, true);
+            MenuControlSound.Watch(slider, localizationKey, hoverSound);
 
             // ---- FineTune 按钮行 ----
             var fineTuneGo = new GameObject("FineTune");
@@ -313,7 +310,7 @@ namespace OsuVR
 
             MenuPageStyle.Slider(slider, true);
             headerLabelTmp.font = headerValueTmp.font = MenuPageStyle.Font;
-            headerLabelTmp.color = headerValueTmp.color = SongSelectionStyle.Text;
+            headerLabelTmp.color = headerValueTmp.color = MainMenuStyle.Foreground;
             return slider;
         }
 
@@ -350,12 +347,8 @@ namespace OsuVR
             button.colors = colors;
             button.targetGraphic = img;
 
-            int capturedValue = value;
-            button.onClick.AddListener(() =>
-            {
-                PlayClickSound();
-                onFineTune?.Invoke(capturedValue);
-            });
+            MenuControlSound.Button(button, MenuCue.Step, text, hoverSound, clickSound);
+            button.onClick.AddListener(() => onFineTune?.Invoke(value));
 
             // 按钮文字
             var textGo = new GameObject("Text");
@@ -373,8 +366,7 @@ namespace OsuVR
             tmp.enableAutoSizing = false;
             tmp.raycastTarget = false;
 
-            MenuPageStyle.ButtonStyle(button, SongSelectionStyle.Control, 13);
-            UILayoutHelper.AddHoverSoundEffect(go, audioSource, hoverSound, 0.5f);
+            MenuPageStyle.ButtonStyle(button, MainMenuStyle.Control, 13, MainMenuStyle.DimRule);
         }
 
         // ============================================================
@@ -404,7 +396,7 @@ namespace OsuVR
             if (toggle != null)
             {
                 MenuPageStyle.Toggle(toggle);
-                AddControlSounds(toggle.gameObject, false);
+                MenuControlSound.Toggle(toggle, localizationKey, hoverSound, clickSound);
             }
 
             return toggle;
@@ -439,42 +431,10 @@ namespace OsuVR
             if (dropdown != null)
             {
                 MenuPageStyle.Dropdown(dropdown);
-                AddControlSounds(dropdown.gameObject, false);
+                MenuControlSound.Dropdown(dropdown, localizationKey, hoverSound, clickSound);
             }
 
             return dropdown;
-        }
-
-        // ============================================================
-        //  Helper: 音频反馈
-        // ============================================================
-
-        /// <summary>
-        /// 为控件添加悬停音效和点击音效
-        /// </summary>
-        /// <param name="go">控件 GameObject</param>
-        /// <param name="playSoundOnValueChanged">是否在值变化时播放音效（Slider 用 true）</param>
-        protected void AddControlSounds(GameObject go, bool playSoundOnValueChanged)
-        {
-            UILayoutHelper.AddHoverSoundEffect(go, audioSource, hoverSound, 0.5f);
-        }
-
-        /// <summary>
-        /// 播放点击音效
-        /// </summary>
-        protected void PlayClickSound()
-        {
-            if (audioSource != null && clickSound != null)
-                audioSource.PlayOneShot(clickSound, 0.8f);
-        }
-
-        /// <summary>
-        /// 播放悬停音效
-        /// </summary>
-        protected void PlayHoverSound()
-        {
-            if (audioSource != null && hoverSound != null)
-                audioSource.PlayOneShot(hoverSound, 0.5f);
         }
 
         // ============================================================

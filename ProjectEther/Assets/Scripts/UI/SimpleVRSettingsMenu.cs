@@ -19,12 +19,10 @@ namespace OsuVR
         private const float CanvasWidth = 660;
         private const float CanvasHeight = 495;
         private CanvasGroup canvasGroup;
-        private AudioSource audioSource;
         private GameSettings tempSettings;
         private SettingsPageBase[] pages;
         private RectTransform[] pagePanels;
-        private Image[] tabButtonImages;
-        private Image[] tabIndicators;
+        private Button[] tabButtons;
         private int currentTabIndex;
         private ScrollRect settingsScrollRect;
 
@@ -49,9 +47,6 @@ namespace OsuVR
 
         private void BuildUI()
         {
-            audioSource = gameObject.AddComponent<AudioSource>();
-            audioSource.playOnAwake = false;
-            audioSource.spatialBlend = 0;
             var canvas = UILayoutHelper.CreateCanvas("SettingsCanvas", CanvasWidth, CanvasHeight);
             canvas.sortingOrder = 100;
             canvas.transform.SetParent(transform, false);
@@ -74,6 +69,7 @@ namespace OsuVR
             MenuPageStyle.Stretch(container);
             SongSelectionStyle.Fill(container, Color.clear, true);
             MenuPageStyle.Backdrop(container);
+            MainMenuStyle.HeaderSeam(container, 58, 28, 0.58f);
             var tabs = MenuPageStyle.Rect(container, "TabBar", 28, 12, 604, 40);
             var tabsLayout = tabs.gameObject.AddComponent<HorizontalLayoutGroup>();
             tabsLayout.spacing = 9;
@@ -87,11 +83,14 @@ namespace OsuVR
                 "ui_tab_controller",
             };
             string[] labels = { "Audio", "Graphics", "Game", "Controller" };
-            tabButtonImages = new Image[keys.Length];
-            tabIndicators = new Image[keys.Length];
+            tabButtons = new Button[keys.Length];
             for (int i = 0; i < keys.Length; i++)
                 CreateTabButton(tabs, i, keys[i], labels[i]);
+            MenuReveal.Fade(tabs);
 
+            var well = MenuPageStyle.Rect(container, "SettingsWell", 28, 64, 604, 342);
+            SongSelectionStyle.Fill(well, new Color32(14, 12, 21, 110));
+            MainMenuStyle.Stroke(well, 0, 12, 0, 94, MainMenuStyle.DimRule);
             settingsScrollRect = MenuPageStyle.Scroll(
                 container,
                 "ContentArea",
@@ -124,7 +123,6 @@ namespace OsuVR
                         atomicSliderPrefab,
                         atomicTogglePrefab,
                         atomicDropdownPrefab,
-                        audioSource,
                         hoverSound,
                         clickSound
                     );
@@ -143,6 +141,7 @@ namespace OsuVR
                 pages[i].BuildContent(panel, tempSettings, 0);
                 pagePanels[i] = panel;
                 panel.gameObject.SetActive(i == 0);
+                MenuReveal.Fade(panel, 0.025f, 0.19f);
             }
 
             var bottom = MenuPageStyle.Rect(container, "BottomButtons", 60, 425, 540, 50);
@@ -150,17 +149,31 @@ namespace OsuVR
             bottomLayout.spacing = 36;
             bottomLayout.childControlWidth = bottomLayout.childControlHeight = true;
             bottomLayout.childForceExpandWidth = bottomLayout.childForceExpandHeight = true;
-            CreateBottomButton(
+            var back = CreateBottomButton(
                 bottom,
                 "Back",
                 "ui_back",
                 () =>
                 {
-                    PlayClickSound();
+                    MenuSounds.Play(MenuCue.Back, "Settings/Back", clickSound);
                     VRSceneTransitionManager.Instance.TransitionToScene("MainMenuScene");
                 }
             );
-            CreateBottomButton(bottom, "Reset", "ui_reset", OnResetClicked);
+            MainMenuStyle.StyleButton(back, new Color32(33, 29, 43, 220));
+            MainMenuStyle.HorizontalRule(
+                (RectTransform)back.transform,
+                47,
+                MainMenuStyle.DimRule,
+                10,
+                end: 0.61f
+            );
+            var reset = CreateBottomButton(bottom, "Reset", "ui_reset", OnResetClicked);
+            MainMenuStyle.StyleAction(
+                reset,
+                Color.Lerp(MainMenuStyle.Control, MainMenuStyle.RoseSurface, 0.5f),
+                MainMenuStyle.Rose
+            );
+            MenuReveal.Fade(bottom, 0.06f);
             currentTabIndex = 0;
             UpdateTabVisuals();
             StartCoroutine(NotifyRayControllerNextFrame());
@@ -174,19 +187,17 @@ namespace OsuVR
                 $"Tab_{index}",
                 text,
                 key,
-                () => SwitchTab(tabIndex)
+                () =>
+                {
+                    MenuSounds.Play(MenuCue.Tap, key, clickSound);
+                    SwitchTab(tabIndex);
+                }
             );
-            UILayoutHelper.AddHoverSoundEffect(button.gameObject, audioSource, hoverSound, 0.5f);
-            var indicator = MenuPageStyle.Rect(button.transform, "Indicator", 0, 0, 0, 2);
-            indicator.anchorMin = Vector2.zero;
-            indicator.anchorMax = new Vector2(1, 0);
-            indicator.pivot = new Vector2(0.5f, 0);
-            indicator.anchoredPosition = Vector2.zero;
-            tabIndicators[index] = SongSelectionStyle.Fill(indicator, Color.clear);
-            tabButtonImages[index] = button.GetComponent<Image>();
+            MenuControlSound.Watch(button, key, hoverSound);
+            tabButtons[index] = button;
         }
 
-        private void CreateBottomButton(
+        private Button CreateBottomButton(
             Transform parent,
             string text,
             string key,
@@ -194,12 +205,12 @@ namespace OsuVR
         )
         {
             var button = MenuPageStyle.Button(parent, text, text, key, action);
-            UILayoutHelper.AddHoverSoundEffect(button.gameObject, audioSource, hoverSound, 0.5f);
+            MenuControlSound.Watch(button, key, hoverSound);
+            return button;
         }
 
         private void SwitchTab(int index)
         {
-            PlayClickSound();
             currentTabIndex = index;
             for (int i = 0; i < pagePanels.Length; i++)
                 pagePanels[i].gameObject.SetActive(i == index);
@@ -215,20 +226,13 @@ namespace OsuVR
 
         private void UpdateTabVisuals()
         {
-            for (int i = 0; i < tabButtonImages.Length; i++)
-            {
-                bool active = i == currentTabIndex;
-                SongSelectionStyle.ConfigureButton(
-                    tabButtonImages[i].GetComponent<Button>(),
-                    active ? SongSelectionStyle.Selected : SongSelectionStyle.Control
-                );
-                tabIndicators[i].color = active ? SongSelectionStyle.Accent : Color.clear;
-            }
+            for (int i = 0; i < tabButtons.Length; i++)
+                MainMenuStyle.StyleTab(tabButtons[i], i == currentTabIndex);
         }
 
         private void OnResetClicked()
         {
-            PlayClickSound();
+            MenuSounds.Play(MenuCue.Reset, "Settings/Reset", clickSound);
             SettingsManager.Instance.ResetToDefaults();
             tempSettings.CopyFrom(SettingsManager.Instance.Settings);
             if (currentTabIndex < pages.Length)
@@ -258,12 +262,6 @@ namespace OsuVR
                 return;
             canvasGroup.alpha = 0;
             canvasGroup.interactable = canvasGroup.blocksRaycasts = false;
-        }
-
-        private void PlayClickSound()
-        {
-            if (audioSource != null && clickSound != null)
-                audioSource.PlayOneShot(clickSound, 0.8f);
         }
 
         private IEnumerator NotifyRayControllerNextFrame()

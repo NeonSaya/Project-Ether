@@ -7,10 +7,19 @@ using UnityEngine.UI;
 
 namespace OsuVR
 {
-    /// <summary>只重排已绑定的结算控件；动画、成绩与跳转继续由原控制器驱动。</summary>
+    /// <summary>结算的布局与入场姿态，时间轴及成绩由控制器驱动。</summary>
     internal sealed class ResultScreenView
     {
         internal static readonly Color MissColor = new Color32(232, 112, 135, 255);
+
+        private readonly CanvasGroup songInfo;
+        private readonly CanvasGroup scoreWell;
+        private readonly CanvasGroup headerSeam;
+        private readonly CanvasGroup readouts;
+        private readonly CanvasGroup rankRule;
+        private readonly CanvasGroup[] judgements = new CanvasGroup[4];
+        private readonly CanvasGroup retryButton;
+        private readonly CanvasGroup backButton;
 
         internal static ResultScreenView Build(ResultScreenController owner)
         {
@@ -21,7 +30,7 @@ namespace OsuVR
 
         private ResultScreenView(ResultScreenController owner, RectTransform panel)
         {
-            // 围绕原中心整体缩小 15%，控制器随后缓存此比例作为入场动画终点。
+            // 保留原有 85% 展示比例，入场时画布尺寸固定。
             panel.localScale *= 0.85f;
             var image = panel.GetComponent<Image>();
             if (image != null)
@@ -30,18 +39,35 @@ namespace OsuVR
             var background = backgroundRect.gameObject.AddComponent<SongSelectionBackground>();
             background.Build();
             background.ConfigureTint(
-                new Color(0.07f, 0.09f, 0.15f),
-                new Color(0.30f, 0.33f, 0.40f)
+                new Color(0.075f, 0.066f, 0.12f),
+                new Color(0.29f, 0.27f, 0.37f)
             );
             background.SetPath(FindBackground(GameContext.Instance?.CurrentBeatmapPath));
+            var well = MenuPageStyle.Rect(panel, "ScoreWell", 45, 177, 655, 309);
+            well.SetSiblingIndex(1);
+            SongSelectionStyle.Fill(well, new Color32(18, 15, 27, 108));
+            scoreWell = DisplayGroup(well);
 
             // 歌名独占顶部约 75% 宽度，其余信息止于 x=688，保留右侧背景展示区。
-            Place(owner.textTitle, 56, 22, 900, 54, 30);
-            Place(owner.textArtist, 56, 76, 632, 32, 17, SongSelectionStyle.Muted);
-            Place(owner.textDifficulty, 56, 107, 632, 32, 17, SongSelectionStyle.Accent);
-            Place(owner.textMapper, 56, 139, 632, 28, 14, SongSelectionStyle.Muted);
-            Caption(panel, "RankLabel", "ui_rank", 56, 184, 200, 28, 14);
+            var info = Layer(panel, "ResultSongInfo");
+            songInfo = DisplayGroup(info);
+            Place(info, owner.textTitle, 56, 22, 900, 54, 30);
+            Place(info, owner.textArtist, 56, 76, 632, 32, 17, MainMenuStyle.Muted);
+            Place(info, owner.textDifficulty, 56, 107, 632, 32, 17, MainMenuStyle.Cyan);
+            Place(info, owner.textMapper, 56, 139, 632, 28, 14, MainMenuStyle.Muted);
+            var header = MenuPageStyle.Rect(panel, "ResultHeader", 56, 176, 632, 1);
+            MainMenuStyle.HeaderSeam(header, 0, 0, 0.34f, MainMenuStyle.Rule);
+            // 保留共用线段的形状，整条接缝统一跟随结算时间轴。
+            var tailReveal = header.GetComponentInChildren<MenuReveal>(true);
+            if (tailReveal != null)
+                tailReveal.enabled = false;
+            headerSeam = DisplayGroup(header);
+
+            var metrics = Layer(panel, "ResultReadouts");
+            readouts = DisplayGroup(metrics);
+            Caption(metrics, "RankLabel", "ui_rank", 56, 184, 200, 28, 14);
             Place(
+                panel,
                 owner.textRank,
                 56,
                 205,
@@ -51,16 +77,21 @@ namespace OsuVR
                 alignment: TextAlignmentOptions.Center,
                 numbers: true
             );
-            Line(panel, "RankDivider", 278, 184, 1, 185);
-            Caption(panel, "ScoreLabel", "ui_score", 286, 184, 402, 28, 14);
-            Place(owner.textScore, 280, 210, 408, 94, 70, numbers: true);
-            Caption(panel, "AccuracyLabel", "ui_accuracy", 286, 307, 182, 28, 14);
-            Place(owner.textAccuracy, 286, 333, 182, 48, 29, numbers: true);
-            Line(panel, "MetricDivider", 479, 307, 1, 65);
-            Caption(panel, "ComboLabel", "ui_max_combo", 500, 307, 188, 28, 14);
-            Place(owner.textMaxCombo, 500, 333, 188, 48, 29, numbers: true);
+            Line(metrics, "RankDivider", 278, 199, MainMenuStyle.LineThickness, 159);
+            var rose = MainMenuStyle.Rose;
+            rose.a = 0.55f;
+            rankRule = DisplayGroup(
+                MainMenuStyle.Stroke(panel, 56, 380, 132, 380, rose).rectTransform
+            );
+            Caption(metrics, "ScoreLabel", "ui_score", 286, 184, 402, 28, 14);
+            Place(metrics, owner.textScore, 280, 210, 408, 94, 70, numbers: true);
+            Caption(metrics, "AccuracyLabel", "ui_accuracy", 286, 307, 182, 28, 14);
+            Place(metrics, owner.textAccuracy, 286, 333, 182, 48, 29, numbers: true);
+            Line(metrics, "MetricDivider", 479, 307, 1, 65);
+            Caption(metrics, "ComboLabel", "ui_max_combo", 500, 307, 188, 28, 14);
+            Place(metrics, owner.textMaxCombo, 500, 333, 188, 48, 29, numbers: true);
 
-            Line(panel, "StatisticsDivider", 56, 394, 632, 1);
+            Line(metrics, "StatisticsDivider", 56, 394, 632, 1);
             var values = new[]
             {
                 owner.textHit300,
@@ -71,15 +102,17 @@ namespace OsuVR
             string[] keys = { "ui_hit300", "ui_hit100", "ui_hit50", "ui_miss" };
             Color[] colors =
             {
-                SongSelectionStyle.Accent,
-                new Color32(121, 222, 182, 255),
-                new Color32(237, 194, 102, 255),
+                MainMenuStyle.Cyan,
+                new Color32(150, 211, 182, 255),
+                MainMenuStyle.Amber,
                 MissColor,
             };
             for (int i = 0; i < values.Length; i++)
             {
+                var cell = Layer(panel, $"ResultJudgement_{i}");
+                judgements[i] = DisplayGroup(cell);
                 var label = Caption(
-                    panel,
+                    cell,
                     $"JudgementLabel_{i}",
                     keys[i],
                     56 + i * 158,
@@ -91,6 +124,7 @@ namespace OsuVR
                 label.color = colors[i];
                 label.alignment = TextAlignmentOptions.Center;
                 Place(
+                    cell,
                     values[i],
                     56 + i * 158,
                     432,
@@ -101,13 +135,76 @@ namespace OsuVR
                     numbers: true
                 );
                 if (i > 0)
-                    Line(panel, $"JudgementDivider_{i}", 56 + i * 158, 414, 1, 60);
+                    Line(cell, $"JudgementDivider_{i}", 56 + i * 158, 414, 1, 60);
             }
-            Button(owner.buttonRetry, "ui_retry", 56, SongSelectionStyle.Pink, 300);
-            Button(owner.buttonBackToMenu, "ui_song_select", 372, SongSelectionStyle.Control, 316);
+            retryButton = Button(owner.buttonRetry, "ui_retry", 56, 300, retry: true);
+            backButton = Button(owner.buttonBackToMenu, "ui_song_select", 372, 316, retry: false);
+        }
+
+        internal void SetOpening(float title, float seam, float score, float retry, float back)
+        {
+            scoreWell.alpha = Mathf.Lerp(0.3f, 1f, title);
+            Lift(songInfo, title, 8f, initialAlpha: 0.32f);
+            Trace(headerSeam, seam);
+            Lift(readouts, score, 9f);
+            // 动画只改按钮透明度，保持整块矩形在原位，射线和导航照常生效。
+            if (retryButton != null)
+                retryButton.alpha = Mathf.Lerp(0.3f, 1f, retry);
+            if (backButton != null)
+                backButton.alpha = Mathf.Lerp(0.3f, 1f, back);
+        }
+
+        internal void SetJudgementEntrance(int index, float progress) =>
+            Lift(judgements[index], progress, 5f);
+
+        internal void SetRankTrace(float progress) => Trace(rankRule, progress);
+
+        internal void CompleteEntrance()
+        {
+            SetOpening(1f, 1f, 1f, 1f, 1f);
+            for (int i = 0; i < judgements.Length; i++)
+                SetJudgementEntrance(i, 1f);
+            SetRankTrace(1f);
+        }
+
+        private static RectTransform Layer(RectTransform panel, string name)
+        {
+            // 与面板共用坐标和尺度，子项的锚点与最终布局不变。
+            var layer = MenuPageStyle.Rect(panel, name, 0, 0, 0, 0);
+            MenuPageStyle.Stretch(layer);
+            return layer;
+        }
+
+        private static CanvasGroup DisplayGroup(RectTransform rect)
+        {
+            var group = rect.gameObject.AddComponent<CanvasGroup>();
+            group.blocksRaycasts = false;
+            group.interactable = false;
+            return group;
+        }
+
+        private static void Lift(
+            CanvasGroup group,
+            float progress,
+            float distance,
+            float initialAlpha = 0f
+        )
+        {
+            group.alpha = Mathf.Lerp(initialAlpha, 1f, progress);
+            ((RectTransform)group.transform).anchoredPosition = new Vector2(
+                0,
+                -distance * (1f - progress)
+            );
+        }
+
+        private static void Trace(CanvasGroup group, float progress)
+        {
+            group.alpha = progress;
+            group.transform.localScale = new Vector3(Mathf.Lerp(0.12f, 1f, progress), 1, 1);
         }
 
         private static void Place(
+            RectTransform layer,
             TextMeshProUGUI text,
             float x,
             float y,
@@ -122,6 +219,8 @@ namespace OsuVR
             if (text == null)
                 return;
             Vector2 pivot = text.rectTransform.pivot;
+            if (text.rectTransform.parent != layer)
+                text.rectTransform.SetParent(layer, false);
             SongSelectionStyle.Place(text.rectTransform, x, y, width, height);
             text.rectTransform.pivot = pivot;
             text.rectTransform.anchoredPosition = new Vector2(
@@ -132,14 +231,13 @@ namespace OsuVR
             text.fontStyle = FontStyles.Normal;
             text.margin = Vector4.zero;
             SongSelectionStyle.ConfigureText(text, size, alignment);
-            text.color = color ?? SongSelectionStyle.Text;
+            text.color = color ?? MainMenuStyle.Foreground;
             if (numbers)
             {
-                text.font =
-                    Resources.Load<TMP_FontAsset>("Fonts & Materials/Roboto-Bold SDF")
-                    ?? TMP_Settings.defaultFontAsset;
+                text.font = MainMenuStyle.DisplayFont ?? text.font;
                 text.fontStyle = FontStyles.Normal;
-                // 数值完整优先：极大成绩在本列内缩小，不能侵入右侧背景。
+                text.characterSpacing = size >= 28 ? 0.35f : 0f;
+                // 极大成绩在本列内缩小，保留右侧谱面图。
                 text.enableAutoSizing = true;
                 text.fontSizeMin = Mathf.Min(size, 20);
                 text.fontSizeMax = size;
@@ -168,7 +266,7 @@ namespace OsuVR
                 width,
                 height,
                 size,
-                SongSelectionStyle.Muted
+                MainMenuStyle.Muted
             );
         }
 
@@ -183,23 +281,55 @@ namespace OsuVR
         {
             SongSelectionStyle.Fill(
                 MenuPageStyle.Rect(parent, name, x, y, width, height),
-                SongSelectionStyle.Line
+                MainMenuStyle.DimRule
             );
         }
 
-        private static void Button(Button button, string key, float x, Color color, float width)
+        private static CanvasGroup Button(
+            Button button,
+            string key,
+            float x,
+            float width,
+            bool retry
+        )
         {
             if (button == null)
-                return;
+                return null;
             SongSelectionStyle.Place((RectTransform)button.transform, x, 509, width, 58);
-            MenuPageStyle.ButtonStyle(button, color, 22);
+            var surface = retry ? MainMenuStyle.RoseSurface : MainMenuStyle.Control;
+            var accent = retry ? MainMenuStyle.Rose : MainMenuStyle.Cyan;
+            MenuPageStyle.ButtonStyle(button, surface, 22, accent);
+            if (retry)
+                MainMenuStyle.StyleAction(button, surface, accent, cutLeft: true);
+            else
+            {
+                var rect = (RectTransform)button.transform;
+                MainMenuStyle.HorizontalRule(
+                    rect,
+                    55,
+                    MainMenuStyle.DimRule,
+                    start: 0.45f,
+                    end: 0.95f
+                );
+                MainMenuStyle.Stroke(
+                    rect,
+                    width * 0.95f,
+                    55.5f,
+                    width - 8,
+                    50.5f,
+                    MainMenuStyle.DimRule
+                );
+            }
             var label = button.GetComponentInChildren<TextMeshProUGUI>(true);
-            if (label == null)
-                return;
-            var localized =
-                label.GetComponent<LocalizedText>()
-                ?? label.gameObject.AddComponent<LocalizedText>();
-            localized.SetKey(key);
+            if (label != null)
+            {
+                var localized =
+                    label.GetComponent<LocalizedText>()
+                    ?? label.gameObject.AddComponent<LocalizedText>();
+                localized.SetKey(key);
+            }
+            var group = button.GetComponent<CanvasGroup>();
+            return group != null ? group : button.gameObject.AddComponent<CanvasGroup>();
         }
 
         private static string FindBackground(string beatmapPath)

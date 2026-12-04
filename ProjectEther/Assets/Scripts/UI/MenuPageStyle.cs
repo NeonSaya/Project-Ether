@@ -43,8 +43,9 @@ namespace OsuVR
             var rect = Rect(parent, "MenuBackdrop", 0, 0, 1, 1);
             Stretch(rect);
             rect.SetAsFirstSibling();
-            var graphic = rect.gameObject.AddComponent<SongSelectionBackdropGraphic>();
-            graphic.Configure(new Color32(16, 20, 35, 255), new Color32(26, 33, 51, 255), 0, 1, 10);
+            var surface = MainMenuStyle.Surface;
+            surface.a = 0.91f;
+            SongSelectionStyle.Fill(rect, surface);
         }
 
         internal static TextMeshProUGUI Label(
@@ -64,7 +65,7 @@ namespace OsuVR
             var label = SongSelectionStyle.Label(parent, name, Font, size, alignment);
             SongSelectionStyle.Place(label.rectTransform, x, y, width, height);
             label.text = text;
-            label.color = color ?? SongSelectionStyle.Text;
+            label.color = color ?? MainMenuStyle.Foreground;
             if (!string.IsNullOrEmpty(key))
                 label.gameObject.AddComponent<LocalizedText>().localizationKey = key;
             return label;
@@ -90,7 +91,8 @@ namespace OsuVR
                 0,
                 width,
                 height,
-                15
+                15,
+                MenuCue.None
             );
             var label = button.GetComponentInChildren<TextMeshProUGUI>();
             Stretch(label.rectTransform);
@@ -99,14 +101,24 @@ namespace OsuVR
             return button;
         }
 
-        internal static void ButtonStyle(Button button, Color color, float size = 15)
+        internal static void ButtonStyle(
+            Button button,
+            Color color,
+            float size = 15,
+            Color? accent = null
+        )
         {
-            SongSelectionStyle.ConfigureButton(button, color);
+            if (accent.HasValue)
+                MainMenuStyle.StyleButton(button, color, accent);
+            else
+                SongSelectionStyle.ConfigureButton(button, color);
             button.navigation = new Navigation { mode = Navigation.Mode.None };
             foreach (var label in button.GetComponentsInChildren<TextMeshProUGUI>(true))
             {
                 label.font = Font;
                 SongSelectionStyle.ConfigureText(label, size, TextAlignmentOptions.Center);
+                if (accent.HasValue)
+                    label.color = MainMenuStyle.Foreground;
                 label.fontStyle = FontStyles.Bold;
                 Stretch(label.rectTransform);
             }
@@ -152,10 +164,7 @@ namespace OsuVR
             var row = Rect(parent, "Divider", 0, 0, 100, 12);
             var layout = row.gameObject.AddComponent<LayoutElement>();
             layout.minHeight = layout.preferredHeight = 12;
-            var line = Rect(row, "Line", 0, 5, 100, 1);
-            line.anchorMax = new Vector2(1, 1);
-            line.sizeDelta = new Vector2(0, 1);
-            SongSelectionStyle.Fill(line, SongSelectionStyle.Line);
+            MainMenuStyle.HorizontalRule(row, 5, MainMenuStyle.DimRule, end: 0.84f);
         }
 
         private static void Width(Transform child, float width, float flexible = 0)
@@ -182,11 +191,14 @@ namespace OsuVR
             {
                 text.font = Font;
                 SongSelectionStyle.ConfigureText(text, 14);
+                text.color = MainMenuStyle.Foreground;
             }
         }
 
         internal static void Slider(Slider slider, bool standalone = false)
         {
+            const float handleWidth = 12f;
+            var offsetSlider = slider as AudioOffsetSlider;
             if (!standalone)
             {
                 var row = (RectTransform)slider.transform.parent;
@@ -203,6 +215,8 @@ namespace OsuVR
             var rootImage = slider.GetComponent<Image>() ?? slider.gameObject.AddComponent<Image>();
             rootImage.color = Color.clear;
             rootImage.raycastTarget = true;
+            if (offsetSlider != null)
+                rootImage.canvasRenderer.cullTransparentMesh = false;
             var background = (RectTransform)slider.transform.Find("Background");
             var fillArea = (RectTransform)slider.transform.Find("Fill Area");
             foreach (var track in new[] { background, fillArea })
@@ -213,35 +227,67 @@ namespace OsuVR
                 track.sizeDelta = new Vector2(0, 8);
             }
             var backgroundImage = background.GetComponent<Image>();
-            backgroundImage.color = SongSelectionStyle.Control;
+            backgroundImage.color = Color.clear;
             backgroundImage.raycastTarget = false;
             foreach (var tick in background.GetComponentsInChildren<Image>())
                 if (tick != backgroundImage)
                 {
-                    tick.color = SongSelectionStyle.Line;
+                    tick.color = MainMenuStyle.DimRule;
                     tick.raycastTarget = false;
                     tick.rectTransform.sizeDelta = new Vector2(1, 6);
                 }
             var fill = slider.fillRect.GetComponent<Image>();
-            fill.color = SongSelectionStyle.Accent;
+            fill.color = Color.clear;
             fill.raycastTarget = false;
+            if (offsetSlider != null)
+            {
+                // 细轨与柄的行程同宽，避免满值时填充越过柄中心。
+                background.sizeDelta = new Vector2(-handleWidth, 8);
+                var rail = SliderRail(background, MainMenuStyle.DimRule);
+                rail.sizeDelta = new Vector2(0, 2);
+                rail.SetAsFirstSibling();
+                var range = SliderRail(background, MainMenuStyle.Cyan);
+                range.name = "OffsetRange";
+                var zero = Rect(background, "ZeroTick", 0, 0, 2, 30);
+                zero.pivot = Vector2.one * 0.5f;
+                zero.anchoredPosition = Vector2.zero;
+                SongSelectionStyle.Fill(zero, MainMenuStyle.Rule);
+                offsetSlider.SetCenteredTrack(range.GetComponent<Image>(), zero);
+            }
+            else
+            {
+                // 常规滑条仍由 Slider 的原有矩形决定进度。
+                SliderRail(background, MainMenuStyle.Control).SetAsFirstSibling();
+                SliderRail(slider.fillRect, MainMenuStyle.Cyan);
+            }
             var handleArea = (RectTransform)slider.handleRect.parent;
             // Slider.UpdateVisuals 会把柄的纵向锚点重设为全拉伸，因此由父区域限定高度。
             handleArea.anchorMin = new Vector2(0, 0.5f);
             handleArea.anchorMax = new Vector2(1, 0.5f);
             handleArea.anchoredPosition = Vector2.zero;
-            handleArea.sizeDelta = new Vector2(-12, 24);
-            slider.handleRect.sizeDelta = new Vector2(12, 0);
+            handleArea.sizeDelta = new Vector2(-handleWidth, 24);
+            slider.handleRect.sizeDelta = new Vector2(handleWidth, 0);
             var handle = slider.handleRect.GetComponent<Image>();
-            handle.color = SongSelectionStyle.Text;
+            handle.color = MainMenuStyle.Foreground;
             slider.targetGraphic = handle;
             slider.navigation = new Navigation { mode = Navigation.Mode.None };
             var colors = slider.colors;
             colors.normalColor = Color.white;
-            colors.highlightedColor = SongSelectionStyle.Accent;
-            colors.pressedColor = SongSelectionStyle.Accent;
+            colors.highlightedColor = MainMenuStyle.Cyan;
+            colors.pressedColor = MainMenuStyle.Cyan;
             colors.selectedColor = Color.white;
             slider.colors = colors;
+        }
+
+        private static RectTransform SliderRail(RectTransform parent, Color color)
+        {
+            var line = Rect(parent, "TrackLine", 0, 0, 0, 4);
+            line.anchorMin = new Vector2(0, 0.5f);
+            line.anchorMax = new Vector2(1, 0.5f);
+            line.pivot = new Vector2(0.5f, 0.5f);
+            line.anchoredPosition = Vector2.zero;
+            SongSelectionStyle.Fill(line, color);
+            return line;
         }
 
         internal static void Toggle(Toggle toggle)
@@ -252,9 +298,9 @@ namespace OsuVR
             var animation = toggle.GetComponent<ToggleCheckboxAnimation>();
             if (animation != null)
             {
-                animation.offBgColor = SongSelectionStyle.Control;
-                animation.onBgColor = SongSelectionStyle.Selected;
-                animation.fillColor = SongSelectionStyle.Accent;
+                animation.offBgColor = MainMenuStyle.Control;
+                animation.onBgColor = MainMenuStyle.SelectedSurface;
+                animation.fillColor = MainMenuStyle.Cyan;
                 var oldFill =
                     toggle.graphic
                     ?? toggle.transform.Find("Background/Fill").GetComponent<Image>();
@@ -274,19 +320,19 @@ namespace OsuVR
         {
             Row((RectTransform)dropdown.transform.parent, 38);
             Width(dropdown.transform, 150, 1);
-            dropdown.GetComponent<Image>().color = SongSelectionStyle.Control;
+            dropdown.GetComponent<Image>().color = MainMenuStyle.Control;
             dropdown.navigation = new Navigation { mode = Navigation.Mode.None };
-            dropdown.captionText.color = SongSelectionStyle.Text;
+            dropdown.captionText.color = MainMenuStyle.Foreground;
             var arrow = dropdown.transform.Find("Arrow");
             arrow.GetComponent<Image>().enabled = false;
             var mark = Rect(arrow, "Chevron", 0, 0, 10, 6);
             Stretch(mark);
             var chevron = mark.gameObject.AddComponent<MenuDropdownArrowGraphic>();
-            chevron.color = SongSelectionStyle.Text;
+            chevron.color = MainMenuStyle.Muted;
             chevron.raycastTarget = false;
             var template = dropdown.template;
             template.sizeDelta = new Vector2(template.sizeDelta.x, 152);
-            template.GetComponent<Image>().color = SongSelectionStyle.Control;
+            template.GetComponent<Image>().color = MainMenuStyle.Surface;
             var viewport = template.Find("Viewport");
             viewport.GetComponent<Image>().color = Color.white;
             viewport.GetComponent<Mask>().showMaskGraphic = false;
@@ -295,10 +341,10 @@ namespace OsuVR
             itemRect.sizeDelta = new Vector2(itemRect.sizeDelta.x, 36);
             item.GetComponent<LayoutElement>().preferredHeight = 36;
             var colors = item.colors;
-            colors.normalColor = SongSelectionStyle.Control;
-            colors.highlightedColor = SongSelectionStyle.Selected;
-            colors.pressedColor = SongSelectionStyle.Selected;
-            colors.selectedColor = SongSelectionStyle.Selected;
+            colors.normalColor = MainMenuStyle.Surface;
+            colors.highlightedColor = MainMenuStyle.Control;
+            colors.pressedColor = MainMenuStyle.SelectedSurface;
+            colors.selectedColor = MainMenuStyle.SelectedSurface;
             item.colors = colors;
             item.GetComponent<Image>().color = Color.white;
             var oldCheck = item.graphic;
@@ -306,12 +352,15 @@ namespace OsuVR
             Stretch(checkRect);
             var check = checkRect.gameObject.AddComponent<MenuCheckmarkGraphic>();
             check.raycastTarget = false;
-            check.color = SongSelectionStyle.Accent;
+            check.color = MainMenuStyle.Cyan;
             oldCheck.enabled = false;
             item.graphic = check;
             dropdown.itemText.font = Font;
             if (dropdown.itemText is TextMeshProUGUI itemText)
+            {
                 SongSelectionStyle.ConfigureText(itemText, 14);
+                itemText.color = MainMenuStyle.Foreground;
+            }
         }
 
         internal static void PairDropdowns(TMP_Dropdown left, TMP_Dropdown right)

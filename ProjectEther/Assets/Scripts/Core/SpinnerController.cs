@@ -41,9 +41,6 @@ namespace OsuVR
         [Tooltip("视觉平滑系数")]
         public float visualSmoothing = 20f;
 
-        [Header("视觉增强")]
-        public float glowIntensity = 2.5f; // 发光倍率
-
         // --- 状态变量 ---
         public bool IsActive { get; private set; } = true;
         public float CurrentRPM { get; private set; } = 0f;
@@ -56,14 +53,22 @@ namespace OsuVR
         private float targetVisualRotation = 0f;
         private float angleRequirement = 0f;
 
-        // 缓存渲染器引用
-        private Renderer bgDiscRenderer;
-        private Renderer rotDiscRenderer;
-        private Renderer approachRingRenderer;
-        private MaterialPropertyBlock _propBlock;
-        private static readonly int PropTintColor = Shader.PropertyToID("_TintColor");
-        private static readonly int PropColor = Shader.PropertyToID("_Color");
-        private static readonly int PropBaseColor = Shader.PropertyToID("_BaseColor");
+        private static readonly Color MeterColor = new Color32(234, 176, 203, 255);
+        private static readonly Color PrepareColor = new Color32(247, 214, 232, 255);
+        private static readonly Color SpinColor = new Color32(145, 236, 226, 255);
+
+        // 开转尺寸沿用旧版的 4 倍缩圈，收尾留在进度环外缘。
+        private const float TimerStartScale = 4f;
+        private const float TimerEndScale = 1.18f;
+
+        private Image cueImage;
+        private CanvasGroup cueGroup;
+        private LocalizedText cueLabel;
+        private TextMeshProUGUI cueText;
+        private TMP_FontAsset cueFont;
+        private Material cueOutline;
+        private bool cueStarted;
+        private double cueFadeTime;
 
         // RPM 计算
         private float rotationDeltaAccumulator = 0f;
@@ -154,13 +159,15 @@ namespace OsuVR
 
             // 重置状态
             IsActive = true;
+            CurrentRPM = 0f;
+            Progress = 0f;
             totalRotationAngle = 0f;
             currentVisualRotation = 0f;
             targetVisualRotation = 0f;
             bonusCount = 0;
             rotationDeltaAccumulator = 0f;
 
-            handStates.Clear();
+            RecycleHandTrails();
 
             if (boxCol == null)
             {
@@ -180,17 +187,26 @@ namespace OsuVR
             if (meterImage)
             {
                 meterImage.fillAmount = 0f;
-                meterImage.color = Color.white;
+                meterImage.color = MeterColor;
             }
-            if (warningObject)
-                warningObject.SetActive(true);
+            if (discRotating)
+                discRotating.localRotation = Quaternion.identity;
+            ResetCue();
+            UpdatePresentation(
+                gameManager != null
+                    ? gameManager.GetCurrentMusicTimeMs()
+                    : data.StartTime - data.TimePreempt
+            );
             if (bonusText)
             {
                 bonusText.gameObject.SetActive(false);
                 bonusText.text = "";
+                if (MainMenuStyle.DisplayFont != null)
+                {
+                    bonusText.font = MainMenuStyle.DisplayFont;
+                    bonusText.fontStyle = FontStyles.Normal;
+                }
             }
-            if (approachCircle)
-                approachCircle.localScale = Vector3.one * 4f;
             if (trackerRing)
             {
                 // 尝试获取组件 (如果还没获取过)
@@ -205,113 +221,6 @@ namespace OsuVR
                 }
                 trackerRing.gameObject.SetActive(false);
             }
-
-            // -------------------------------------------------------
-            // 1. 查找视觉组件
-            // -------------------------------------------------------
-
-            // 查找背景盘 (Visual_Container/Disc_Background)
-            if (bgDiscRenderer == null)
-            {
-                Transform t = transform.Find("Visual_Container/Disc_Background");
-                if (t)
-                    bgDiscRenderer = t.GetComponent<Renderer>();
-            }
-
-            // 查找旋转盘 (Visual_Container/Disc_Rotating)
-            if (rotDiscRenderer == null)
-            {
-                Transform t = transform.Find("Visual_Container/Disc_Rotating");
-                if (t)
-                    rotDiscRenderer = t.GetComponent<Renderer>();
-            }
-
-            // 查找缩圈 (ApproachCircle)
-            if (approachRingRenderer == null)
-            {
-                Transform t = transform.Find("ApproachCircle");
-                if (t)
-                    approachRingRenderer = t.GetComponent<Renderer>();
-            }
-
-            // -------------------------------------------------------
-            // 2. 计算 HDR 发光颜色
-            // -------------------------------------------------------
-
-            // 假设转盘是白色的或者跟随 Combo 颜色 (通常转盘是固定的颜色，或者白色)
-            // 如果你有专门的颜色变量，替换这里的 Color.white
-            Color baseColor = Color.white;
-
-            // 计算高亮色 (RGB 乘倍率)
-            Color hdrColor = new Color(
-                baseColor.r * glowIntensity,
-                baseColor.g * glowIntensity,
-                baseColor.b * glowIntensity,
-                1.0f
-            );
-
-            if (_propBlock == null)
-                _propBlock = new MaterialPropertyBlock();
-
-            // -------------------------------------------------------
-            // 3. 应用颜色到盘子
-            // -------------------------------------------------------
-
-            // 设置背景盘
-            if (bgDiscRenderer != null)
-            {
-                bgDiscRenderer.GetPropertyBlock(_propBlock);
-                // 稍微暗一点，做成底座的感觉
-                Color bgHdr = hdrColor * 0.5f;
-                _propBlock.SetColor(PropTintColor, bgHdr);
-                _propBlock.SetColor(PropColor, bgHdr);
-                _propBlock.SetColor(PropBaseColor, bgHdr);
-                bgDiscRenderer.SetPropertyBlock(_propBlock);
-            }
-
-            // 设置旋转盘 (最亮的核心)
-            if (rotDiscRenderer != null)
-            {
-                rotDiscRenderer.GetPropertyBlock(_propBlock);
-                _propBlock.SetColor(PropTintColor, hdrColor);
-                _propBlock.SetColor(PropColor, hdrColor);
-                _propBlock.SetColor(PropBaseColor, hdrColor);
-                rotDiscRenderer.SetPropertyBlock(_propBlock);
-            }
-
-            // -------------------------------------------------------
-            // 4. 设置缩圈 (如果有)
-            // -------------------------------------------------------
-            if (approachRingRenderer != null)
-            {
-                approachRingRenderer.GetPropertyBlock(_propBlock);
-                // 缩圈通常用红色或者警告色，这里假设跟随 HDR 白
-                // 你也可以换成 Color.red * glowIntensity
-                _propBlock.SetColor(PropTintColor, hdrColor);
-                _propBlock.SetColor(PropColor, hdrColor);
-                approachRingRenderer.SetPropertyBlock(_propBlock);
-
-                // 别忘了初始化你的缩圈逻辑
-                var scaler = approachRingRenderer.GetComponent<ApproachCircleScaler>();
-                if (scaler != null)
-                {
-                    scaler.Initialize(
-                        spinnerData.StartTime,
-                        spinnerData.EndTime - spinnerData.StartTime,
-                        gameManager
-                    );
-                }
-            }
-
-            // -------------------------------------------------------
-            // 5. 设置渲染队列，确保在 SB Overlay (3001) 之上
-            // -------------------------------------------------------
-            if (bgDiscRenderer != null)
-                bgDiscRenderer.material.renderQueue = 3050;
-            if (rotDiscRenderer != null)
-                rotDiscRenderer.material.renderQueue = 3051;
-            if (approachRingRenderer != null)
-                approachRingRenderer.material.renderQueue = 3052;
         }
 
         void Update()
@@ -332,14 +241,7 @@ namespace OsuVR
                 return;
             }
 
-            if (approachCircle)
-            {
-                double duration = spinnerData.EndTime - spinnerData.StartTime;
-                double timeLeft = spinnerData.EndTime - currentTime;
-                approachCircle.localScale =
-                    Vector3.one * Mathf.Clamp01((float)(timeLeft / duration)) * 4f;
-            }
-
+            UpdatePresentation(currentTime);
             if (currentTime < spinnerData.StartTime)
                 return;
 
@@ -366,7 +268,7 @@ namespace OsuVR
                 Progress = totalRotationAngle / angleRequirement;
                 meterImage.fillAmount = Mathf.Clamp01(Progress);
                 if (Progress >= 1f)
-                    meterImage.color = Color.cyan;
+                    meterImage.color = MainMenuStyle.Cyan;
             }
 
             // 反馈音效和震动
@@ -411,6 +313,108 @@ namespace OsuVR
             }
         }
 
+        private void ResetCue()
+        {
+            if (!warningObject)
+                return;
+
+            warningObject.SetActive(true);
+            if (cueImage == null && warningObject.TryGetComponent(out cueImage))
+            {
+                cueGroup = warningObject.AddComponent<CanvasGroup>();
+                cueGroup.blocksRaycasts = false;
+                cueText = SongSelectionStyle.Label(
+                    warningObject.transform,
+                    "SpinnerInstruction",
+                    MainMenuStyle.DisplayFont ?? MenuPageStyle.Font,
+                    47,
+                    TextAlignmentOptions.Center
+                );
+                cueText.fontStyle = FontStyles.Bold;
+                var rect = cueText.rectTransform;
+                rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.one * 0.5f;
+                rect.anchoredPosition = new Vector2(0, -124);
+                rect.sizeDelta = new Vector2(410, 90);
+                cueLabel = cueText.gameObject.AddComponent<LocalizedText>();
+            }
+
+            cueStarted = false;
+            cueFadeTime = double.PositiveInfinity;
+            if (cueImage != null)
+                SetCue(false);
+        }
+
+        private void SetCue(bool started)
+        {
+            cueStarted = started;
+            cueImage.color = cueText.color = started ? SpinColor : PrepareColor;
+            cueLabel.SetKey(started ? "ui_spinner_spin" : "ui_spinner_prepare");
+        }
+
+        private void OnDestroy()
+        {
+            if (cueOutline != null)
+                Destroy(cueOutline);
+        }
+
+        private void UpdatePresentation(double musicTime)
+        {
+            double elapsed = musicTime - spinnerData.StartTime;
+            if (approachCircle)
+            {
+                // 预备阶段保持最大尺寸，到开转时才随谱面时间收拢。
+                float scale = TimerStartScale;
+                if (elapsed > 0)
+                {
+                    double duration = spinnerData.EndTime - spinnerData.StartTime;
+                    float progress = duration > 0 ? (float)(elapsed / duration) : 1f;
+                    scale = Mathf.Lerp(TimerStartScale, TimerEndScale, progress);
+                }
+                approachCircle.localScale = new Vector3(scale, scale, 1f);
+            }
+
+            if (cueGroup == null || !warningObject.activeSelf)
+                return;
+
+            bool started = elapsed >= 0;
+            if (cueStarted != started)
+                SetCue(started);
+
+            // 本地化切换字体时重建字形描边，其余帧复用。
+            if (cueFont != cueText.font)
+            {
+                cueFont = cueText.font;
+                if (cueOutline != null)
+                    Destroy(cueOutline);
+                cueOutline = GameplayUiStyle.OutlineHint(cueText);
+            }
+
+            if (!started)
+            {
+                float arrival = MenuReveal.EaseOut(
+                    (float)(elapsed + spinnerData.TimePreempt) / 150f
+                );
+                cueGroup.alpha = Mathf.Lerp(0.76f, 1f, arrival);
+                cueImage.rectTransform.localScale = Vector3.one * Mathf.Lerp(0.91f, 1f, arrival);
+                return;
+            }
+
+            // 转动明确之后才撤提示，避免一抖就看不见“画圈旋转”。
+            if (
+                totalRotationAngle >= 45f
+                && elapsed >= 210f
+                && double.IsPositiveInfinity(cueFadeTime)
+            )
+                cueFadeTime = musicTime;
+
+            float fade = Mathf.Clamp01((float)(musicTime - cueFadeTime) / 130f);
+            cueGroup.alpha = 1f - MenuReveal.EaseOut(fade);
+            cueImage.rectTransform.localScale =
+                Vector3.one * Mathf.Lerp(1.07f, 1f, MenuReveal.EaseOut((float)elapsed / 170f));
+            if (fade >= 1f)
+                warningObject.SetActive(false);
+        }
+
         // =================================================================================
         // 🔥 核心旋转逻辑 (任意位置画圈版)
         // =================================================================================
@@ -444,7 +448,6 @@ namespace OsuVR
                     if (ringPool.Count > 0)
                     {
                         newRing = ringPool.Dequeue();
-                        newRing.gameObject.SetActive(true);
                     }
                     else
                     {
@@ -452,13 +455,18 @@ namespace OsuVR
                     }
 
                     newTrail = newRing.GetComponent<TrailRenderer>();
+                    newRing.SetPositionAndRotation(
+                        hitPoint - transform.forward * 0.01f,
+                        transform.rotation
+                    );
+                    newRing.gameObject.SetActive(true);
                     if (newTrail != null)
                     {
                         newTrail.Clear(); // 清除旧数据
                         newTrail.emitting = true; // 开始发射
-                        newTrail.startWidth = 0.015f; // 起始宽度 (非常细，约1.5厘米)
+                        newTrail.startWidth = 0.010f;
                         newTrail.endWidth = 0f; // 结束宽度 (尖尾)
-                        newTrail.time = 0.2f; // 持续时间 (0.2秒消失)
+                        newTrail.time = 0.15f;
                     }
                 }
 
@@ -528,10 +536,6 @@ namespace OsuVR
                     totalRotationAngle += validRotation;
                     targetVisualRotation += validRotation;
                     rotationDeltaAccumulator += validRotation; // 喂给 RPM 计速器
-
-                    // 如果有警告提示，转动起来后隐藏它
-                    if (warningObject && warningObject.activeSelf)
-                        warningObject.SetActive(false);
                 }
             }
             else
@@ -547,6 +551,15 @@ namespace OsuVR
         public void OnGamePaused()
         {
             // 保留已累计角度，只丢弃暂停前的输入轨迹和瞬时转速。
+            RecycleHandTrails();
+            isHovered = false;
+            rotationDeltaAccumulator = 0f;
+            CurrentRPM = 0f;
+            AudioManager.Instance?.UpdateSpinnerLoop(false, 0f);
+        }
+
+        private void RecycleHandTrails()
+        {
             foreach (var state in handStates.Values)
             {
                 if (state.trail != null)
@@ -561,10 +574,6 @@ namespace OsuVR
                 }
             }
             handStates.Clear();
-            isHovered = false;
-            rotationDeltaAccumulator = 0f;
-            CurrentRPM = 0f;
-            AudioManager.Instance?.UpdateSpinnerLoop(false, 0f);
         }
 
         private void CleanUpInactiveHands()
@@ -644,8 +653,8 @@ namespace OsuVR
                 {
                     bonusText.gameObject.SetActive(true);
                     bonusText.text = LocalizationManager.GetText("ui_max");
-                    bonusText.color = Color.yellow;
-                    bonusText.transform.localScale = Vector3.one * 1.5f;
+                    bonusText.color = MainMenuStyle.Amber;
+                    bonusText.transform.localScale = Vector3.one * 1.11f;
                 }
             }
             else
@@ -655,9 +664,9 @@ namespace OsuVR
                 if (bonusText)
                 {
                     bonusText.gameObject.SetActive(true);
-                    bonusText.text = $"{bonusCount * 50}";
-                    bonusText.color = Color.white;
-                    bonusText.transform.localScale = Vector3.one * 1.5f;
+                    bonusText.text = $"+{bonusCount * 50}";
+                    bonusText.color = MainMenuStyle.Foreground;
+                    bonusText.transform.localScale = Vector3.one * 1.11f;
                 }
 
                 // 加分
@@ -716,6 +725,7 @@ namespace OsuVR
             else
                 gameManager.OnNoteMiss(spinnerData);
 
+            RecycleHandTrails();
             if (myPool != null)
                 myPool.Release(gameObject);
             else

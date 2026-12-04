@@ -1,76 +1,44 @@
+using System;
 using System.Collections;
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using static OsuVR.MainMenuStyle;
 
 namespace OsuVR
 {
-    /// <summary>
-    /// 主菜单 — 代码驱动 UI 试点
-    ///
-    /// 所有 UI 元素在运行时通过 UILayoutHelper 动态生成，
-    /// 无 Prefab 拖拽依赖，无 SerializeField 组件引用。
-    /// 多语言通过 localizationKey 在创建时直接绑定。
-    ///
-    /// 布局参数严格复刻原 MainMenu.prefab：
-    ///   MainMenu (Transform, 0,0,0)
-    ///     └── MenuCanvas (Canvas WorldSpace, pos:0,0,1.5, scale:0.003)
-    ///           anchoredPos: 0,2.5  sizeDelta: 600x450  sortingOrder:100
-    ///           ├── Title (TMP, anchoredPos:0,120, size:500x70, fontSize:32)
-    ///           ├── Buttons (VLG, spacing:12, alignment:4)
-    ///           │   ├── Btn_Play     (size:0x50, fontSize:20)
-    ///           │   ├── Btn_Settings (size:0x50, fontSize:20)
-    ///           │   ├── Btn_Credits  (size:0x50, fontSize:20)
-    ///           │   └── Btn_Quit     (size:0x50, fontSize:20)
-    ///           └── Version (TMP, anchoredPos:0,-178, size:200x30, fontSize:14)
-    /// </summary>
+    /// <summary>启动场景的世界空间主菜单，保留原有入口和手柄外观选择页。</summary>
     public class SimpleMainMenu : MonoBehaviour
     {
-        [Header("音效资源（需在 Inspector 中配置）")]
+        [Header("音效资源")]
         public AudioClip hoverSound;
         public AudioClip clickSound;
 
-        [Header("版本信息")]
-        public string gameTitle = "Project Ether";
-        public string subtitle = "\u4EE5\u592A\u8BA1\u5212"; // 以太计划
-
-        // 版本号自动同步项目设置中的 bundleVersion（Application.version），无需手动硬编码
-        private static string version => $"v{Application.version}";
-
-        // ---- 布局常量（复刻原 Prefab） ----
-        private const float CanvasLocalZ = 1.5f;
-        private const float CanvasScale = 0.0025f;
-        private const int SortingOrder = 100;
+        private const string GameTitle = "Project Ether";
+        private const string Subtitle = "以太计划";
         private const float CanvasWidth = 600f;
         private const float CanvasHeight = 450f;
-        private const float CanvasAnchoredY = 2.5f;
+        private const float CanvasScale = 0.0025f;
+        private const float Left = 84f;
+        private const float DividerY = 142f;
+        private const float RevealDuration = 0.36f;
 
-        private const float TitleAnchoredY = 120f;
-        private const float TitleWidth = 500f;
-        private const float TitleHeight = 70f;
-        private const float TitleFontSize = 32f;
-
-        private const float ButtonsAnchoredY = 80f;
-        private const float ButtonsWidth = 220f;
-        private const float ButtonHeight = 50f;
-        private const float ButtonFontSize = 20f;
-        private const float ButtonSpacing = 12f;
-
-        private const float VersionAnchoredY = -178f;
-        private const float VersionWidth = 200f;
-        private const float VersionHeight = 30f;
-        private const float VersionFontSize = 14f;
-
+        private readonly List<RectTransform> lines = new();
+        private readonly List<MainMenuButton> buttons = new(5);
         private Canvas rootCanvas;
-        private AudioSource audioSource;
+        private CanvasGroup headerGroup;
         private ControllerAppearanceMenu controllerAppearanceMenu;
         private LocalizedText controllerAppearanceName;
+        private RawImage controllerPreview;
+        private int previewIndex = -1;
+        private float revealElapsed;
+        private float activateAt;
+        private Action pendingAction;
+        private bool applicationPaused;
+        private bool quitting;
 
-        // ============================================================
-        //  生命周期
-        // ============================================================
-
-        void Start()
+        private void Start()
         {
             BuildUI();
             ControllerAppearance.Changed += OnControllerAppearanceChanged;
@@ -84,187 +52,374 @@ namespace OsuVR
             LocalizationManager.OnLanguageChanged -= RefreshControllerAppearanceEntry;
         }
 
-        // ============================================================
-        //  UI 构建（1:1 复刻原 Prefab）
-        // ============================================================
+        private void OnDisable() => pendingAction = null;
+
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            if (!hasFocus)
+                pendingAction = null;
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            applicationPaused = paused;
+            if (paused)
+                pendingAction = null;
+        }
+
+        private void Update()
+        {
+            if (rootCanvas == null || !rootCanvas.isActiveAndEnabled)
+            {
+                pendingAction = null;
+                return;
+            }
+
+            // 等原有转场遮罩淡完，让从子场景返回时也能看见入场。
+            if (revealElapsed < RevealDuration && !IsSceneTransitioning())
+            {
+                revealElapsed = Mathf.Min(revealElapsed + Time.unscaledDeltaTime, RevealDuration);
+                ApplyEntrance();
+            }
+
+            if (pendingAction == null || Time.unscaledTime < activateAt)
+                return;
+
+            var action = pendingAction;
+            pendingAction = null;
+            if (CanActivate())
+                action();
+        }
 
         private void BuildUI()
         {
-            // ---- 音频源 ----
-            audioSource = gameObject.AddComponent<AudioSource>();
-            audioSource.playOnAwake = false;
-            audioSource.spatialBlend = 0f;
-
-            // ---- 根 Canvas ----
-            // 复刻：Canvas WorldSpace, SortingOrder=100, 无 CurvedUIEffect
             rootCanvas = UILayoutHelper.CreateCanvas("MenuCanvas", CanvasWidth, CanvasHeight);
-            rootCanvas.sortingOrder = SortingOrder;
-            rootCanvas.transform.SetParent(transform, false);
+            rootCanvas.sortingOrder = 100;
+            rootCanvas.worldCamera = Camera.main;
+            var root = (RectTransform)rootCanvas.transform;
+            root.SetParent(transform, false);
+            root.localScale = Vector3.one * CanvasScale;
+            root.localPosition = new Vector3(0f, 2.5f, 1.5f);
+            root.anchorMin = root.anchorMax = root.pivot = Vector2.one * 0.5f;
+            rootCanvas.GetComponent<CanvasScaler>().dynamicPixelsPerUnit = 10f;
 
-            // 复刻：localPosition=(0,0,1.5), localScale=(0.0025,0.0025,0.0025)
-            rootCanvas.transform.localPosition = new Vector3(0f, 0f, CanvasLocalZ);
-            rootCanvas.transform.localScale = Vector3.one * CanvasScale;
+            // 浮尘在独立的子 Canvas 更新网格，避免持续重建有文字和按钮的批次。
+            var dust = MenuPageStyle.Rect(root, "AmbientDust", -72, -37, 744, 524);
+            dust.gameObject.AddComponent<Canvas>();
+            dust.gameObject.AddComponent<MainMenuDust>().raycastTarget = false;
 
-            // 复刻：anchoredPosition=(0,2.5), sizeDelta=(600,450), pivot=居中
-            var canvasRt = rootCanvas.GetComponent<RectTransform>();
-            canvasRt.anchorMin = new Vector2(0.5f, 0.5f);
-            canvasRt.anchorMax = new Vector2(0.5f, 0.5f);
-            canvasRt.pivot = new Vector2(0.5f, 0.5f);
-            canvasRt.anchoredPosition = new Vector2(0f, CanvasAnchoredY);
-            canvasRt.sizeDelta = new Vector2(CanvasWidth, CanvasHeight);
-
-            // 复刻 CanvasScaler：ConstantPixelSize, ReferencePixelsPerUnit=100, DynamicPixelsPerUnit=10
-            var scaler = rootCanvas.GetComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
-            scaler.referencePixelsPerUnit = 100f;
-            scaler.dynamicPixelsPerUnit = 10f;
-
-            // ---- Title ----
-            var titleTmp = UILayoutHelper.CreateText(
-                rootCanvas.transform,
-                $"{gameTitle}\n<size=60%>{subtitle}</size>",
-                fontSize: TitleFontSize,
-                color: Color.white,
-                alignment: TextAlignmentOptions.Center
-            );
-            SetRectTransform(
-                titleTmp.rectTransform,
-                anchor: new Vector2(0.5f, 0.5f),
-                anchoredPos: new Vector2(0f, TitleAnchoredY),
-                sizeDelta: new Vector2(TitleWidth, TitleHeight)
+            var header = MenuPageStyle.Rect(root, "Header", 0, 0, CanvasWidth, CanvasHeight);
+            headerGroup = header.gameObject.AddComponent<CanvasGroup>();
+            headerGroup.blocksRaycasts = false;
+            BuildHeader(header);
+            BuildActions(root);
+            BuildControllerAppearanceEntry(root);
+            MenuPageStyle.Label(
+                header,
+                "Version",
+                $"v{Application.version}",
+                null,
+                Left,
+                352,
+                196,
+                30,
+                13,
+                Muted
             );
 
-            // ---- Buttons 容器（VerticalLayoutGroup） ----
-            var buttonsGo = new GameObject("Buttons");
-            buttonsGo.transform.SetParent(rootCanvas.transform, false);
-            var buttonsRt = buttonsGo.AddComponent<RectTransform>();
-            SetRectTransform(
-                buttonsRt,
-                anchor: new Vector2(0.5f, 0.5f),
-                pivot: new Vector2(0.5f, 1f),
-                anchoredPos: new Vector2(0f, ButtonsAnchoredY),
-                sizeDelta: new Vector2(ButtonsWidth, 0f)
-            );
-
-            var vlg = buttonsGo.AddComponent<VerticalLayoutGroup>();
-            vlg.spacing = ButtonSpacing;
-            vlg.childAlignment = (TextAnchor)4; // UpperCenter
-            vlg.childControlWidth = true;
-            vlg.childControlHeight = false;
-            vlg.childForceExpandWidth = true;
-            vlg.childForceExpandHeight = false;
-
-            // 复刻 ContentSizeFitter：verticalFit = PreferredSize
-            var fitter = buttonsGo.AddComponent<ContentSizeFitter>();
-            fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
-            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-
-            // ---- 按钮 ----
-            CreateMenuButton(
-                buttonsGo.transform,
-                "Play",
-                "ui_play_button",
-                OnPlayClicked,
-                new Color(0.2f, 0.6f, 1f, 1f)
-            );
-            CreateMenuButton(
-                buttonsGo.transform,
-                "Settings",
-                "ui_settings",
-                OnSettingsClicked,
-                new Color(0.5f, 0.5f, 0.5f, 1f)
-            );
-            CreateMenuButton(
-                buttonsGo.transform,
-                "Credits",
-                "ui_credits",
-                OnCreditsClicked,
-                new Color(0.4f, 0.5f, 0.6f, 1f)
-            );
-            CreateMenuButton(
-                buttonsGo.transform,
-                "Quit",
-                "ui_quit",
-                OnQuitClicked,
-                new Color(0.8f, 0.3f, 0.3f, 1f)
-            );
-
-            // ---- Version ----
-            var versionTmp = UILayoutHelper.CreateText(
-                rootCanvas.transform,
-                version,
-                fontSize: VersionFontSize,
-                color: Color.white,
-                alignment: TextAlignmentOptions.Center
-            );
-            SetRectTransform(
-                versionTmp.rectTransform,
-                anchor: new Vector2(0.5f, 0.5f),
-                anchoredPos: new Vector2(0f, VersionAnchoredY),
-                sizeDelta: new Vector2(VersionWidth, VersionHeight)
-            );
-
-            BuildControllerAppearanceEntry();
-
-            // ---- 通知 RayController（延迟一帧，确保 Canvas 完全初始化） ----
+            ShowMainCanvas();
             StartCoroutine(NotifyRayControllerNextFrame());
-
-            Debug.Log("[SimpleMainMenu] 动态 UI 构建完成 (1:1 复刻 Prefab 布局)");
         }
 
-        private void BuildControllerAppearanceEntry()
+        private void BuildHeader(RectTransform root)
         {
-            var rect = MenuPageStyle.Rect(
-                rootCanvas.transform,
-                "ControllerAppearanceEntry",
-                426,
-                156,
-                148,
-                50
-            );
-            var button = rect.gameObject.AddComponent<Button>();
-            button.targetGraphic = SongSelectionStyle.Fill(rect, Color.white, true);
-            SongSelectionStyle.ConfigureButton(button, SongSelectionStyle.Control);
-            button.navigation = new Navigation { mode = Navigation.Mode.None };
-            button.onClick.AddListener(() =>
-            {
-                PlayClickSound();
-                OnControllerAppearanceClicked();
-            });
-            UILayoutHelper.AddHoverSoundEffect(button.gameObject, audioSource, hoverSound, 0.5f);
             var title = MenuPageStyle.Label(
-                rect,
+                root,
                 "Title",
-                LocalizationManager.GetText("ui_controller_appearance"),
-                "ui_controller_appearance",
-                10,
-                2,
-                128,
-                24,
-                12,
-                SongSelectionStyle.Text,
-                TextAlignmentOptions.Center
+                GameTitle,
+                null,
+                Left - 2,
+                49,
+                440,
+                58,
+                43,
+                Foreground
             );
+            var titleFont = Resources.Load<TMP_FontAsset>("MainMenu/Oxanium Title SDF");
+            if (titleFont != null)
+                title.font = titleFont;
+
+            MenuPageStyle.Label(
+                root,
+                "Subtitle",
+                Subtitle,
+                null,
+                Left,
+                98,
+                360,
+                37,
+                19,
+                Foreground
+            );
+            Line(root, Left, DividerY, 326, DividerY, Rule);
+            Line(root, 331, DividerY, 341, DividerY - 6, Rule);
+            Line(root, 350, DividerY - 6, 520, DividerY - 6, Rule);
+        }
+
+        private void BuildActions(RectTransform root)
+        {
+            var play = MenuPageStyle.Rect(root, "Btn_Play", Left, 165, 205, 83);
+            var visuals = ButtonVisuals(play);
+            var start = ButtonLabel(visuals, "ui_play_button", 17, 8, 145, 66, 34);
+            start.fontStyle = FontStyles.Bold;
+            var startAccent = Line(visuals, 0, 7, 84, 7, Color.white);
+            Line(visuals, 88, 7, 160, 7, Rule);
+            Line(visuals, 0, 7, 0, 49, Rule);
+            Line(visuals, 1, 75, 174, 75, Rule);
+            Line(visuals, 174, 75, 181, 70, Rule);
+            Line(visuals, 184, 70, 205, 70, Rose);
+            Line(visuals, 175, 29, 185, 38, Rule, 1.45f);
+            Line(visuals, 185, 38, 175, 47, Rule, 1.45f);
+            BindButton(
+                play,
+                visuals,
+                start.rectTransform,
+                startAccent,
+                Cyan,
+                MenuCue.Confirm,
+                () => OpenScene("SongSelectScene")
+            );
+
+            var settings = MenuPageStyle.Rect(root, "Btn_Settings", Left, 255, 96, 50);
+            BuildTextButton(
+                settings,
+                "ui_settings",
+                90,
+                Cyan,
+                MenuCue.Open,
+                () => OpenScene("SettingsScene")
+            );
+            var credits = MenuPageStyle.Rect(root, "Btn_Credits", Left + 107, 255, 98, 50);
+            BuildTextButton(
+                credits,
+                "ui_credits",
+                92,
+                Rose,
+                MenuCue.Open,
+                () => OpenScene("CreditsScene")
+            );
+            var quit = MenuPageStyle.Rect(root, "Btn_Quit", Left, 311, 80, 46);
+            BuildTextButton(quit, "ui_quit", 57, Cyan, MenuCue.Back, OnQuitClicked);
+        }
+
+        private void BuildTextButton(
+            RectTransform rect,
+            string key,
+            float underlineWidth,
+            Color accent,
+            MenuCue cue,
+            Action onClick
+        )
+        {
+            float width = rect.rect.width;
+            float height = rect.rect.height;
+            var visuals = ButtonVisuals(rect);
+            var label = ButtonLabel(visuals, key, 8, 0, width - 12, height - 8, 17);
+            float lineY = height - 6;
+            Line(visuals, 1, lineY, underlineWidth - 17, lineY, Rule);
+            var end = Line(
+                visuals,
+                underlineWidth - 14,
+                lineY,
+                underlineWidth - 5,
+                lineY,
+                Color.white
+            );
+            Line(visuals, underlineWidth - 5, lineY, underlineWidth, lineY - 5, accent);
+            BindButton(rect, visuals, label.rectTransform, end, accent, cue, onClick);
+        }
+
+        private void BuildControllerAppearanceEntry(RectTransform root)
+        {
+            const float width = 172f;
+            const float height = 174f;
+            var card = MenuPageStyle.Rect(
+                root,
+                "ControllerAppearanceEntry",
+                348,
+                162,
+                width,
+                height
+            );
+            var visuals = ButtonVisuals(card);
+            SongSelectionStyle.Fill(
+                MenuPageStyle.Rect(visuals, "Surface", 0, 0, width, height),
+                new Color32(18, 28, 42, 236)
+            );
+
+            var title = ButtonLabel(visuals, "ui_controller_appearance", 22, 0, width - 34, 32, 16);
             title.fontStyle = FontStyles.Bold;
-            var name = MenuPageStyle.Label(
-                rect,
+            // A/B/C 共用 4:3 源图。Unity 将预览纹理导入为方形，显示时还原源比例。
+            controllerPreview = MenuPageStyle
+                .Rect(visuals, "Preview", 2, 29, 168, 126)
+                .gameObject.AddComponent<RawImage>();
+            controllerPreview.raycastTarget = false;
+            var modelName = MenuPageStyle.Label(
+                visuals,
                 "CurrentModel",
                 "",
                 null,
-                10,
-                26,
-                128,
-                23,
-                11,
-                SongSelectionStyle.Accent,
-                TextAlignmentOptions.Center
+                69,
+                145,
+                width - 77,
+                30,
+                15,
+                Foreground
             );
-            name.enableAutoSizing = true;
-            name.fontSizeMin = 10;
-            name.fontSizeMax = 11;
-            // 空 key 只借用多语言字体，选项变化由此组件统一刷新。
-            controllerAppearanceName = name.gameObject.AddComponent<LocalizedText>();
-            RefreshControllerAppearanceEntry();
+            modelName.enableAutoSizing = true;
+            modelName.fontSizeMin = 11;
+            modelName.fontSizeMax = 15;
+            // 复用切换语言时的字体选取，名称随当前外观变化。
+            controllerAppearanceName = modelName.gameObject.AddComponent<LocalizedText>();
+
+            Line(visuals, 0, 0, 14, 0, Cyan);
+            Line(visuals, 0, 0, 0, 14, Cyan);
+            Line(visuals, width - 14, 0, width, 0, Rule);
+            Line(visuals, width, 0, width, 14, Rule);
+            Line(visuals, 0, height - 14, 0, height, Rule);
+            Line(visuals, 0, height, 14, height, Rule);
+            Line(visuals, width - 14, height, width, height, Rose);
+            Line(visuals, width, height - 14, width, height, Rose);
+            var accent = Line(visuals, 43, 160, 61, 160, Color.white);
+            var button = BindButton(
+                card,
+                visuals,
+                controllerPreview.rectTransform,
+                accent,
+                Cyan,
+                MenuCue.Open,
+                OnControllerAppearanceClicked
+            );
+            button.navigation = new Navigation { mode = Navigation.Mode.None };
+        }
+
+        private static TextMeshProUGUI ButtonLabel(
+            RectTransform parent,
+            string key,
+            float x,
+            float y,
+            float width,
+            float height,
+            float size
+        ) =>
+            MenuPageStyle.Label(
+                parent,
+                "Text",
+                LocalizationManager.GetText(key),
+                key,
+                x,
+                y,
+                width,
+                height,
+                size,
+                Foreground
+            );
+
+        private Image Line(
+            RectTransform parent,
+            float x1,
+            float y1,
+            float x2,
+            float y2,
+            Color color,
+            float thickness = LineThickness
+        )
+        {
+            var stroke = Stroke(parent, x1, y1, x2, y2, color, thickness);
+            lines.Add(stroke.rectTransform);
+            return stroke;
+        }
+
+        private MainMenuButton BindButton(
+            RectTransform rect,
+            RectTransform visuals,
+            RectTransform focusContent,
+            Image accent,
+            Color color,
+            MenuCue cue,
+            Action onClick
+        )
+        {
+            // 热区覆盖整块按钮，包括留白。子物体的文字、线条和预览不拦射线。
+            SongSelectionStyle.Fill(rect, Color.clear, true);
+            var button = rect.gameObject.AddComponent<MainMenuButton>();
+            button.ConfigureFeedback(
+                visuals,
+                focusContent,
+                accent,
+                color,
+                CanActivate,
+                () => MenuSounds.Play(MenuCue.Focus, rect.name, hoverSound)
+            );
+            buttons.Add(button);
+            button.onClick.AddListener(() =>
+            {
+                if (!CanActivate())
+                    return;
+
+                // 同一时刻的两手输入只确认一个入口，画完反馈再执行对应动作。
+                pendingAction = onClick;
+                activateAt = Time.unscaledTime + MainMenuButton.ConfirmationDuration;
+                button.PlayConfirmation();
+                MenuSounds.Play(cue, rect.name, clickSound);
+            });
+            return button;
+        }
+
+        private bool CanActivate() =>
+            isActiveAndEnabled
+            && !applicationPaused
+            && !quitting
+            && pendingAction == null
+            && rootCanvas.isActiveAndEnabled
+            && !IsSceneTransitioning();
+
+        private static bool IsSceneTransitioning()
+        {
+            var transition = VRSceneTransitionManager.Instance;
+            return transition != null && transition.IsTransitioning;
+        }
+
+        private void ShowMainCanvas()
+        {
+            rootCanvas.gameObject.SetActive(true);
+            revealElapsed = 0f;
+            ApplyEntrance();
+        }
+
+        private void ApplyEntrance()
+        {
+            float title = Mathf.SmoothStep(0f, 1f, revealElapsed / 0.24f);
+            headerGroup.alpha = Mathf.Lerp(0.58f, 1f, title);
+            ((RectTransform)headerGroup.transform).anchoredPosition = new Vector2(
+                0f,
+                -8f * (1f - title)
+            );
+
+            float remaining = 1f - Mathf.Clamp01(revealElapsed / 0.26f);
+            SetLineReveal(Mathf.Lerp(0.04f, 1f, 1f - remaining * remaining * remaining));
+            for (int i = 0; i < buttons.Count; i++)
+            {
+                float progress = (revealElapsed - 0.045f - i * 0.029f) / 0.19f;
+                buttons[i].SetEntrance(Mathf.SmoothStep(0f, 1f, progress));
+            }
+        }
+
+        private void SetLineReveal(float amount)
+        {
+            var scale = new Vector3(amount, 1f, 1f);
+            foreach (var line in lines)
+                line.localScale = scale;
         }
 
         private void OnControllerAppearanceClicked()
@@ -274,173 +429,46 @@ namespace OsuVR
                 controllerAppearanceMenu = gameObject.AddComponent<ControllerAppearanceMenu>();
                 controllerAppearanceMenu.Initialize(
                     () => rootCanvas.gameObject.SetActive(false),
-                    () => rootCanvas.gameObject.SetActive(true),
-                    PlayClickSound,
-                    audioSource,
+                    ShowMainCanvas,
+                    clickSound,
                     hoverSound
                 );
             }
             controllerAppearanceMenu.Show();
         }
 
-        private void OnControllerAppearanceChanged(int index)
-        {
-            RefreshControllerAppearanceEntry();
-        }
+        private void OnControllerAppearanceChanged(int index) => RefreshControllerAppearanceEntry();
 
         private void RefreshControllerAppearanceEntry()
         {
-            if (controllerAppearanceName == null)
-                return;
             int index = ControllerAppearance.SelectedIndex;
+            char id = (char)('A' + index);
             controllerAppearanceName.SetTextDirectly(
-                $"{(char)('A' + index)} · {ControllerAppearance.GetModelName(index)}"
-            );
-        }
-
-        /// <summary>
-        /// 创建菜单按钮（复刻原 Prefab：sizeDelta=0x50, fontSize=20，文本拉伸填充）
-        /// </summary>
-        private void CreateMenuButton(
-            Transform parent,
-            string defaultText,
-            string locKey,
-            System.Action onClick,
-            Color imageColor
-        )
-        {
-            // 按钮根物体
-            var btnGo = new GameObject($"Btn_{defaultText}");
-            btnGo.transform.SetParent(parent, false);
-
-            var btnRt = btnGo.AddComponent<RectTransform>();
-            btnRt.sizeDelta = new Vector2(0f, ButtonHeight);
-
-            var btnImg = btnGo.AddComponent<Image>();
-            btnImg.color = imageColor;
-
-            var button = btnGo.AddComponent<Button>();
-            var colors = button.colors;
-            colors.normalColor = new Color(1f, 1f, 1f, 1f);
-            colors.highlightedColor = new Color(0.96f, 0.96f, 0.96f, 1f);
-            colors.pressedColor = new Color(0.78f, 0.78f, 0.78f, 1f);
-            colors.selectedColor = new Color(1f, 1f, 1f, 1f);
-            button.colors = colors;
-            button.targetGraphic = btnImg;
-
-            // BoxCollider（原 Prefab：IsTrigger=true, Size=(0,50,10)）
-            var col = btnGo.AddComponent<BoxCollider>();
-            col.isTrigger = true;
-            col.size = new Vector3(0f, 50f, 10f);
-
-            // 按钮文字（stretch 填充父物体）
-            var textGo = new GameObject("Text");
-            textGo.transform.SetParent(btnGo.transform, false);
-            var textRt = textGo.AddComponent<RectTransform>();
-            textRt.anchorMin = Vector2.zero;
-            textRt.anchorMax = Vector2.one;
-            textRt.sizeDelta = Vector2.zero;
-            textRt.anchoredPosition = Vector2.zero;
-
-            var tmp = textGo.AddComponent<TextMeshProUGUI>();
-            tmp.fontSize = ButtonFontSize;
-            tmp.color = Color.white;
-            tmp.alignment = TextAlignmentOptions.Center;
-            tmp.text = defaultText;
-            tmp.enableAutoSizing = false;
-            tmp.fontSizeMin = 18f;
-            tmp.fontSizeMax = 72f;
-            tmp.raycastTarget = true;
-
-            // 多语言
-            if (!string.IsNullOrEmpty(locKey))
-            {
-                var lt = textGo.AddComponent<LocalizedText>();
-                lt.localizationKey = locKey;
-            }
-
-            // 悬停变色
-            UILayoutHelper.AddColorHoverEffect(
-                btnGo,
-                btnImg,
-                imageColor,
-                UILayoutHelper.ButtonHoverColor
+                $"{id} · {ControllerAppearance.GetModelName(index)}"
             );
 
-            // 悬停音效
-            UILayoutHelper.AddHoverSoundEffect(btnGo, audioSource, hoverSound, 0.5f);
+            if (index == previewIndex)
+                return;
 
-            // 点击事件（包装音效）
-            button.onClick.AddListener(() =>
-            {
-                PlayClickSound();
-                onClick?.Invoke();
-            });
+            previewIndex = index;
+            var texture = Resources.Load<Texture2D>($"ControllerAppearance/Previews/{id}");
+            controllerPreview.texture = texture;
+            controllerPreview.enabled = texture != null;
         }
 
-        /// <summary>
-        /// 设置 RectTransform 参数
-        /// </summary>
-        private static void SetRectTransform(
-            RectTransform rt,
-            Vector2? anchor = null,
-            Vector2? pivot = null,
-            Vector2? anchoredPos = null,
-            Vector2? sizeDelta = null
-        )
-        {
-            if (anchor.HasValue)
-            {
-                rt.anchorMin = anchor.Value;
-                rt.anchorMax = anchor.Value;
-            }
-            if (pivot.HasValue)
-                rt.pivot = pivot.Value;
-            if (anchoredPos.HasValue)
-                rt.anchoredPosition = anchoredPos.Value;
-            if (sizeDelta.HasValue)
-                rt.sizeDelta = sizeDelta.Value;
-        }
-
-        // ============================================================
-        //  音效
-        // ============================================================
-
-        private void PlayClickSound()
-        {
-            if (audioSource != null && clickSound != null)
-                audioSource.PlayOneShot(clickSound, 0.8f);
-        }
-
-        private IEnumerator NotifyRayControllerNextFrame()
+        private static IEnumerator NotifyRayControllerNextFrame()
         {
             yield return null;
             Canvas.ForceUpdateCanvases();
             RayController.NotifyUICanvasChanged();
-            Debug.Log("[SimpleMainMenu] RayController 缓存已刷新");
         }
 
-        // ============================================================
-        //  场景跳转
-        // ============================================================
-
-        private void OnPlayClicked()
-        {
-            VRSceneTransitionManager.Instance.TransitionToScene("SongSelectScene");
-        }
-
-        private void OnSettingsClicked()
-        {
-            VRSceneTransitionManager.Instance.TransitionToScene("SettingsScene");
-        }
-
-        private void OnCreditsClicked()
-        {
-            VRSceneTransitionManager.Instance.TransitionToScene("CreditsScene");
-        }
+        private static void OpenScene(string scene) =>
+            VRSceneTransitionManager.Instance.TransitionToScene(scene);
 
         private void OnQuitClicked()
         {
+            quitting = true;
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.isPlaying = false;
 #else

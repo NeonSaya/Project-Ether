@@ -8,16 +8,6 @@ namespace OsuVR
     /// <summary>选歌与 Mod 页共用的扁平化配色及控件样式。</summary>
     internal static class SongSelectionStyle
     {
-        internal static readonly Color Background = new Color32(12, 15, 27, 255);
-        internal static readonly Color Panel = new Color32(18, 22, 37, 255);
-        internal static readonly Color Control = new Color32(32, 38, 58, 255);
-        internal static readonly Color Selected = new Color32(35, 64, 81, 255);
-        internal static readonly Color Text = new Color32(235, 239, 249, 255);
-        internal static readonly Color Muted = new Color32(160, 172, 196, 255);
-        internal static readonly Color Accent = new Color32(105, 209, 233, 255);
-        internal static readonly Color Pink = new Color32(205, 92, 147, 255);
-        internal static readonly Color Line = new Color32(54, 64, 85, 255);
-
         /// <summary>按原始比例居中裁剪，填满预览框，不拉伸图片。</summary>
         internal static Rect CoverUvRect(Vector2 textureSize, Vector2 frameSize)
         {
@@ -90,7 +80,7 @@ namespace OsuVR
         )
         {
             text.fontSize = size;
-            text.color = Text;
+            text.color = MainMenuStyle.Foreground;
             text.enableAutoSizing = false;
             text.enableWordWrapping = false;
             text.richText = false;
@@ -109,30 +99,33 @@ namespace OsuVR
             float y,
             float width,
             float height,
-            float size = 15f
+            float size = 15f,
+            MenuCue cue = MenuCue.Tap
         )
         {
             var rect = Rect(parent, name, x, y, width, height);
             var button = rect.gameObject.AddComponent<Button>();
             button.targetGraphic = Fill(rect, Color.white, true);
-            ConfigureButton(button, Control);
+            MainMenuStyle.StyleButton(button, MainMenuStyle.Control);
             button.navigation = new Navigation { mode = Navigation.Mode.None };
             var text = Label(rect, "Text", font, size, TextAlignmentOptions.Center);
             Place(text.rectTransform, 6, 0, width - 12, height);
             text.text = label;
+            text.color = MainMenuStyle.Foreground;
+            MenuControlSound.Button(button, cue);
             if (action != null)
                 button.onClick.AddListener(action);
             return button;
         }
 
-        internal static void ConfigureButton(Button button, Color color)
+        internal static void ConfigureButton(Button button, Color color, Color? accent = null)
         {
             if (button.targetGraphic != null)
                 button.targetGraphic.color = Color.white;
             var colors = button.colors;
             colors.normalColor = color;
-            colors.highlightedColor = Color.Lerp(color, Accent, 0.18f);
-            colors.pressedColor = Color.Lerp(color, Accent, 0.32f);
+            colors.highlightedColor = Color.Lerp(color, accent ?? MainMenuStyle.Cyan, 0.18f);
+            colors.pressedColor = Color.Lerp(color, accent ?? MainMenuStyle.Cyan, 0.32f);
             colors.selectedColor = color;
             colors.disabledColor = new Color(0.14f, 0.16f, 0.21f, 0.65f);
             colors.fadeDuration = 0.08f;
@@ -155,7 +148,8 @@ namespace OsuVR
             track.pivot = new Vector2(1, 0.5f);
             track.offsetMin = new Vector2(-18, 0);
             track.offsetMax = Vector2.zero;
-            Fill(track, new Color32(24, 30, 47, 255), true);
+            Fill(track, MainMenuStyle.Surface, true);
+            ScrollbarLine(track, "TrackLine", MainMenuStyle.LineThickness, MainMenuStyle.DimRule);
             var area = Rect(track, "SlidingArea", 0, 0, 18, 100);
             area.anchorMin = Vector2.zero;
             area.anchorMax = Vector2.one;
@@ -165,16 +159,18 @@ namespace OsuVR
             handle.anchorMin = Vector2.zero;
             handle.anchorMax = Vector2.one;
             handle.offsetMin = handle.offsetMax = Vector2.zero;
-            var graphic = Fill(handle, Color.white, true);
+            // 细线只负责显示，拖动和点击仍使用原来的滑块与整条轨道。
+            Fill(handle, Color.clear, true);
+            var graphic = ScrollbarLine(handle, "ThumbLine", 3, Color.white);
             var scrollbar = track.gameObject.AddComponent<Scrollbar>();
             scrollbar.handleRect = handle;
             scrollbar.targetGraphic = graphic;
             scrollbar.direction = Scrollbar.Direction.BottomToTop;
             var colors = scrollbar.colors;
-            colors.normalColor = Muted;
-            colors.highlightedColor = Accent;
-            colors.pressedColor = Accent;
-            colors.selectedColor = Muted;
+            colors.normalColor = MainMenuStyle.Rule;
+            colors.highlightedColor = MainMenuStyle.Cyan;
+            colors.pressedColor = MainMenuStyle.Cyan;
+            colors.selectedColor = MainMenuStyle.Rule;
             scrollbar.colors = colors;
             scrollbar.navigation = new Navigation { mode = Navigation.Mode.None };
             scroll.verticalScrollbar = scrollbar;
@@ -182,6 +178,21 @@ namespace OsuVR
             scroll.viewport.offsetMin = Vector2.zero;
             scroll.viewport.offsetMax = new Vector2(-24, 0);
             return scrollbar;
+        }
+
+        private static Image ScrollbarLine(
+            RectTransform parent,
+            string name,
+            float width,
+            Color color
+        )
+        {
+            var line = Rect(parent, name, 0, 0, width, 0);
+            line.anchorMin = new Vector2(0.5f, 0);
+            line.anchorMax = new Vector2(0.5f, 1);
+            line.pivot = new Vector2(0.5f, 0.5f);
+            line.anchoredPosition = Vector2.zero;
+            return Fill(line, color);
         }
     }
 }
