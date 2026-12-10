@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -894,32 +895,6 @@ namespace OsuVR
 
             try
             {
-                if (csText != null)
-                {
-                    csText.text = mapData.CircleSize.ToString(
-                        "F1",
-                        System.Globalization.CultureInfo.InvariantCulture
-                    );
-                }
-
-                if (arText != null)
-                {
-                    arText.text = mapData.ApproachRate.ToString(
-                        "F1",
-                        System.Globalization.CultureInfo.InvariantCulture
-                    );
-                }
-
-                if (odText != null)
-                {
-                    odText.text = mapData.OverallDifficulty.ToString("F1");
-                }
-
-                if (hpText != null)
-                {
-                    hpText.text = mapData.HPDrainRate.ToString("F1");
-                }
-
                 if (lengthText != null)
                 {
                     lengthText.text = mapData.GetDisplayLength();
@@ -961,32 +936,11 @@ namespace OsuVR
 
             EnsureGameContext();
             var mods = GameContext.Instance.SelectedMods;
+            var effects = new ModEffectsApplier(mods);
 
-            float origCs = selectedDifficulty.CircleSize;
             float origAr = selectedDifficulty.ApproachRate;
-            float origOd = selectedDifficulty.OverallDifficulty;
-            float origHp = selectedDifficulty.HPDrainRate;
-
-            float cs = origCs;
-            float ar = new ModEffectsApplier(mods).GetEffectiveAR(origAr);
-            float od = origOd;
-            float hp = origHp;
-
-            bool hasHR = mods.HasMod(ModType.HardRock);
-            bool hasEZ = mods.HasMod(ModType.Easy);
-
-            if (hasHR)
-            {
-                cs = Mathf.Min(cs * 1.3f, 10f);
-                od = Mathf.Min(od * 1.4f, 10f);
-                hp = Mathf.Min(hp * 1.4f, 10f);
-            }
-            else if (hasEZ)
-            {
-                cs = cs * 0.5f;
-                od = od * 0.5f;
-                hp = hp * 0.5f;
-            }
+            float ar = effects.GetEffectiveAR(origAr);
+            float cs = effects.GetModifiedCS(selectedDifficulty.CircleSize);
 
             Color normalColor = Color.white;
             Color increasedColor = new Color(1f, 0.5f, 0.5f);
@@ -996,28 +950,34 @@ namespace OsuVR
             {
                 if (csText != null)
                 {
-                    csText.text = cs.ToString("F1");
-                    csText.color = hasHR ? increasedColor : (hasEZ ? decreasedColor : normalColor);
+                    csText.text = cs.ToString("F1", CultureInfo.InvariantCulture);
+                    csText.color =
+                        effects.IsHardRock ? increasedColor
+                        : mods.HasMod(ModType.Easy) ? decreasedColor
+                        : normalColor;
                 }
                 if (arText != null)
                 {
-                    arText.text = ar.ToString(
-                        "F1",
-                        System.Globalization.CultureInfo.InvariantCulture
-                    );
+                    arText.text = ar.ToString("F1", CultureInfo.InvariantCulture);
                     arText.color = Mathf.Approximately(ar, origAr)
                         ? normalColor
                         : (ar > origAr ? increasedColor : decreasedColor);
                 }
                 if (odText != null)
                 {
-                    odText.text = od.ToString("F1");
-                    odText.color = hasHR ? increasedColor : (hasEZ ? decreasedColor : normalColor);
+                    odText.text = selectedDifficulty.OverallDifficulty.ToString(
+                        "F1",
+                        CultureInfo.InvariantCulture
+                    );
+                    odText.color = normalColor;
                 }
                 if (hpText != null)
                 {
-                    hpText.text = hp.ToString("F1");
-                    hpText.color = hasHR ? increasedColor : (hasEZ ? decreasedColor : normalColor);
+                    hpText.text = selectedDifficulty.HPDrainRate.ToString(
+                        "F1",
+                        CultureInfo.InvariantCulture
+                    );
+                    hpText.color = normalColor;
                 }
             }
             catch (System.Exception e)
@@ -1095,37 +1055,44 @@ namespace OsuVR
             EnsureGameContext();
 
             var mods = GameContext.Instance.SelectedMods;
+            var effects = new ModEffectsApplier(mods);
+            float mult = effects.ScoreMultiplierForCalculation;
+            string multiplier = mult.ToString("F2", CultureInfo.InvariantCulture) + "x";
+            string modString = mods.GetModString();
+            string autoStatus = effects.IsAutoPlay
+                ? LocalizationManager.GetText("ui_library_auto_unranked")
+                : null;
 
             if (multiplierText != null)
             {
-                float mult = mods.GetTotalScoreMultiplier();
-                multiplierText.text = $"{mult:F2}x";
+                multiplierText.text = multiplier;
                 multiplierText.color =
-                    mult > 1f ? MainMenuStyle.Cyan
+                    effects.IsAutoPlay || mult > 1f ? MainMenuStyle.Cyan
                     : mult < 1f ? MainMenuStyle.Rose
                     : MainMenuStyle.Foreground;
             }
 
             if (activeModsText != null)
             {
-                string modStr = mods.GetModString();
-                activeModsText.text = string.IsNullOrEmpty(modStr)
-                    ? LocalizationManager.GetText("ui_no_mod")
-                    : modStr;
+                activeModsText.text =
+                    autoStatus != null ? $"{modString}  ·  {autoStatus}"
+                    : string.IsNullOrEmpty(modString) ? LocalizationManager.GetText("ui_no_mod")
+                    : modString;
             }
 
-            string statusModStr = mods.GetModString();
             if (modStatusText != null)
             {
-                if (string.IsNullOrEmpty(statusModStr))
+                if (string.IsNullOrEmpty(modString))
                 {
                     modStatusText.text = "";
                     modStatusText.gameObject.SetActive(false);
                 }
                 else
                 {
-                    float mult = mods.GetTotalScoreMultiplier();
-                    modStatusText.text = $"{statusModStr} ({mult:F2}x)";
+                    modStatusText.text =
+                        autoStatus != null
+                            ? $"{modString} ({multiplier})  ·  {autoStatus}"
+                            : $"{modString} ({multiplier})";
                     modStatusText.gameObject.SetActive(true);
                 }
             }
@@ -1253,6 +1220,21 @@ namespace OsuVR
             if (songPreviewPlayer != null)
                 songPreviewPlayer.StopPreview();
             VRSceneTransitionManager.Instance.TransitionToScene("MainMenuScene");
+        }
+
+        internal void OpenImportSettings()
+        {
+            var transition = VRSceneTransitionManager.Instance;
+            if (transition != null && transition.IsTransitioning)
+                return;
+
+            EnsureGameContext();
+            var context = GameContext.Instance;
+            context.OpenSettingsForImport = true;
+            if (transition != null)
+                transition.TransitionToScene(context.SettingsSceneName);
+            else
+                SceneManager.LoadScene(context.SettingsSceneName);
         }
 
         // ============================================================

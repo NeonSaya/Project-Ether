@@ -506,12 +506,7 @@ namespace OsuVR
                 },
                 {
                     "ui_library_empty",
-                    new[]
-                    {
-                        "Your library is empty\nImport beatmaps in Settings",
-                        "曲库为空\n可在设置中导入谱面",
-                        "曲がありません\n設定から譜面を追加できます",
-                    }
+                    new[] { "Your library is empty", "曲库为空", "曲がありません" }
                 },
                 {
                     "ui_library_no_matches",
@@ -521,6 +516,10 @@ namespace OsuVR
                         "没有匹配的曲目\n试试清除搜索或筛选",
                         "一致する曲がありません\n検索条件を変えてください",
                     }
+                },
+                {
+                    "ui_library_open_import",
+                    new[] { "Import settings", "前往导入", "譜面の追加へ" }
                 },
                 { "ui_library_difficulty", new[] { "DIFFICULTY", "选择难度", "難易度" } },
                 { "ui_library_favorite_add", new[] { "☆ Favorite", "☆ 收藏", "☆ お気に入り" } },
@@ -571,6 +570,10 @@ namespace OsuVR
                 {
                     "ui_library_score_multiplier",
                     new[] { "Score multiplier", "分数倍率", "スコア倍率" }
+                },
+                {
+                    "ui_library_auto_unranked",
+                    new[] { "Demo · Unranked", "演示 · 不计排名", "デモ・ランキング対象外" }
                 },
             };
             foreach (var entry in entries)

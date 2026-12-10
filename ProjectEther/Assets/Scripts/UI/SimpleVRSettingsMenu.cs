@@ -29,6 +29,12 @@ namespace OsuVR
         void Start()
         {
             BuildUI();
+            var context = GameContext.Instance;
+            if (context != null && context.OpenSettingsForImport)
+            {
+                context.OpenSettingsForImport = false;
+                SwitchTab(2);
+            }
             LocalizationManager.ReloadAndNotify();
         }
 

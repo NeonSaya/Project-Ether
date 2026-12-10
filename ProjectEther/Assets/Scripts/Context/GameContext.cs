@@ -104,6 +104,8 @@ namespace OsuVR
         /// </summary>
         public string SettingsSceneName { get; set; } = "SettingsScene";
 
+        internal bool OpenSettingsForImport { get; set; }
+
         /// <summary>
         /// 当前游玩的谱面路径 (用于重试)
         /// </summary>
