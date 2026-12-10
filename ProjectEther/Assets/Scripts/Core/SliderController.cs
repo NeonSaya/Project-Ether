@@ -2110,8 +2110,11 @@ namespace OsuVR
                                 HapticManager.Instance.PlayHitHaptic(false, soundType, vol);
                         }
 
-                        // 提交给 Manager，Manager 会根据 finalAcc 决定是给 300(>0.9), 100(>0.5) 还是 50
-                        gameManager.OnNoteHit(sliderData, finalAcc);
+                        // 漏尾已在尾判断连。只有接住尾部，才按原完成度档位提交尾部得分。
+                        bool tailHit = sliderData.NestedHitObjects.Exists(nested =>
+                            nested.Type == SliderEventType.Tail && nested.IsHit
+                        );
+                        gameManager.OnSliderCompleted(sliderData, finalAcc, tailHit);
                     }
                     else
                     {

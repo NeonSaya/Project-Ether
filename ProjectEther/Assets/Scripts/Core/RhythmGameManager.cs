@@ -1932,7 +1932,13 @@ namespace OsuVR
         /// <summary>
         /// 当音符被击打时调用
         /// </summary>
-        public void OnNoteHit(HitObject hitObject, double timeDiff)
+        public void OnNoteHit(HitObject hitObject, double timeDiff) =>
+            CompleteHitObject(hitObject, timeDiff, true);
+
+        internal void OnSliderCompleted(SliderObject slider, float completion, bool tailHit) =>
+            CompleteHitObject(slider, completion, tailHit);
+
+        private void CompleteHitObject(HitObject hitObject, double timeDiff, bool registerHit)
         {
             // TryGetValue 单次哈希查找，替代 ContainsKey + 索引器的双次查找
             if (activeNoteObjects.TryGetValue(hitObject, out GameObject noteObject))
@@ -1975,10 +1981,8 @@ namespace OsuVR
 
                     // 现在传入的是正确的 0~1 值，可以正确计分了
                     int scoreValue = CalculateScoreFromAccuracy(accuracy01);
-                    if (scoreManager != null)
-                    {
+                    if (registerHit)
                         scoreManager.RegisterHit(scoreValue);
-                    }
 
                     // HitObjectHit 触发不应依赖 ScoreManager 绑定；判定成功即通知 Storyboard
                     if (scoreValue > 0)
