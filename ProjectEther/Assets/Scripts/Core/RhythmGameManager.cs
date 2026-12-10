@@ -150,6 +150,7 @@ namespace OsuVR
 
         private ModEffectsApplier modEffects;
         private float speedMultiplier = 1f;
+        internal float PlaybackSpeed => speedMultiplier;
         private bool introSkipped;
 
         // =========================================================

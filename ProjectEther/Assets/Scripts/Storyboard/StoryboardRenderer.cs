@@ -220,6 +220,9 @@ namespace OsuVR.Storyboard
         double _lastMusicTimeMs = -1;
         float _musicFrozenTimer = 0f;
         bool _videoSeekPending;
+        bool _videoSpeedConfigured;
+        bool _videoReachedEnd;
+        float _nextVideoDriftSeekTime;
 
         // ---- 原尺寸纹理 ----
         readonly List<Texture2D> storyboardTextures = new List<Texture2D>();
@@ -490,6 +493,9 @@ namespace OsuVR.Storyboard
             _lastMusicTimeMs = -1;
             _musicFrozenTimer = 0;
             _videoSeekPending = false;
+            _videoSpeedConfigured = false;
+            _videoReachedEnd = false;
+            _nextVideoDriftSeekTime = 0;
 
             if (videoPlayer != null)
             {
@@ -529,12 +535,14 @@ namespace OsuVR.Storyboard
             _lastMusicTimeMs = -1;
             _musicFrozenTimer = 0f;
             _videoSeekPending = false;
+            _videoReachedEnd = false;
+            _nextVideoDriftSeekTime = 0;
             if (videoPlayer != null)
             {
                 if (videoPlayer.isPlaying)
                     videoPlayer.Pause();
-                if (videoPlayer.isPrepared)
-                    videoPlayer.time = 0;
+                if (videoPlayer.isPrepared && hasVideo)
+                    SeekVideoTime(0);
             }
             if (videoRT != null)
             {
@@ -950,12 +958,11 @@ namespace OsuVR.Storyboard
             videoPlayer.renderMode = VideoRenderMode.RenderTexture;
             videoPlayer.targetTexture = videoRT;
 
-            videoPlayer.errorReceived += (vp, msg) =>
+            videoPlayer.errorReceived += FallBackToBackground;
+            videoPlayer.loopPointReached += vp =>
             {
-                Debug.LogError($"[SBRenderer] 视频错误: {msg}");
-                // 解码失败: 标记无视频, 让 HolographicScreenManager 回退显示背景图
-                hasVideo = false;
-                HolographicScreenManager.Instance?.OnVideoLoadFailed();
+                if (vp == videoPlayer)
+                    _videoReachedEnd = true;
             };
 
             videoPlayer.prepareCompleted += (vp) =>
@@ -972,15 +979,66 @@ namespace OsuVR.Storyboard
             );
         }
 
+        void FallBackToBackground(VideoPlayer player, string reason)
+        {
+            if (!hasVideo || player != videoPlayer)
+                return;
+
+            hasVideo = false;
+            if (player.isPlaying)
+                player.Pause();
+            Debug.LogWarning($"[SBRenderer] {reason}，回退显示谱面背景");
+            HolographicScreenManager.Instance?.OnVideoLoadFailed();
+        }
+
+        bool ConfigureVideoSpeed()
+        {
+            _videoSpeedConfigured = true;
+            float speed = cachedRGM != null ? cachedRGM.PlaybackSpeed : 1f;
+            if (Mathf.Approximately(speed, 1f))
+                return true;
+
+            try
+            {
+                if (videoPlayer.canSetPlaybackSpeed)
+                {
+                    videoPlayer.playbackSpeed = speed;
+                    if (hasVideo && Mathf.Approximately(videoPlayer.playbackSpeed, speed))
+                        return true;
+                }
+            }
+            catch (System.Exception e)
+            {
+                FallBackToBackground(videoPlayer, $"视频设置倍速失败: {e.Message}");
+                return false;
+            }
+
+            FallBackToBackground(videoPlayer, $"视频解码器不支持 {speed:F2} 倍速");
+            return false;
+        }
+
+        void SeekVideoTime(double time)
+        {
+            if (!videoPlayer.canSetTime)
+                return;
+
+            // seek 是异步的，先让解码器出帧，再根据偏差决定是否需要下一次校正。
+            _nextVideoDriftSeekTime = Time.unscaledTime + 0.5f;
+            videoPlayer.time = time;
+        }
+
         void SyncVideoTime(double musicTimeMs)
         {
+            if (!_videoSpeedConfigured && !ConfigureVideoSpeed())
+                return;
+
             // 音乐时间冻结检测（暂停）：冻结超过 0.15s 就同步暂停视频，
             // 否则视频继续播放、每 0.3s 被 drift seek 回跳，暂停期反复跳帧
             bool timeFrozen =
                 _lastMusicTimeMs >= 0 && math.abs(musicTimeMs - _lastMusicTimeMs) < 0.01;
             _lastMusicTimeMs = musicTimeMs;
             _musicFrozenTimer = timeFrozen ? _musicFrozenTimer + Time.unscaledDeltaTime : 0f;
-            if (_musicFrozenTimer > 0.15f)
+            if ((cachedRGM != null && cachedRGM.IsPaused) || _musicFrozenTimer > 0.15f)
             {
                 if (videoPlayer.isPlaying)
                     videoPlayer.Pause();
@@ -995,7 +1053,7 @@ namespace OsuVR.Storyboard
                 if (videoPlayer.isPlaying)
                     videoPlayer.Pause();
                 if (_videoSeekPending)
-                    videoPlayer.time = 0;
+                    SeekVideoTime(0);
                 _videoSeekPending = false;
                 return;
             }
@@ -1008,22 +1066,30 @@ namespace OsuVR.Storyboard
                     videoPlayer.Pause();
                 // 显式跳过可能直接越过整个视频，不能把前奏的旧帧留到末尾。
                 if (_videoSeekPending)
-                    videoPlayer.time = math.max(0, videoLength - 0.05);
+                    SeekVideoTime(math.max(0, videoLength - 0.05));
                 _videoSeekPending = false;
                 return;
             }
+
+            if (_videoReachedEnd && !_videoSeekPending)
+                return;
+            _videoReachedEnd = false;
 
             if (!videoPlayer.isPlaying)
                 videoPlayer.Play();
 
             // 阈值 0.3s: skipOnDrop 下 videoPlayer.time 有抖动, 过小阈值会导致频繁 seek 卡顿
             double drift = videoPlayer.time - targetVideoTime;
-            if (_videoSeekPending || drift > 0.3 || drift < -0.3)
+            if (
+                _videoSeekPending
+                || (Time.unscaledTime >= _nextVideoDriftSeekTime && math.abs(drift) > 0.3)
+            )
             {
-                videoPlayer.time =
+                SeekVideoTime(
                     videoLength > 0
                         ? math.clamp(targetVideoTime, 0, math.max(0, videoLength - 0.05))
-                        : math.max(0, targetVideoTime);
+                        : math.max(0, targetVideoTime)
+                );
             }
             _videoSeekPending = false;
         }
