@@ -132,6 +132,7 @@ namespace OsuVR
         private int nextNoteIndex = 0;
         private Beatmap currentBeatmap;
         private string currentBeatmapPath;
+        private bool returningAfterLoadFailure;
         private Dictionary<HitObject, GameObject> activeNoteObjects =
             new Dictionary<HitObject, GameObject>();
 
@@ -494,6 +495,8 @@ namespace OsuVR
         /// </summary>
         public void StartGame()
         {
+            if (returningAfterLoadFailure)
+                return;
             if (hitObjects == null || hitObjects.Count == 0)
             {
                 Debug.LogError("无法开始游戏：没有加载到音符数据！");
@@ -655,24 +658,26 @@ namespace OsuVR
         /// <param name="absoluteOsuFilePath">.osu 文件的完整路径</param>
         public void LoadBeatmapFromPath(string absoluteOsuFilePath)
         {
+            if (returningAfterLoadFailure)
+                return;
             Debug.Log($"正在从路径加载谱面: {absoluteOsuFilePath}");
 
             // 0. 停止之前的游戏状态
-            CancelInvoke("StartGame");
+            CancelInvoke(nameof(StartGame));
             StopAllCoroutines();
-            if (isPlaying)
-            {
-                isPlaying = false;
-                if (musicSource != null && musicSource.isPlaying)
-                    musicSource.Stop();
+            if (isPlaying || isBufferPhase)
                 ClearAllNotes();
-            }
+            isPlaying = false;
+            isMusicPlaying = false;
+            bufferStartDspTime = 0;
+            if (musicSource != null)
+                musicSource.Stop();
 
             // 1. 解析谱面
             if (!File.Exists(absoluteOsuFilePath))
             {
-                Debug.LogError($"[Load] 致命错误：文件不存在 -> {absoluteOsuFilePath}");
-                ReturnToMenuWithToast("ui_beatmap_load_failed");
+                Debug.LogWarning($"[Load] 谱面文件不存在: {absoluteOsuFilePath}");
+                ReturnToSongSelectionWithToast("ui_beatmap_missing");
                 return;
             }
 
@@ -683,6 +688,14 @@ namespace OsuVR
 
                 hitObjects = currentBeatmap.HitObjects;
                 totalNotes = hitObjects.Count;
+                if (totalNotes == 0)
+                {
+                    Debug.LogWarning($"[Load] 谱面没有可游玩的物件: {absoluteOsuFilePath}");
+                    ReturnToSongSelectionWithToast("ui_beatmap_empty");
+                    return;
+                }
+
+                string beatmapFolder = Path.GetDirectoryName(absoluteOsuFilePath);
 
                 ApplyModEffects();
 
@@ -725,7 +738,6 @@ namespace OsuVR
 
                 // --- 全息幕布：嗅探 → 解析 → 渲染 → 投影 ---
                 var mediaScan = MediaAssetScanner.Scan(currentBeatmap, absoluteOsuFilePath);
-                string beatmapFolder = Path.GetDirectoryName(absoluteOsuFilePath);
 
                 if (
                     mediaScan.HasVideo
@@ -846,117 +858,156 @@ namespace OsuVR
                     HolographicScreenManager.Instance?.Hide();
                 }
 
-                string folderPath = Path.GetDirectoryName(absoluteOsuFilePath);
-                string audioFileName = currentBeatmap.General.AudioFilename.Trim();
-                string audioPath = Path.Combine(folderPath, audioFileName);
-
                 if (AudioManager.Instance != null)
                 {
-                    AudioManager.Instance.LoadBeatmapSamples(folderPath);
+                    AudioManager.Instance.LoadBeatmapSamples(beatmapFolder);
                 }
 
                 // Phase 3: SoA 扁平化 + Burst 预计算 (在所有谱面处理完成后)
                 InitializeNoteData();
 
-                StartCoroutine(LoadAudioClip(audioPath));
+                StartCoroutine(LoadAudioClip(currentBeatmap.General.AudioFilename));
             }
             catch (System.Exception e)
             {
-                Debug.LogError($"加载失败: {e.Message}\n{e.StackTrace}");
-                // 谱面加载失败：提示并返回主菜单
-                // （原逻辑"回退默认加载"在 GameContext 无数据时会二次失败、进入坏状态）
-                ReturnToMenuWithToast("ui_beatmap_load_failed");
+                Debug.LogWarning($"[Load] 谱面加载失败: {e.Message}\n{e.StackTrace}");
+                ReturnToSongSelectionWithToast("ui_beatmap_load_failed");
             }
         }
 
         /// <summary>
-        /// 提示失败原因并返回主菜单（Toast 跨场景存活，切场景后仍可见）
+        /// 等待入场转场完成后返回选歌，沿用 GameContext 中保存的浏览状态。
         /// </summary>
-        private void ReturnToMenuWithToast(string localizationKey)
+        private void ReturnToSongSelectionWithToast(string localizationKey)
         {
+            if (returningAfterLoadFailure)
+                return;
+            returningAfterLoadFailure = true;
+            StartCoroutine(ReturnAfterSceneTransition(localizationKey));
+        }
+
+        private IEnumerator ReturnAfterSceneTransition(string localizationKey)
+        {
+            var transition = VRSceneTransitionManager.Instance;
+            while (transition != null && transition.IsTransitioning)
+                yield return null;
+
+            // 若其间已离开演奏场景，旧请求不应覆盖正在显示的页面。
+            if (SceneManager.GetActiveScene() != gameObject.scene)
+            {
+                returningAfterLoadFailure = false;
+                yield break;
+            }
+
             VRToast.Show(LocalizationManager.GetText(localizationKey), Color.red, 5f);
-            string menuScene =
-                GameContext.Instance != null ? GameContext.Instance.MenuSceneName : "MainMenuScene";
-            if (VRSceneTransitionManager.Instance != null)
-                VRSceneTransitionManager.Instance.TransitionToScene(menuScene);
+            string songSelectScene =
+                GameContext.Instance != null
+                    ? GameContext.Instance.SongSelectSceneName
+                    : "SongSelectScene";
+            if (transition != null)
+                transition.TransitionToScene(songSelectScene);
             else
-                SceneManager.LoadScene(menuScene);
+                SceneManager.LoadScene(songSelectScene);
         }
 
         /// <summary>
         /// 协程：动态加载本地音频文件
         /// </summary>
-        private IEnumerator LoadAudioClip(string audioPath)
+        private IEnumerator LoadAudioClip(string audioFileName)
         {
-            // 转义文件名中的 URI 保留字符，不能直接拼接 file://。
-            string url = new System.Uri(Path.GetFullPath(audioPath)).AbsoluteUri;
-
-            Debug.Log($"开始加载音频: {url}");
-
-            using (
-                UnityWebRequest www = UnityWebRequestMultimedia.GetAudioClip(url, AudioType.UNKNOWN)
+            string beatmapFolder = Path.GetDirectoryName(currentBeatmapPath ?? audioFileName);
+            string audioPath = null;
+            AudioClip clip = null;
+            foreach (
+                string candidate in BeatmapAssetPath.EnumerateCandidates(
+                    beatmapFolder,
+                    audioFileName
+                )
             )
             {
-                yield return www.SendWebRequest();
-
-                if (
-                    www.result == UnityWebRequest.Result.ConnectionError
-                    || www.result == UnityWebRequest.Result.ProtocolError
-                )
+                // 转义文件名中的 URI 保留字符，不能直接拼接 file://。
+                string url = new System.Uri(candidate).AbsoluteUri;
+                string audioError;
+                using (var request = UnityWebRequestMultimedia.GetAudioClip(url, AudioType.UNKNOWN))
                 {
-                    Debug.LogError($"音频加载错误: {www.error}");
-                    Debug.LogError($"[Audio] 尝试加载的路径是: {audioPath}");
+                    yield return request.SendWebRequest();
 
-                    // 音频加载失败：无法开局（StartGame 有 clip==null 守卫），提示后直接返回主菜单，避免黑屏卡死
-                    ReturnToMenuWithToast("ui_audio_load_failed");
-                    yield break;
-                }
-                else
-                {
-                    AudioClip clip = DownloadHandlerAudioClip.GetContent(www);
-
-                    if (clip != null)
+                    audioError =
+                        request.result == UnityWebRequest.Result.Success
+                            ? null
+                            : request.error ?? request.result.ToString();
+                    if (audioError == null)
                     {
-                        // 必须设置 name，否则 Unity 有时会报错
-                        clip.name = Path.GetFileName(audioPath);
-                        clip.LoadAudioData();
-                        musicSource.clip = clip;
-                        musicClip = clip;
-
-                        // 注入音频可视化系统
-                        if (AudioVisualizationManager.Instance != null)
+                        try
                         {
-                            AudioVisualizationManager.Instance.SetTargetAudioSource(musicSource);
+                            clip = DownloadHandlerAudioClip.GetContent(request);
+                            if (clip == null || clip.samples == 0 || !clip.LoadAudioData())
+                                audioError = "解码后没有可用的音频数据";
                         }
-
-                        Debug.Log("[Audio] 正在预热音频引擎...");
-
-                        musicSource.pitch = speedMultiplier;
-                        Debug.Log($"[Mod] 音频速度设置为: {speedMultiplier}x");
-
-                        musicSource.volume = 0;
-                        musicSource.Play();
-
-                        yield return null;
-                        yield return null;
-
-                        musicSource.Stop();
-                        musicSource.time = 0;
-                        musicSource.volume = 1;
-                        SettingsManager.Instance?.ApplyMusicVolume(musicSource);
-
-                        Debug.Log($"[Audio] 预热完成: {clip.name} ({clip.length:F1}s)");
-
-                        StartGame();
-                    }
-                    else
-                    {
-                        Debug.LogError("下载的 AudioClip 为空！");
-                        ReturnToMenuWithToast("ui_audio_load_failed");
-                        yield break;
+                        catch (System.Exception e)
+                        {
+                            audioError = e.Message;
+                        }
                     }
                 }
+
+                if (audioError == null)
+                {
+                    audioPath = candidate;
+                    Debug.Log($"[Audio] 已加载音频: {url}");
+                    break;
+                }
+
+                if (clip != null)
+                    Destroy(clip);
+                clip = null;
+
+                // 只有路径不存在时才查找大小写变体，保留文件存在但解码失败的提示。
+                if (!File.Exists(candidate))
+                    continue;
+
+                Debug.LogWarning($"[Audio] 无法加载 {candidate}: {audioError}");
+                ReturnToSongSelectionWithToast("ui_audio_load_failed");
+                yield break;
             }
+
+            if (clip == null)
+            {
+                Debug.LogWarning($"[Load] 找不到谱面音频: {audioFileName}");
+                ReturnToSongSelectionWithToast("ui_audio_missing");
+                yield break;
+            }
+
+            // 必须设置 name，否则 Unity 有时会报错
+            clip.name = Path.GetFileName(audioPath);
+            musicSource.clip = clip;
+            musicClip = clip;
+
+            // 注入音频可视化系统
+            if (AudioVisualizationManager.Instance != null)
+            {
+                AudioVisualizationManager.Instance.SetTargetAudioSource(musicSource);
+            }
+
+            Debug.Log("[Audio] 正在预热音频引擎...");
+
+            musicSource.pitch = speedMultiplier;
+            Debug.Log($"[Mod] 音频速度设置为: {speedMultiplier}x");
+
+            musicSource.volume = 0;
+            musicSource.Play();
+
+            yield return null;
+            yield return null;
+
+            musicSource.Stop();
+            musicSource.time = 0;
+            musicSource.volume = 1;
+            SettingsManager.Instance?.ApplyMusicVolume(musicSource);
+
+            Debug.Log($"[Audio] 预热完成: {clip.name} ({clip.length:F1}s)");
+
+            StartGame();
         }
 
         private void ApplyModEffects()

@@ -354,61 +354,19 @@ namespace OsuVR
         {
             if (metadata == null || string.IsNullOrWhiteSpace(metadata.AudioFilename))
                 return null;
-            try
+            string folder = metadata.FolderPath;
+            if (string.IsNullOrEmpty(folder) && !string.IsNullOrEmpty(metadata.OsuFilePath))
             {
-                string folder = metadata.FolderPath;
-                if (string.IsNullOrEmpty(folder) && !string.IsNullOrEmpty(metadata.OsuFilePath))
-                    folder = Path.GetDirectoryName(metadata.OsuFilePath);
-                if (string.IsNullOrEmpty(folder))
-                    return null;
-
-                string relative = metadata.AudioFilename.Trim().Trim('"').Replace('\\', '/');
-                string exact = Path.GetFullPath(Path.Combine(folder, relative));
-                if (File.Exists(exact))
-                    return exact;
-
-                // Android 逐段回退，处理谱面引用与真实目录、文件的大小写差异。
-                string current = Path.GetFullPath(folder);
-                string[] parts = relative.Split('/');
-                for (int i = 0; i < parts.Length; i++)
+                try
                 {
-                    string part = parts[i];
-                    if (string.IsNullOrEmpty(part) || part == ".")
-                        continue;
-                    string candidate = Path.Combine(current, part);
-                    if (Directory.Exists(candidate) || File.Exists(candidate))
-                    {
-                        current = candidate;
-                        continue;
-                    }
-                    if (!Directory.Exists(current))
-                        return null;
-                    string match = null;
-                    foreach (string entry in Directory.EnumerateFileSystemEntries(current))
-                    {
-                        if (
-                            string.Equals(
-                                Path.GetFileName(entry),
-                                part,
-                                StringComparison.OrdinalIgnoreCase
-                            )
-                        )
-                        {
-                            match = entry;
-                            break;
-                        }
-                    }
-                    if (match == null)
-                        return null;
-                    current = match;
+                    folder = Path.GetDirectoryName(metadata.OsuFilePath);
                 }
-                return File.Exists(current) ? current : null;
+                catch (ArgumentException)
+                {
+                    return null;
+                }
             }
-            catch (Exception exception)
-            {
-                Debug.LogWarning($"[SongPreview] 无法定位试听音频: {exception.Message}");
-                return null;
-            }
+            return BeatmapAssetPath.ResolveFile(folder, metadata.AudioFilename);
         }
     }
 }
