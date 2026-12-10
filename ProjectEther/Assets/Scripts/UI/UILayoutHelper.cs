@@ -165,7 +165,7 @@ namespace OsuVR
         /// <param name="width">按钮宽度</param>
         /// <param name="height">按钮高度</param>
         /// <param name="fontSize">文字大小</param>
-        /// <param name="normalColor">Image 常态颜色</param>
+        /// <param name="normalColor">按钮常态颜色</param>
         /// <param name="hoverColor">悬停颜色</param>
         /// <param name="addBoxCollider">是否添加 BoxCollider（VR 射线碰撞检测）</param>
         public static Button CreateButton(
@@ -189,14 +189,15 @@ namespace OsuVR
             rt.sizeDelta = new Vector2(width, height);
 
             var img = go.AddComponent<Image>();
-            img.color = normalColor ?? ButtonNormalColor;
+            var idle = normalColor ?? ButtonNormalColor;
+            var hover = hoverColor ?? ButtonHoverColor;
 
             var button = go.AddComponent<Button>();
             var colors = button.colors;
-            colors.normalColor = new Color(1f, 1f, 1f, 1f);
-            colors.highlightedColor = new Color(0.96f, 0.96f, 0.96f, 1f);
-            colors.pressedColor = new Color(0.78f, 0.78f, 0.78f, 1f);
-            colors.selectedColor = new Color(1f, 1f, 1f, 1f);
+            colors.normalColor = idle;
+            colors.highlightedColor = hover * new Color(0.96f, 0.96f, 0.96f, 1f);
+            colors.pressedColor = hover * new Color(0.78f, 0.78f, 0.78f, 1f);
+            colors.selectedColor = idle;
             button.colors = colors;
             button.targetGraphic = img;
 
@@ -224,14 +225,6 @@ namespace OsuVR
             if (onClick != null)
                 button.onClick.AddListener(() => onClick());
 
-            // 悬停颜色变化（通过 EventTrigger 实现精确控制）
-            AddColorHoverEffect(
-                go,
-                img,
-                normalColor ?? ButtonNormalColor,
-                hoverColor ?? ButtonHoverColor
-            );
-
             return button;
         }
 
@@ -254,35 +247,6 @@ namespace OsuVR
             effect.curveMultiplier = multiplier;
             effect.tessellationSegments = tessellation;
             return effect;
-        }
-
-        /// <summary>
-        /// 添加悬停变色效果（PointerEnter/PointerExit）
-        /// </summary>
-        public static void AddColorHoverEffect(
-            GameObject go,
-            Image targetImage,
-            Color normalColor,
-            Color hoverColor
-        )
-        {
-            var trigger = go.AddComponent<EventTrigger>();
-
-            var enter = new EventTrigger.Entry { eventID = EventTriggerType.PointerEnter };
-            enter.callback.AddListener(_ =>
-            {
-                if (targetImage != null)
-                    targetImage.color = hoverColor;
-            });
-            trigger.triggers.Add(enter);
-
-            var exit = new EventTrigger.Entry { eventID = EventTriggerType.PointerExit };
-            exit.callback.AddListener(_ =>
-            {
-                if (targetImage != null)
-                    targetImage.color = normalColor;
-            });
-            trigger.triggers.Add(exit);
         }
 
         /// <summary>

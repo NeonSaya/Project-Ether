@@ -202,7 +202,7 @@ namespace OsuVR
             headerValueTmp.fontSize = 16f;
             headerValueTmp.fontStyle = FontStyles.Bold;
             headerValueTmp.color = Color.white;
-            headerValueTmp.alignment = TextAlignmentOptions.Center;
+            headerValueTmp.alignment = TextAlignmentOptions.MidlineRight;
             headerValueTmp.enableAutoSizing = false;
             headerValueTmp.raycastTarget = false;
             var headerValueLe = headerValueGo.AddComponent<LayoutElement>();

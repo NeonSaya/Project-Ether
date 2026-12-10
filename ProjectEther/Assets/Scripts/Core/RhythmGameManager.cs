@@ -132,6 +132,7 @@ namespace OsuVR
         private int nextNoteIndex = 0;
         private Beatmap currentBeatmap;
         private string currentBeatmapPath;
+        private bool returningAfterLoadFailure;
         private Dictionary<HitObject, GameObject> activeNoteObjects =
             new Dictionary<HitObject, GameObject>();
 
@@ -143,12 +144,24 @@ namespace OsuVR
 
         private double bufferStartDspTime = 0;
 
-        /// <summary>是否处于缓冲期（音乐尚未开始但已启动游戏）</summary>
-        public bool isBufferPhase => !isPlaying && bufferStartDspTime > 0;
+        /// <summary>是否处于开局缓冲期，其中后半段主音乐已经开始。</summary>
+        public bool isBufferPhase => !isPlaying && !IsPaused && bufferStartDspTime > 0;
+
+        // PlayScheduled 可能在出声前就报告 isPlaying，同时检查已到播放时刻。
+        private bool CanPauseGame =>
+            isPlaying
+            || (
+                isBufferPhase
+                && musicSource != null
+                && musicSource.isPlaying
+                && AudioSettings.dspTime >= dspStartTime
+            );
+
         private int currentRenderBaseline = 0;
 
         private ModEffectsApplier modEffects;
         private float speedMultiplier = 1f;
+        internal float PlaybackSpeed => speedMultiplier;
         private bool introSkipped;
 
         // =========================================================
@@ -294,7 +307,7 @@ namespace OsuVR
         void Update()
         {
             // 检查空格键开始游戏（调试功能）
-            if (Input.GetKeyDown(KeyCode.Space) && !isPlaying)
+            if (Input.GetKeyDown(KeyCode.Space) && !isPlaying && !IsPaused)
             {
                 Debug.Log("空格键按下，开始游戏！");
                 StartGame();
@@ -304,13 +317,13 @@ namespace OsuVR
             UpdateCurrentTime();
 
             // 如果游戏未开始但是处于缓冲期，更新倒计时
-            if (!isPlaying && bufferStartDspTime > 0)
+            if (isBufferPhase)
             {
                 UpdateCountdown();
             }
 
             // 游戏进行中或缓冲期内都要生成音符（缓冲期生成早期音符的缩圈）
-            if (isPlaying || (bufferStartDspTime > 0))
+            if (isPlaying || isBufferPhase)
             {
                 SpawnNotes();
                 CheckGameEnd();
@@ -494,6 +507,8 @@ namespace OsuVR
         /// </summary>
         public void StartGame()
         {
+            if (returningAfterLoadFailure)
+                return;
             if (hitObjects == null || hitObjects.Count == 0)
             {
                 Debug.LogError("无法开始游戏：没有加载到音符数据！");
@@ -655,24 +670,26 @@ namespace OsuVR
         /// <param name="absoluteOsuFilePath">.osu 文件的完整路径</param>
         public void LoadBeatmapFromPath(string absoluteOsuFilePath)
         {
+            if (returningAfterLoadFailure)
+                return;
             Debug.Log($"正在从路径加载谱面: {absoluteOsuFilePath}");
 
             // 0. 停止之前的游戏状态
-            CancelInvoke("StartGame");
+            CancelInvoke(nameof(StartGame));
             StopAllCoroutines();
-            if (isPlaying)
-            {
-                isPlaying = false;
-                if (musicSource != null && musicSource.isPlaying)
-                    musicSource.Stop();
+            if (isPlaying || isBufferPhase)
                 ClearAllNotes();
-            }
+            isPlaying = false;
+            isMusicPlaying = false;
+            bufferStartDspTime = 0;
+            if (musicSource != null)
+                musicSource.Stop();
 
             // 1. 解析谱面
             if (!File.Exists(absoluteOsuFilePath))
             {
-                Debug.LogError($"[Load] 致命错误：文件不存在 -> {absoluteOsuFilePath}");
-                ReturnToMenuWithToast("ui_beatmap_load_failed");
+                Debug.LogWarning($"[Load] 谱面文件不存在: {absoluteOsuFilePath}");
+                ReturnToSongSelectionWithToast("ui_beatmap_missing");
                 return;
             }
 
@@ -683,6 +700,14 @@ namespace OsuVR
 
                 hitObjects = currentBeatmap.HitObjects;
                 totalNotes = hitObjects.Count;
+                if (totalNotes == 0)
+                {
+                    Debug.LogWarning($"[Load] 谱面没有可游玩的物件: {absoluteOsuFilePath}");
+                    ReturnToSongSelectionWithToast("ui_beatmap_empty");
+                    return;
+                }
+
+                string beatmapFolder = Path.GetDirectoryName(absoluteOsuFilePath);
 
                 ApplyModEffects();
 
@@ -725,7 +750,6 @@ namespace OsuVR
 
                 // --- 全息幕布：嗅探 → 解析 → 渲染 → 投影 ---
                 var mediaScan = MediaAssetScanner.Scan(currentBeatmap, absoluteOsuFilePath);
-                string beatmapFolder = Path.GetDirectoryName(absoluteOsuFilePath);
 
                 if (
                     mediaScan.HasVideo
@@ -846,117 +870,156 @@ namespace OsuVR
                     HolographicScreenManager.Instance?.Hide();
                 }
 
-                string folderPath = Path.GetDirectoryName(absoluteOsuFilePath);
-                string audioFileName = currentBeatmap.General.AudioFilename.Trim();
-                string audioPath = Path.Combine(folderPath, audioFileName);
-
                 if (AudioManager.Instance != null)
                 {
-                    AudioManager.Instance.LoadBeatmapSamples(folderPath);
+                    AudioManager.Instance.LoadBeatmapSamples(beatmapFolder);
                 }
 
                 // Phase 3: SoA 扁平化 + Burst 预计算 (在所有谱面处理完成后)
                 InitializeNoteData();
 
-                StartCoroutine(LoadAudioClip(audioPath));
+                StartCoroutine(LoadAudioClip(currentBeatmap.General.AudioFilename));
             }
             catch (System.Exception e)
             {
-                Debug.LogError($"加载失败: {e.Message}\n{e.StackTrace}");
-                // 谱面加载失败：提示并返回主菜单
-                // （原逻辑"回退默认加载"在 GameContext 无数据时会二次失败、进入坏状态）
-                ReturnToMenuWithToast("ui_beatmap_load_failed");
+                Debug.LogWarning($"[Load] 谱面加载失败: {e.Message}\n{e.StackTrace}");
+                ReturnToSongSelectionWithToast("ui_beatmap_load_failed");
             }
         }
 
         /// <summary>
-        /// 提示失败原因并返回主菜单（Toast 跨场景存活，切场景后仍可见）
+        /// 等待入场转场完成后返回选歌，沿用 GameContext 中保存的浏览状态。
         /// </summary>
-        private void ReturnToMenuWithToast(string localizationKey)
+        private void ReturnToSongSelectionWithToast(string localizationKey)
         {
+            if (returningAfterLoadFailure)
+                return;
+            returningAfterLoadFailure = true;
+            StartCoroutine(ReturnAfterSceneTransition(localizationKey));
+        }
+
+        private IEnumerator ReturnAfterSceneTransition(string localizationKey)
+        {
+            var transition = VRSceneTransitionManager.Instance;
+            while (transition != null && transition.IsTransitioning)
+                yield return null;
+
+            // 若其间已离开演奏场景，旧请求不应覆盖正在显示的页面。
+            if (SceneManager.GetActiveScene() != gameObject.scene)
+            {
+                returningAfterLoadFailure = false;
+                yield break;
+            }
+
             VRToast.Show(LocalizationManager.GetText(localizationKey), Color.red, 5f);
-            string menuScene =
-                GameContext.Instance != null ? GameContext.Instance.MenuSceneName : "MainMenuScene";
-            if (VRSceneTransitionManager.Instance != null)
-                VRSceneTransitionManager.Instance.TransitionToScene(menuScene);
+            string songSelectScene =
+                GameContext.Instance != null
+                    ? GameContext.Instance.SongSelectSceneName
+                    : "SongSelectScene";
+            if (transition != null)
+                transition.TransitionToScene(songSelectScene);
             else
-                SceneManager.LoadScene(menuScene);
+                SceneManager.LoadScene(songSelectScene);
         }
 
         /// <summary>
         /// 协程：动态加载本地音频文件
         /// </summary>
-        private IEnumerator LoadAudioClip(string audioPath)
+        private IEnumerator LoadAudioClip(string audioFileName)
         {
-            // 转义文件名中的 URI 保留字符，不能直接拼接 file://。
-            string url = new System.Uri(Path.GetFullPath(audioPath)).AbsoluteUri;
-
-            Debug.Log($"开始加载音频: {url}");
-
-            using (
-                UnityWebRequest www = UnityWebRequestMultimedia.GetAudioClip(url, AudioType.UNKNOWN)
+            string beatmapFolder = Path.GetDirectoryName(currentBeatmapPath ?? audioFileName);
+            string audioPath = null;
+            AudioClip clip = null;
+            foreach (
+                string candidate in BeatmapAssetPath.EnumerateCandidates(
+                    beatmapFolder,
+                    audioFileName
+                )
             )
             {
-                yield return www.SendWebRequest();
-
-                if (
-                    www.result == UnityWebRequest.Result.ConnectionError
-                    || www.result == UnityWebRequest.Result.ProtocolError
-                )
+                // 转义文件名中的 URI 保留字符，不能直接拼接 file://。
+                string url = new System.Uri(candidate).AbsoluteUri;
+                string audioError;
+                using (var request = UnityWebRequestMultimedia.GetAudioClip(url, AudioType.UNKNOWN))
                 {
-                    Debug.LogError($"音频加载错误: {www.error}");
-                    Debug.LogError($"[Audio] 尝试加载的路径是: {audioPath}");
+                    yield return request.SendWebRequest();
 
-                    // 音频加载失败：无法开局（StartGame 有 clip==null 守卫），提示后直接返回主菜单，避免黑屏卡死
-                    ReturnToMenuWithToast("ui_audio_load_failed");
-                    yield break;
-                }
-                else
-                {
-                    AudioClip clip = DownloadHandlerAudioClip.GetContent(www);
-
-                    if (clip != null)
+                    audioError =
+                        request.result == UnityWebRequest.Result.Success
+                            ? null
+                            : request.error ?? request.result.ToString();
+                    if (audioError == null)
                     {
-                        // 必须设置 name，否则 Unity 有时会报错
-                        clip.name = Path.GetFileName(audioPath);
-                        clip.LoadAudioData();
-                        musicSource.clip = clip;
-                        musicClip = clip;
-
-                        // 注入音频可视化系统
-                        if (AudioVisualizationManager.Instance != null)
+                        try
                         {
-                            AudioVisualizationManager.Instance.SetTargetAudioSource(musicSource);
+                            clip = DownloadHandlerAudioClip.GetContent(request);
+                            if (clip == null || clip.samples == 0 || !clip.LoadAudioData())
+                                audioError = "解码后没有可用的音频数据";
                         }
-
-                        Debug.Log("[Audio] 正在预热音频引擎...");
-
-                        musicSource.pitch = speedMultiplier;
-                        Debug.Log($"[Mod] 音频速度设置为: {speedMultiplier}x");
-
-                        musicSource.volume = 0;
-                        musicSource.Play();
-
-                        yield return null;
-                        yield return null;
-
-                        musicSource.Stop();
-                        musicSource.time = 0;
-                        musicSource.volume = 1;
-                        SettingsManager.Instance?.ApplyMusicVolume(musicSource);
-
-                        Debug.Log($"[Audio] 预热完成: {clip.name} ({clip.length:F1}s)");
-
-                        StartGame();
-                    }
-                    else
-                    {
-                        Debug.LogError("下载的 AudioClip 为空！");
-                        ReturnToMenuWithToast("ui_audio_load_failed");
-                        yield break;
+                        catch (System.Exception e)
+                        {
+                            audioError = e.Message;
+                        }
                     }
                 }
+
+                if (audioError == null)
+                {
+                    audioPath = candidate;
+                    Debug.Log($"[Audio] 已加载音频: {url}");
+                    break;
+                }
+
+                if (clip != null)
+                    Destroy(clip);
+                clip = null;
+
+                // 只有路径不存在时才查找大小写变体，保留文件存在但解码失败的提示。
+                if (!File.Exists(candidate))
+                    continue;
+
+                Debug.LogWarning($"[Audio] 无法加载 {candidate}: {audioError}");
+                ReturnToSongSelectionWithToast("ui_audio_load_failed");
+                yield break;
             }
+
+            if (clip == null)
+            {
+                Debug.LogWarning($"[Load] 找不到谱面音频: {audioFileName}");
+                ReturnToSongSelectionWithToast("ui_audio_missing");
+                yield break;
+            }
+
+            // 必须设置 name，否则 Unity 有时会报错
+            clip.name = Path.GetFileName(audioPath);
+            musicSource.clip = clip;
+            musicClip = clip;
+
+            // 注入音频可视化系统
+            if (AudioVisualizationManager.Instance != null)
+            {
+                AudioVisualizationManager.Instance.SetTargetAudioSource(musicSource);
+            }
+
+            Debug.Log("[Audio] 正在预热音频引擎...");
+
+            musicSource.pitch = speedMultiplier;
+            Debug.Log($"[Mod] 音频速度设置为: {speedMultiplier}x");
+
+            musicSource.volume = 0;
+            musicSource.Play();
+
+            yield return null;
+            yield return null;
+
+            musicSource.Stop();
+            musicSource.time = 0;
+            musicSource.volume = 1;
+            SettingsManager.Instance?.ApplyMusicVolume(musicSource);
+
+            Debug.Log($"[Audio] 预热完成: {clip.name} ({clip.length:F1}s)");
+
+            StartGame();
         }
 
         private void ApplyModEffects()
@@ -1085,8 +1148,8 @@ namespace OsuVR
         /// </summary>
         private void StartGamePlay()
         {
-            if (isPlaying)
-                return; // 防止重复调用
+            if (isPlaying || IsPaused)
+                return;
 
             Debug.Log("缓冲期结束，正式开始游戏！");
 
@@ -1172,11 +1235,13 @@ namespace OsuVR
         /// </summary>
         public void PauseGame()
         {
-            if (!isPlaying)
+            if (!CanPauseGame)
                 return;
 
-            isPlaying = false;
+            // 输入可能先于 Update 到达，先采样本次暂停所用的谱面时钟。
+            UpdateCurrentTime();
             pauseStartDspTime = AudioSettings.dspTime;
+            isPlaying = false;
 
             if (musicSource != null && musicSource.isPlaying)
             {
@@ -1211,17 +1276,17 @@ namespace OsuVR
         /// </summary>
         public void ResumeGame()
         {
-            if (isPlaying)
+            if (!IsPaused)
                 return;
 
-            // 偏移 dspStartTime，扣除暂停时长，防止时间跳转
-            if (pauseStartDspTime > 0)
-            {
-                double pauseDuration = AudioSettings.dspTime - pauseStartDspTime;
-                dspStartTime += pauseDuration;
-                gameStartDspTime += pauseDuration;
-                pauseStartDspTime = 0;
-            }
+            // 谱面和开局缓冲使用同一个暂停时长，恢复后各自从原位置继续。
+            double pauseDuration = AudioSettings.dspTime - pauseStartDspTime;
+            dspStartTime += pauseDuration;
+            gameStartDspTime += pauseDuration;
+            if (bufferStartDspTime > 0)
+                bufferStartDspTime += pauseDuration;
+            pauseStartDspTime = 0;
+            isPlaying = bufferStartDspTime <= 0;
 
             // Auto 模式恢复时：重新接管手柄
             if (useAutoPlay && autoPlayManager != null)
@@ -1229,12 +1294,8 @@ namespace OsuVR
                 autoPlayManager.OnGameResumed();
             }
 
-            isPlaying = true;
-
-            if (musicSource != null && !musicSource.isPlaying && musicSource.time > 0)
-            {
+            if (musicSource != null)
                 musicSource.UnPause();
-            }
 
             Debug.Log("游戏已恢复");
         }
@@ -1299,16 +1360,17 @@ namespace OsuVR
         /// </summary>
         private void InitializePauseInput()
         {
-            // 创建暂停输入动作：绑定左手Y键(primaryButton)和右手B键(primaryButton)
-            cancelInputAction = new InputAction("Pause");
-            cancelInputAction.AddBinding("<XRController>{LeftHand}/primaryButton");
-            cancelInputAction.AddBinding("<XRController>{RightHand}/primaryButton");
-            // 兜底：键盘 Escape
+            // README 约定左手 Menu 或右手 Options。按 OpenXR 的 MenuButton 语义匹配各控制器布局。
+            cancelInputAction = new InputAction("Pause", InputActionType.Button);
+            cancelInputAction.AddBinding("<XRController>{LeftHand}/{MenuButton}");
+            cancelInputAction.AddBinding("<XRController>{RightHand}/{MenuButton}");
+            cancelInputAction.AddBinding("<XRController>{RightHand}/optionsButton");
+            // Oculus XR 将左手 Menu 暴露为 start；键盘仍可用 Escape。
+            cancelInputAction.AddBinding("<XRController>{LeftHand}/start");
             cancelInputAction.AddBinding("<Keyboard>/escape");
-            cancelInputAction.Enable();
-
             cancelInputAction.performed += OnCancelAction;
-            Debug.Log("[RhythmGameManager] 已绑定暂停输入 (Y/B键 + Escape)");
+            cancelInputAction.Enable();
+            Debug.Log("[RhythmGameManager] 已绑定暂停输入 (Menu/Options + Escape)");
         }
 
         /// <summary>
@@ -1327,13 +1389,7 @@ namespace OsuVR
         /// </summary>
         private void HandlePauseToggle()
         {
-            if (isGameEnded)
-                return;
-
-            // 允许两种状态进入：游戏进行中（去暂停）、已暂停（去恢复）
-            // 修复: 原判断 !isPlaying 直接 return，导致暂停后按键永远无法恢复（恢复分支为死代码）
-            bool isPausedNow = pauseStartDspTime > 0;
-            if (!isPlaying && !isPausedNow)
+            if (isGameEnded || returningAfterLoadFailure || (!CanPauseGame && !IsPaused))
                 return;
 
             // 使用Prefab模式
@@ -1389,16 +1445,11 @@ namespace OsuVR
             }
             else
             {
-                // 如果没有暂停菜单，直接暂停/恢复
-                // 修复: 原判断依据 isMusicPlaying，但 PauseGame 不会清掉它，恢复分支永远走不到
-                if (isPlaying)
-                {
-                    PauseGame();
-                }
-                else
-                {
+                // 没有暂停菜单时直接切换，开局缓冲与正式演奏共用此入口。
+                if (IsPaused)
                     ResumeGame();
-                }
+                else
+                    PauseGame();
             }
         }
 
@@ -1560,8 +1611,6 @@ namespace OsuVR
         /// </summary>
         private void SpawnNotes()
         {
-            bool isBufferPhase = !isPlaying && bufferStartDspTime > 0;
-
             if (
                 (!isPlaying && !isBufferPhase)
                 || hitObjects == null
@@ -1881,7 +1930,13 @@ namespace OsuVR
         /// <summary>
         /// 当音符被击打时调用
         /// </summary>
-        public void OnNoteHit(HitObject hitObject, double timeDiff)
+        public void OnNoteHit(HitObject hitObject, double timeDiff) =>
+            CompleteHitObject(hitObject, timeDiff, true);
+
+        internal void OnSliderCompleted(SliderObject slider, float completion, bool tailHit) =>
+            CompleteHitObject(slider, completion, tailHit);
+
+        private void CompleteHitObject(HitObject hitObject, double timeDiff, bool registerHit)
         {
             // TryGetValue 单次哈希查找，替代 ContainsKey + 索引器的双次查找
             if (activeNoteObjects.TryGetValue(hitObject, out GameObject noteObject))
@@ -1924,10 +1979,8 @@ namespace OsuVR
 
                     // 现在传入的是正确的 0~1 值，可以正确计分了
                     int scoreValue = CalculateScoreFromAccuracy(accuracy01);
-                    if (scoreManager != null)
-                    {
+                    if (registerHit)
                         scoreManager.RegisterHit(scoreValue);
-                    }
 
                     // HitObjectHit 触发不应依赖 ScoreManager 绑定；判定成功即通知 Storyboard
                     if (scoreValue > 0)

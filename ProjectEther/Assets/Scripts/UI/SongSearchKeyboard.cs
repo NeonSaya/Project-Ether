@@ -14,6 +14,8 @@ namespace OsuVR
         private UnityEngine.UI.Button backspace;
         private UnityEngine.UI.Button done;
 
+        public event System.Action VisibilityChanged;
+
         public void Build(Transform parent, TMP_InputField field, TMP_FontAsset font)
         {
             input = field;
@@ -119,6 +121,7 @@ namespace OsuVR
         {
             gameObject.SetActive(true);
             transform.SetAsLastSibling();
+            VisibilityChanged?.Invoke();
         }
 
         public void Close()
@@ -126,6 +129,7 @@ namespace OsuVR
             gameObject.SetActive(false);
             if (input != null)
                 input.DeactivateInputField();
+            VisibilityChanged?.Invoke();
         }
 
         public void Insert(string value)

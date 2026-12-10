@@ -144,7 +144,6 @@ namespace OsuVR.Storyboard
         /// </summary>
         public void OnVideoLoadFailed()
         {
-            Debug.LogWarning("[HolographicScreen] 视频加载失败, 回退显示背景图");
             _hasVideo = false;
             if (videoOverlayObject != null)
                 videoOverlayObject.SetActive(false);

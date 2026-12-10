@@ -217,7 +217,7 @@ namespace OsuVR
         }
 
         /// <summary>
-        /// 供暂停键（Y/B/Esc）调用：等价于点击“继续”按钮，走3秒倒计时流程。
+        /// 供暂停键（Menu/Options/Esc）调用，使用“继续”按钮的三秒倒计时。
         /// 倒计时进行中忽略重复请求，避免按键重置倒计时。
         /// </summary>
         public void RequestContinue()

@@ -48,6 +48,7 @@ namespace OsuVR
         {
             var beatmap = new Beatmap();
             var section = Section.None;
+            bool hasExplicitApproachRate = false;
 
             if (!File.Exists(path))
             {
@@ -110,7 +111,7 @@ namespace OsuVR
                             ParseMetadata(trim, beatmap.Metadata);
                             break;
                         case Section.Difficulty:
-                            ParseDifficulty(trim, beatmap.Difficulty);
+                            ParseDifficulty(trim, beatmap.Difficulty, ref hasExplicitApproachRate);
                             break;
                         case Section.Events:
                             ParseEvents(trim, beatmap);
@@ -135,6 +136,14 @@ namespace OsuVR
                     Debug.LogWarning($"解析行失败 [{section}]: {trim}\n错误: {e.Message}");
                 }
             }
+
+            // 与曲库解析一致，谱面未提供有效 AR 时使用 OD。
+            if (!hasExplicitApproachRate)
+                beatmap.Difficulty.ApproachRate = Mathf.Clamp(
+                    beatmap.Difficulty.OverallDifficulty,
+                    0f,
+                    10f
+                );
 
             // 后处理：在所有数据解析完毕后，重新校准滑条时间
             // 这样可以防止 TimingPoints 在 HitObjects 后面导致计算错误
@@ -665,7 +674,7 @@ namespace OsuVR
         // 解析 [Metadata]
         private static void ParseMetadata(string line, MetadataSection metadata)
         {
-            var pair = line.Split(':');
+            var pair = line.Split(ColonSeparator, 2);
             if (pair.Length < 2)
                 return;
             var key = pair[0].Trim();
@@ -709,9 +718,13 @@ namespace OsuVR
         }
 
         // 解析 [Difficulty]
-        private static void ParseDifficulty(string line, DifficultySection difficulty)
+        private static void ParseDifficulty(
+            string line,
+            DifficultySection difficulty,
+            ref bool hasExplicitApproachRate
+        )
         {
-            var pair = line.Split(':');
+            var pair = line.Split(ColonSeparator, 2);
             if (pair.Length < 2)
                 return;
             var key = pair[0].Trim();
@@ -729,12 +742,15 @@ namespace OsuVR
                     difficulty.CircleSize = cs;
                     break;
                 case "OverallDifficulty":
-                    float.TryParse(value, NumberStyles.Float, Inv, out float od);
-                    difficulty.OverallDifficulty = od;
+                    if (float.TryParse(value, NumberStyles.Float, Inv, out float od))
+                        difficulty.OverallDifficulty = od;
                     break;
                 case "ApproachRate":
-                    float.TryParse(value, NumberStyles.Float, Inv, out float ar);
-                    difficulty.ApproachRate = ar;
+                    if (float.TryParse(value, NumberStyles.Float, Inv, out float ar))
+                    {
+                        difficulty.ApproachRate = Mathf.Clamp(ar, 0f, 10f);
+                        hasExplicitApproachRate = true;
+                    }
                     break;
                 case "SliderMultiplier":
                     double.TryParse(value, NumberStyles.Float, Inv, out double sm);
