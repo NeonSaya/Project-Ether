@@ -46,9 +46,16 @@ namespace OsuVR
         private string shownMapPath;
         private MenuReveal statReveal;
         private MenuReveal difficultyReveal;
+
         private readonly Dictionary<TextMeshProUGUI, string> labels =
             new Dictionary<TextMeshProUGUI, string>();
         private readonly List<Button[]> filterRows = new List<Button[]>();
+
+        internal ScrollRect LibraryScroll => libraryScroll;
+        internal bool HasOpenLibraryOverlay =>
+            (sortMenu != null && sortMenu.gameObject.activeInHierarchy)
+            || (filterMenu != null && filterMenu.gameObject.activeInHierarchy)
+            || (keyboard != null && keyboard.gameObject.activeInHierarchy);
 
         public void Build(SimpleSongSelection selection)
         {

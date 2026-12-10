@@ -4,7 +4,6 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
-using UnityEngine.XR;
 
 namespace OsuVR
 {
@@ -52,8 +51,6 @@ namespace OsuVR
         private List<BeatmapSet> beatmapSets = new List<BeatmapSet>();
         private BeatmapSet selectedSet;
         private Texture2D _runtimeBgTexture; // 运行时加载的背景纹理（负责销毁）
-        private readonly System.Collections.Generic.List<UnityEngine.XR.InputDevice> _rightHandDevices =
-            new System.Collections.Generic.List<UnityEngine.XR.InputDevice>(2);
         private BeatmapMetadata selectedDifficulty;
         private SongPreviewPlayer songPreviewPlayer;
 
@@ -384,42 +381,6 @@ namespace OsuVR
             cachedScrollRect.verticalNormalizedPosition = Mathf.Clamp01(
                 cachedScrollRect.verticalNormalizedPosition
             );
-        }
-
-        void Update()
-        {
-            HandleVRStickScroll();
-        }
-
-        void HandleVRStickScroll()
-        {
-            if (cachedScrollRect == null)
-                return;
-
-            _rightHandDevices.Clear();
-            InputDevices.GetDevicesWithCharacteristics(
-                InputDeviceCharacteristics.Right | InputDeviceCharacteristics.Controller,
-                _rightHandDevices
-            );
-            var rightHandDevices = _rightHandDevices;
-
-            if (rightHandDevices.Count > 0)
-            {
-                if (
-                    rightHandDevices[0]
-                        .TryGetFeatureValue(CommonUsages.primary2DAxis, out Vector2 stick)
-                )
-                {
-                    if (Mathf.Abs(stick.y) > 0.1f)
-                    {
-                        cachedScrollRect.verticalNormalizedPosition +=
-                            stick.y * Time.deltaTime * 1.5f;
-                        cachedScrollRect.verticalNormalizedPosition = Mathf.Clamp01(
-                            cachedScrollRect.verticalNormalizedPosition
-                        );
-                    }
-                }
-            }
         }
 
         private void EnsureGameContext()

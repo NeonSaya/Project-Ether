@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -58,6 +59,9 @@ namespace OsuVR
             Quaternion.Euler(directOffset.x + verticalOffset, 0, 0);
 
         private InputAction triggerAction;
+        private InputAction scrollAction;
+        private InputAction ownedScrollAction;
+        private InputAction fallbackScrollAction;
         public Vector3 CurrentHitPoint { get; private set; }
         public bool IsHitting { get; private set; }
 
@@ -97,8 +101,9 @@ namespace OsuVR
         private EventSystem eventSystem;
         private Camera cachedMainCam;
         private RhythmGameManager cachedGameManager;
+        private SongSelectionView cachedSongSelection;
 
-        private List<ScrollRect> cachedScrollRects = new List<ScrollRect>();
+        private readonly List<ScrollRect> cachedScrollRects = new List<ScrollRect>();
         private float cacheRefreshTimer;
         private const float CACHE_REFRESH_INTERVAL = 0.2f;
         private int postLoadRefreshFrames; // 场景加载后密集刷新剩余帧数
@@ -108,7 +113,7 @@ namespace OsuVR
             currentMode = ControlMode.Direct1to1;
             if (triggerAction != null)
                 triggerAction.Enable();
-            EnableAction(rightStickAction);
+            EnableScrollAction();
             // 场景加载后立即刷新缓存，消除 1-2s UI 无响应延迟
             if (eventSystem == null)
                 eventSystem = EventSystem.current;
@@ -120,7 +125,7 @@ namespace OsuVR
         {
             if (triggerAction != null)
                 triggerAction.Disable();
-            DisableAction(rightStickAction);
+            scrollAction?.Disable();
             ReleasePointer(false);
             previousUIHoverObject = currentUIHoverObject;
             currentUIHoverObject = null;
@@ -187,6 +192,10 @@ namespace OsuVR
                 triggerAction.Disable();
                 triggerAction.Dispose();
             }
+            fallbackScrollAction?.Disable();
+            fallbackScrollAction?.Dispose();
+            ownedScrollAction?.Disable();
+            ownedScrollAction?.Dispose();
             UnityEngine.SceneManagement.SceneManager.sceneLoaded -= OnSceneLoaded;
         }
 
@@ -300,22 +309,67 @@ namespace OsuVR
             cachedScrollRects.AddRange(
                 FindObjectsByType<ScrollRect>(FindObjectsInactive.Include, FindObjectsSortMode.None)
             );
+            cachedSongSelection = null;
+            foreach (var scroll in cachedScrollRects)
+            {
+                var library = scroll.GetComponentInParent<SongSelectionView>();
+                if (library != null)
+                {
+                    cachedSongSelection = library;
+                    break;
+                }
+            }
         }
 
         // ============================================================
         //  输入
         // ============================================================
 
-        private static void EnableAction(InputActionProperty action)
+        private void EnableScrollAction()
         {
-            if (action.action != null && action.action.bindings.Count > 0)
-                action.action.Enable();
-        }
+            if (fallbackScrollAction == null)
+            {
+                string hand = isRightHand ? "RightHand" : "LeftHand";
+                fallbackScrollAction = new InputAction("UI Scroll", InputActionType.Value);
+                fallbackScrollAction.AddBinding($"<XRController>{{{hand}}}/{{Primary2DAxis}}");
+                fallbackScrollAction.AddBinding($"<XRController>{{{hand}}}/primary2DAxis");
+            }
 
-        private static void DisableAction(InputActionProperty action)
-        {
-            if (action.action != null && action.action.bindings.Count > 0)
-                action.action.Disable();
+            var configured = rightStickAction.action;
+            if (
+                configured != null
+                && rightStickAction.reference != null
+                && configured.actionMap != null
+                && configured.actionMap.name == "XRI Right Interaction"
+                && !isRightHand
+            )
+            {
+                // XR Origin 错把右交互映射同时序列化到两手。左手使用 Starter Actions 内原左摇杆 UI Scroll。
+                var maps = rightStickAction.reference.asset.actionMaps;
+                var leftMap = maps.FirstOrDefault(map => map.name == "XRI Left Interaction");
+                var leftScroll = leftMap?.FindAction("UI Scroll", throwIfNotFound: false);
+                if (leftScroll != null)
+                {
+                    ownedScrollAction?.Disable();
+                    ownedScrollAction?.Dispose();
+                    ownedScrollAction = leftScroll.Clone();
+                    scrollAction = ownedScrollAction;
+                }
+                else
+                {
+                    scrollAction = fallbackScrollAction;
+                }
+            }
+            else if (configured != null && configured.bindings.Count > 0)
+            {
+                // 右手保留 Rig 序列化的 XRI UI Scroll；自定义夹具动作同样使用调用方提供的绑定。
+                scrollAction = configured;
+            }
+            else
+            {
+                scrollAction = fallbackScrollAction;
+            }
+            scrollAction.Enable();
         }
 
         private bool WasClickedThisFrame()
@@ -1003,62 +1057,77 @@ namespace OsuVR
         }
 
         // ============================================================
-        //  滚动输入 — 使用缓存而非 FindObjectsOfType
+        //  滚动输入
         // ============================================================
 
         private void HandleScrollInput()
         {
-            Vector2 stickValue = Vector2.zero;
-            if (rightStickAction.action != null && rightStickAction.action.bindings.Count > 0)
-                stickValue = rightStickAction.action.ReadValue<Vector2>();
-
+            float scrollY = scrollAction?.ReadValue<Vector2>().y ?? 0f;
             if (isRightHand && Mouse.current != null)
             {
-                Vector2 ms = Mouse.current.scroll.ReadValue();
-                if (Mathf.Abs(ms.y) > 0.1f)
-                    stickValue.y = ms.y > 0 ? 1f : -1f;
+                float wheelY = Mouse.current.scroll.ReadValue().y;
+                if (Mathf.Abs(wheelY) > 0.1f)
+                    scrollY = Mathf.Sign(wheelY);
             }
 
-            if (Mathf.Abs(stickValue.y) > 0.3f)
+            if (Mathf.Abs(scrollY) <= 0.3f)
+                return;
+
+            var target = GetScrollTarget();
+            if (!CanScrollVertically(target))
+                return;
+
+            target.verticalNormalizedPosition = Mathf.Clamp01(
+                target.verticalNormalizedPosition
+                    + scrollY * scrollSpeed * Time.deltaTime / target.content.rect.height
+            );
+        }
+
+        private ScrollRect GetScrollTarget()
+        {
+            if (activeDropdown != null && dropdownListClone != null)
+                return dropdownListClone.GetComponentInChildren<ScrollRect>();
+
+            bool hasLibrary = cachedSongSelection != null && cachedSongSelection.isActiveAndEnabled;
+            // 排序、筛选和键盘本身没有滚动列表，打开时不滚动底层列表。
+            if (hasLibrary && cachedSongSelection.HasOpenLibraryOverlay)
+                return null;
+
+            var hovered =
+                currentUIHoverObject != null
+                    ? currentUIHoverObject.GetComponentInParent<ScrollRect>()
+                    : null;
+            if (hovered != null)
+                return hovered;
+
+            if (hasLibrary)
+                return currentUIHoverObject == null ? cachedSongSelection.LibraryScroll : null;
+
+            // 设置和制作人员页保留单列表滚动。多个候选时须明确指向其中之一。
+            ScrollRect onlyTarget = null;
+            foreach (var scroll in cachedScrollRects)
             {
-                if (activeDropdown != null && dropdownListClone != null)
-                {
-                    var dropdownScroll = dropdownListClone.GetComponentInChildren<ScrollRect>();
-                    if (
-                        dropdownScroll != null
-                        && dropdownScroll.gameObject.activeInHierarchy
-                        && dropdownScroll.vertical
-                    )
-                    {
-                        dropdownScroll.verticalNormalizedPosition +=
-                            stickValue.y
-                            * scrollSpeed
-                            * Time.deltaTime
-                            / dropdownScroll.content.rect.height;
-                        dropdownScroll.verticalNormalizedPosition = Mathf.Clamp01(
-                            dropdownScroll.verticalNormalizedPosition
-                        );
-                    }
-                    return;
-                }
-
-                foreach (var sv in cachedScrollRects)
-                {
-                    if (
-                        sv != null
-                        && !sv.Equals(null)
-                        && sv.gameObject.activeInHierarchy
-                        && sv.vertical
-                    )
-                    {
-                        sv.verticalNormalizedPosition +=
-                            stickValue.y * scrollSpeed * Time.deltaTime / sv.content.rect.height;
-                        sv.verticalNormalizedPosition = Mathf.Clamp01(
-                            sv.verticalNormalizedPosition
-                        );
-                    }
-                }
+                if (!CanScrollVertically(scroll))
+                    continue;
+                if (onlyTarget != null)
+                    return null;
+                onlyTarget = scroll;
             }
+            return onlyTarget;
+        }
+
+        private static bool CanScrollVertically(ScrollRect scroll)
+        {
+            if (
+                scroll == null
+                || !scroll.isActiveAndEnabled
+                || !scroll.vertical
+                || scroll.content == null
+            )
+                return false;
+            var viewport =
+                scroll.viewport != null ? scroll.viewport : (RectTransform)scroll.transform;
+            return scroll.content.rect.height > viewport.rect.height;
         }
 
         public void SetMode(bool isLazyMode)
