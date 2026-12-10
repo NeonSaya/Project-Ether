@@ -144,8 +144,19 @@ namespace OsuVR
 
         private double bufferStartDspTime = 0;
 
-        /// <summary>是否处于缓冲期（音乐尚未开始但已启动游戏）</summary>
-        public bool isBufferPhase => !isPlaying && bufferStartDspTime > 0;
+        /// <summary>是否处于开局缓冲期，其中后半段主音乐已经开始。</summary>
+        public bool isBufferPhase => !isPlaying && !IsPaused && bufferStartDspTime > 0;
+
+        // PlayScheduled 可能在出声前就报告 isPlaying，同时检查已到播放时刻。
+        private bool CanPauseGame =>
+            isPlaying
+            || (
+                isBufferPhase
+                && musicSource != null
+                && musicSource.isPlaying
+                && AudioSettings.dspTime >= dspStartTime
+            );
+
         private int currentRenderBaseline = 0;
 
         private ModEffectsApplier modEffects;
@@ -296,7 +307,7 @@ namespace OsuVR
         void Update()
         {
             // 检查空格键开始游戏（调试功能）
-            if (Input.GetKeyDown(KeyCode.Space) && !isPlaying)
+            if (Input.GetKeyDown(KeyCode.Space) && !isPlaying && !IsPaused)
             {
                 Debug.Log("空格键按下，开始游戏！");
                 StartGame();
@@ -306,13 +317,13 @@ namespace OsuVR
             UpdateCurrentTime();
 
             // 如果游戏未开始但是处于缓冲期，更新倒计时
-            if (!isPlaying && bufferStartDspTime > 0)
+            if (isBufferPhase)
             {
                 UpdateCountdown();
             }
 
             // 游戏进行中或缓冲期内都要生成音符（缓冲期生成早期音符的缩圈）
-            if (isPlaying || (bufferStartDspTime > 0))
+            if (isPlaying || isBufferPhase)
             {
                 SpawnNotes();
                 CheckGameEnd();
@@ -1137,8 +1148,8 @@ namespace OsuVR
         /// </summary>
         private void StartGamePlay()
         {
-            if (isPlaying)
-                return; // 防止重复调用
+            if (isPlaying || IsPaused)
+                return;
 
             Debug.Log("缓冲期结束，正式开始游戏！");
 
@@ -1224,11 +1235,13 @@ namespace OsuVR
         /// </summary>
         public void PauseGame()
         {
-            if (!isPlaying)
+            if (!CanPauseGame)
                 return;
 
-            isPlaying = false;
+            // 输入可能先于 Update 到达，先采样本次暂停所用的谱面时钟。
+            UpdateCurrentTime();
             pauseStartDspTime = AudioSettings.dspTime;
+            isPlaying = false;
 
             if (musicSource != null && musicSource.isPlaying)
             {
@@ -1263,17 +1276,17 @@ namespace OsuVR
         /// </summary>
         public void ResumeGame()
         {
-            if (isPlaying)
+            if (!IsPaused)
                 return;
 
-            // 偏移 dspStartTime，扣除暂停时长，防止时间跳转
-            if (pauseStartDspTime > 0)
-            {
-                double pauseDuration = AudioSettings.dspTime - pauseStartDspTime;
-                dspStartTime += pauseDuration;
-                gameStartDspTime += pauseDuration;
-                pauseStartDspTime = 0;
-            }
+            // 谱面和开局缓冲使用同一个暂停时长，恢复后各自从原位置继续。
+            double pauseDuration = AudioSettings.dspTime - pauseStartDspTime;
+            dspStartTime += pauseDuration;
+            gameStartDspTime += pauseDuration;
+            if (bufferStartDspTime > 0)
+                bufferStartDspTime += pauseDuration;
+            pauseStartDspTime = 0;
+            isPlaying = bufferStartDspTime <= 0;
 
             // Auto 模式恢复时：重新接管手柄
             if (useAutoPlay && autoPlayManager != null)
@@ -1281,12 +1294,8 @@ namespace OsuVR
                 autoPlayManager.OnGameResumed();
             }
 
-            isPlaying = true;
-
-            if (musicSource != null && !musicSource.isPlaying && musicSource.time > 0)
-            {
+            if (musicSource != null)
                 musicSource.UnPause();
-            }
 
             Debug.Log("游戏已恢复");
         }
@@ -1351,16 +1360,17 @@ namespace OsuVR
         /// </summary>
         private void InitializePauseInput()
         {
-            // 创建暂停输入动作：绑定左手Y键(primaryButton)和右手B键(primaryButton)
-            cancelInputAction = new InputAction("Pause");
-            cancelInputAction.AddBinding("<XRController>{LeftHand}/primaryButton");
-            cancelInputAction.AddBinding("<XRController>{RightHand}/primaryButton");
-            // 兜底：键盘 Escape
+            // README 约定左手 Menu 或右手 Options。按 OpenXR 的 MenuButton 语义匹配各控制器布局。
+            cancelInputAction = new InputAction("Pause", InputActionType.Button);
+            cancelInputAction.AddBinding("<XRController>{LeftHand}/{MenuButton}");
+            cancelInputAction.AddBinding("<XRController>{RightHand}/{MenuButton}");
+            cancelInputAction.AddBinding("<XRController>{RightHand}/optionsButton");
+            // Oculus XR 将左手 Menu 暴露为 start；键盘仍可用 Escape。
+            cancelInputAction.AddBinding("<XRController>{LeftHand}/start");
             cancelInputAction.AddBinding("<Keyboard>/escape");
-            cancelInputAction.Enable();
-
             cancelInputAction.performed += OnCancelAction;
-            Debug.Log("[RhythmGameManager] 已绑定暂停输入 (Y/B键 + Escape)");
+            cancelInputAction.Enable();
+            Debug.Log("[RhythmGameManager] 已绑定暂停输入 (Menu/Options + Escape)");
         }
 
         /// <summary>
@@ -1379,13 +1389,7 @@ namespace OsuVR
         /// </summary>
         private void HandlePauseToggle()
         {
-            if (isGameEnded)
-                return;
-
-            // 允许两种状态进入：游戏进行中（去暂停）、已暂停（去恢复）
-            // 修复: 原判断 !isPlaying 直接 return，导致暂停后按键永远无法恢复（恢复分支为死代码）
-            bool isPausedNow = pauseStartDspTime > 0;
-            if (!isPlaying && !isPausedNow)
+            if (isGameEnded || returningAfterLoadFailure || (!CanPauseGame && !IsPaused))
                 return;
 
             // 使用Prefab模式
@@ -1441,16 +1445,11 @@ namespace OsuVR
             }
             else
             {
-                // 如果没有暂停菜单，直接暂停/恢复
-                // 修复: 原判断依据 isMusicPlaying，但 PauseGame 不会清掉它，恢复分支永远走不到
-                if (isPlaying)
-                {
-                    PauseGame();
-                }
-                else
-                {
+                // 没有暂停菜单时直接切换，开局缓冲与正式演奏共用此入口。
+                if (IsPaused)
                     ResumeGame();
-                }
+                else
+                    PauseGame();
             }
         }
 
@@ -1612,8 +1611,6 @@ namespace OsuVR
         /// </summary>
         private void SpawnNotes()
         {
-            bool isBufferPhase = !isPlaying && bufferStartDspTime > 0;
-
             if (
                 (!isPlaying && !isBufferPhase)
                 || hitObjects == null
