@@ -198,9 +198,7 @@ namespace OsuVR
         {
             Debug.Log($"开始初始化节奏游戏管理器...");
 
-            int bufferLength;
-            int numBuffers;
-            AudioSettings.GetDSPBufferSize(out bufferLength, out numBuffers);
+            AudioSettings.GetDSPBufferSize(out int bufferLength, out _);
             // 单次缓冲区的长度 / 采样率 = 延迟秒数
             // 通常 Unity 默认是 Best Latency，但也可能有 20-50ms
             audioSystemLatency = (double)bufferLength / AudioSettings.outputSampleRate;
@@ -737,7 +735,6 @@ namespace OsuVR
                 foreach (var obj in hitObjects)
                 {
                     obj.TimePreempt = spawnOffsetMs;
-                    obj.TimeFadeIn = spawnOffsetMs * (2.0 / 3.0);
                 }
 
                 // HR Mod: Y轴镜像翻转 (修复选歌界面进入时未应用HR镜像的问题)
@@ -758,7 +755,7 @@ namespace OsuVR
                 )
                 {
                     // 1. 搭建幕布 (始终加载背景图)
-                    HolographicScreenManager.Instance?.Setup(mediaScan, beatmapFolder);
+                    HolographicScreenManager.Instance?.Setup(mediaScan);
 
                     // 2. 故事板播放开关：开启时才解析和渲染 SB/视频
                     bool sbPlaybackEnabled =
@@ -1527,7 +1524,6 @@ namespace OsuVR
                 foreach (var obj in hitObjects)
                 {
                     obj.TimePreempt = spawnOffsetMs;
-                    obj.TimeFadeIn = spawnOffsetMs * (2.0 / 3.0);
                 }
 
                 // HR Mod: Y轴镜像翻转

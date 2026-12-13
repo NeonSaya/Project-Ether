@@ -1974,7 +1974,7 @@ namespace OsuVR
             leftGO.transform.localScale = new Vector3(1f, 1f, 6f);
 
             spectrumLeftPS = leftGO.AddComponent<ParticleSystem>();
-            SetupSpectrumParticleSystem(spectrumLeftPS, true);
+            SetupSpectrumParticleSystem(spectrumLeftPS);
 
             // 右侧：位置(4.0, 0, 4.0)，Y轴旋转15°（往内撇5°）
             GameObject rightGO = new GameObject("LayerK_SpectrumBars_Right");
@@ -1984,10 +1984,10 @@ namespace OsuVR
             rightGO.transform.localScale = new Vector3(1f, 1f, 6f);
 
             spectrumRightPS = rightGO.AddComponent<ParticleSystem>();
-            SetupSpectrumParticleSystem(spectrumRightPS, false);
+            SetupSpectrumParticleSystem(spectrumRightPS);
         }
 
-        private void SetupSpectrumParticleSystem(ParticleSystem ps, bool isLeft)
+        private void SetupSpectrumParticleSystem(ParticleSystem ps)
         {
             var main = ps.main;
             main.maxParticles = spectrumBarCount;
@@ -2035,14 +2035,14 @@ namespace OsuVR
                 return;
 
             // 使用ParticleSystem.Particle数组更新位置、大小和颜色
-            UpdateSpectrumParticles(spectrumLeftPS, true);
-            UpdateSpectrumParticles(spectrumRightPS, false);
+            UpdateSpectrumParticles(spectrumLeftPS);
+            UpdateSpectrumParticles(spectrumRightPS);
         }
 
         private ParticleSystem.Particle[] spectrumParticleBuffer;
         private int spectrumParticleBufferCapacity = 0;
 
-        private void UpdateSpectrumParticles(ParticleSystem ps, bool isLeft)
+        private void UpdateSpectrumParticles(ParticleSystem ps)
         {
             int count = ps.particleCount;
             if (count == 0)

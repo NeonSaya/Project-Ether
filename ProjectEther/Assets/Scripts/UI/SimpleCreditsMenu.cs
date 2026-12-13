@@ -383,7 +383,7 @@ namespace OsuVR
             FontStyles style = FontStyles.Normal
         )
         {
-            var tmp = CreateText(
+            CreateText(
                 parent,
                 text,
                 fontSize,
@@ -397,7 +397,7 @@ namespace OsuVR
         /// <summary>长段落（自动换行，如许可全文）</summary>
         private void AddParagraph(RectTransform parent, string text, float fontSize)
         {
-            var tmp = CreateText(
+            CreateText(
                 parent,
                 text,
                 fontSize,
@@ -413,7 +413,7 @@ namespace OsuVR
         {
             var go = new GameObject("Spacing");
             go.transform.SetParent(parent, false);
-            var rt = go.AddComponent<RectTransform>();
+            go.AddComponent<RectTransform>();
             var le = go.AddComponent<LayoutElement>();
             le.minHeight = height;
             le.preferredHeight = height;

@@ -9,8 +9,6 @@ namespace OsuVR
     /// </summary>
     public class AudioSettingsPage : SettingsPageBase
     {
-        public override string TabLocalizationKey => "ui_tab_audio";
-
         private Slider audioOffsetSlider;
         private TextMeshProUGUI audioOffsetValueText;
         private Slider masterVolumeSlider;
@@ -145,13 +143,6 @@ namespace OsuVR
                         tempSettings.audioOffsetMs
                     );
             }
-        }
-
-        protected override string GetFormatForSlider(Slider slider)
-        {
-            if (slider == audioOffsetSlider)
-                return OffsetFormat;
-            return VolumeFormat;
         }
     }
 }

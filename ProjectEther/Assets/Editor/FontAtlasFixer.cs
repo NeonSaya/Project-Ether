@@ -611,7 +611,6 @@ public static class FontAtlasFixer
 
                         Color32[] pixels = tempTex.GetPixels32();
                         int nonZeroCount = 0;
-                        int totalPixels = pixels.Length;
 
                         for (int p = 0; p < Mathf.Min(1000, pixels.Length); p++)
                         {

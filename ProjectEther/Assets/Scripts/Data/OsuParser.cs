@@ -578,8 +578,6 @@ namespace OsuVR
 
         private static void CalculateSliderPath(SliderObject slider)
         {
-            // 假设你项目里有 SliderPathCalculator
-            // 如果没有，请告诉我，我再给你补贝塞尔计算
             List<Vector2> rawPoints = SliderPathCalculator.CalculatePoints(
                 slider.CurveType,
                 slider.ControlPoints
@@ -1076,9 +1074,6 @@ namespace OsuVR
                 // 滑条节点数 = 重复次数 + 1 (Head + Repeats + Tail)
                 // 注意：osu! 格式中节点数 = RepeatCount + 1
                 int nodeCount = slider.RepeatCount + 1;
-
-                // 初始化节点音效列表
-                slider.NodeSamples = new List<List<HitSampleInfo>>();
 
                 // 解析第8个参数: 节点音效类型
                 string[] nodeSoundTypes = null;

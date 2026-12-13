@@ -17,7 +17,6 @@ namespace OsuVR
 
         public override Texture mainTexture =>
             backgroundTexture != null ? backgroundTexture : Texture2D.whiteTexture;
-        public Texture BackgroundTexture => backgroundTexture;
 
         public void SetTexture(Texture texture)
         {

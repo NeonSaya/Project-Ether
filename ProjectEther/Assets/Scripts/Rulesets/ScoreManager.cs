@@ -281,11 +281,6 @@ namespace OsuVR
             _scoreMultiplierForCalculation = _modEffects.ScoreMultiplierForCalculation;
         }
 
-        public ModEffectsApplier GetModEffects()
-        {
-            return _modEffects;
-        }
-
         // 模拟击打辅助函数
         private void SimulateHit(ref int combo, int score)
         {
@@ -539,14 +534,6 @@ namespace OsuVR
         }
 
         /// <summary>
-        /// 检查游戏是否完成 (所有判定已执行)
-        /// </summary>
-        public bool IsGameComplete()
-        {
-            return _totalHitsPerformed >= _totalMapJudgements && _totalMapJudgements > 0;
-        }
-
-        /// <summary>
         /// 获取当前准确率
         /// </summary>
         public double GetAccuracy()
@@ -579,14 +566,6 @@ namespace OsuVR
         public int GetCurrentCombo()
         {
             return _currentCombo;
-        }
-
-        /// <summary>
-        /// 获取最大连击数
-        /// </summary>
-        public int GetMaxCombo()
-        {
-            return _maxComboReached;
         }
     }
 }

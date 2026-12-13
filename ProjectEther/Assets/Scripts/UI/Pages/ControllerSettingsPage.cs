@@ -1,4 +1,3 @@
-using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -9,8 +8,6 @@ namespace OsuVR
     /// </summary>
     public class ControllerSettingsPage : SettingsPageBase
     {
-        public override string TabLocalizationKey => "ui_tab_controller";
-
         private Slider leftZSlider;
         private Slider rightZSlider;
         private Slider leftYSlider;
@@ -135,13 +132,6 @@ namespace OsuVR
                 tempSettings.controllerRotationOffset,
                 RotationFormat
             );
-        }
-
-        protected override string GetFormatForSlider(Slider slider)
-        {
-            if (slider == rotationSlider)
-                return RotationFormat;
-            return OffsetFormat;
         }
 
         /// <summary>

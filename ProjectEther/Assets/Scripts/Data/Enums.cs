@@ -69,23 +69,6 @@ namespace OsuVR
     }
 
     /// <summary>
-    /// 游戏模式
-    /// </summary>
-    [Preserve]
-    public enum GameMode
-    {
-        /// <summary>
-        /// osu!droid 模式
-        /// </summary>
-        Droid,
-
-        /// <summary>
-        /// osu!standard 模式
-        /// </summary>
-        Standard,
-    }
-
-    /// <summary>
     /// 样本库类型
     /// </summary>
     [Preserve]

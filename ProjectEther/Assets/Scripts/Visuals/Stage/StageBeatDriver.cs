@@ -65,8 +65,6 @@ namespace OsuVR
         /// <summary>游玩时使用谱面时间，暂停冻结；预览时使用墙钟。</summary>
         public float AnimationTime { get; private set; }
 
-        float _lastRepaintTime;
-
         void Update()
         {
             LevelMultiplier = 1f;
@@ -112,17 +110,14 @@ namespace OsuVR
                 High = Mathf.Clamp01((Beat - 0.45f) / 0.55f);
             }
 
-            FlushEditorRepaint();
-        }
-
-        void FlushEditorRepaint()
-        {
 #if UNITY_EDITOR
             PumpEditor(force: false);
 #endif
         }
 
 #if UNITY_EDITOR
+        float _lastRepaintTime;
+
         // 编辑模式没有自动的玩家循环：靠 EditorApplication.update 常驻请求刷新，
         // 否则 ExecuteAlways 的 Update 不会跑，舞台在域重载后也不会重建。
         static readonly System.Collections.Generic.List<StageBeatDriver> _pumps =

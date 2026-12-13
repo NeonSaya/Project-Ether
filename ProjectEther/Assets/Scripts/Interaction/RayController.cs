@@ -431,18 +431,6 @@ namespace OsuVR
             }
         }
 
-        private float CalculateNonLinear(float a)
-        {
-            return Mathf.Sign(a)
-                * Mathf.Pow(Mathf.Clamp01(Mathf.Abs(a) / maxInputAngle), gainFactor)
-                * maxOutputAngle;
-        }
-
-        private float NormalizeAngle(float a)
-        {
-            return a > 180f ? a - 360f : a;
-        }
-
         // ============================================================
         //  3D 物理射线 (音符判定) — 预分配集合避免 GC
         // ============================================================

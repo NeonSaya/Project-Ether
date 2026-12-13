@@ -62,21 +62,13 @@ namespace OsuVR
             public int aa;
             public float renderScale;
             public float particleDensity;
-            public int targetFPS; // 仅用于 Android，PC 始终为 -1（无限制）
 
-            public GraphicsPreset(
-                int quality,
-                int aa,
-                float renderScale,
-                float particleDensity,
-                int targetFPS = -1
-            )
+            public GraphicsPreset(int quality, int aa, float renderScale, float particleDensity)
             {
                 this.quality = quality;
                 this.aa = aa;
                 this.renderScale = renderScale;
                 this.particleDensity = particleDensity;
-                this.targetFPS = targetFPS;
             }
         }
 
@@ -570,34 +562,6 @@ namespace OsuVR
             settings.rightControllerYOffset = rightY;
             settings.controllerRotationOffset = rotation;
             ApplyControllerOffsets();
-            SaveSettings();
-        }
-
-        public void SetStoryboardEnabled(bool enabled)
-        {
-            settings.enableStoryboard = enabled;
-            ApplyStoryboardSettings();
-            SaveSettings();
-        }
-
-        public void SetStoryboardPlaybackEnabled(bool enabled)
-        {
-            settings.enableStoryboardPlayback = enabled;
-            ApplyStoryboardSettings();
-            SaveSettings();
-        }
-
-        public void SetStoryboardScreenDistance(float distance)
-        {
-            settings.storyboardScreenDistance = Mathf.Clamp(distance, 7.5f, 15f);
-            ApplyStoryboardSettings();
-            SaveSettings();
-        }
-
-        public void SetStoryboardScreenAlpha(float alpha)
-        {
-            settings.storyboardScreenAlpha = Mathf.Clamp01(alpha);
-            ApplyStoryboardSettings();
             SaveSettings();
         }
 

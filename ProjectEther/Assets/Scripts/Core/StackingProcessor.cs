@@ -39,8 +39,6 @@ namespace OsuVR
             // ---------------------------------------------------------
             foreach (var obj in hitObjects)
             {
-                // StackHeight (或者叫 StackOrder) 归零
-                // 注意：你的 HitObject 类里叫 StackOrder，原版叫 StackHeight，这里统一用你的变量名
                 obj.StackOrder = 0;
             }
 
@@ -50,9 +48,6 @@ namespace OsuVR
             // 逻辑：从最后一个 Note 往前看。
             // 如果 Note i 和 Note i+1 重叠，那么 Note i 必须"浮"在 Note i+1 上面。
             // 所以 Note i 的层级 = Note i+1 的层级 + 1。
-
-            // 为了防止无限搜索，设置一个搜索范围限制（虽然原版是全搜，但通常不需要太远）
-            int searchLimit = count;
 
             for (int i = count - 1; i >= 0; i--)
             {
@@ -135,19 +130,8 @@ namespace OsuVR
             {
                 if (obj.StackOrder > 0)
                 {
-                    // 直接修改原始数据中的 Position
-                    // 比如 StackOrder 是 2，就向左上角偏移 2 * 6.4 像素
-                    // 这样当 CoordinateMapper 把 (x,y) 转成世界坐标时，就已经带上偏移了
-
-                    Vector2 finalOffset = stackOffsetVector * obj.StackOrder;
-                    obj.Position += finalOffset;
-
-                    // 如果是滑条，不仅头要动，整个路径都要动吗？
-                    // 在 osu! 数据结构里，滑条的位置就是它的头的位置。
-                    // 改变 Position 属性会自动作为所有控制点的参考原点（如果是相对坐标）
-                    // 但如果是绝对坐标路径，需要额外处理。
-                    // 假设你的 SliderObject 在 GenerateSliderPath 时是基于 Position 计算的，
-                    // 那么这里修改 Position 就足够了。
+                    // 滑条路径相对于起点存储，移动起点即可同步整条路径。
+                    obj.Position += stackOffsetVector * obj.StackOrder;
                 }
             }
 

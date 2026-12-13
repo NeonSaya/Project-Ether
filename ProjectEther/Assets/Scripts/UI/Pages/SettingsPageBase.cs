@@ -10,7 +10,6 @@ namespace OsuVR
     /// 每个设置页面负责：
     /// 1. BuildContent: 在给定的父容器中创建控件
     /// 2. RefreshUI: 从 tempSettings 刷新所有控件值（不触发回调）
-    /// 3. TabLocalizationKey: 提供标签页本地化 Key
     /// </summary>
     public abstract class SettingsPageBase
     {
@@ -19,11 +18,6 @@ namespace OsuVR
         protected GameObject atomicDropdownPrefab;
         protected AudioClip hoverSound;
         protected AudioClip clickSound;
-
-        /// <summary>
-        /// 标签页本地化 Key
-        /// </summary>
-        public abstract string TabLocalizationKey { get; }
 
         /// <summary>
         /// 初始化页面，注入预制体引用和音频资源
@@ -442,17 +436,6 @@ namespace OsuVR
         // ============================================================
 
         /// <summary>
-        /// 安全设置 Slider 值（临时移除监听器避免触发回调）
-        /// </summary>
-        protected void SetSliderValueWithoutNotify(Slider slider, float value)
-        {
-            if (slider == null)
-                return;
-            slider.SetValueWithoutNotify(value);
-            UILayoutHelper.UpdateSliderValueText(slider, GetFormatForSlider(slider));
-        }
-
-        /// <summary>
         /// 安全设置 Slider 值并使用指定格式更新文本
         /// </summary>
         protected void SetSliderValueWithoutNotify(
@@ -488,14 +471,6 @@ namespace OsuVR
                 return;
             dropdown.SetValueWithoutNotify(value);
             dropdown.RefreshShownValue();
-        }
-
-        /// <summary>
-        /// 获取 Slider 对应的格式字符串（子类可重写）
-        /// </summary>
-        protected virtual string GetFormatForSlider(Slider slider)
-        {
-            return "{0:F2}";
         }
     }
 }

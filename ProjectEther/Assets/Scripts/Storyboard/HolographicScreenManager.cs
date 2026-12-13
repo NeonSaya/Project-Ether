@@ -56,11 +56,6 @@ namespace OsuVR.Storyboard
         bool _hideBackgroundForSB;
         bool _hasStoryboardTexture;
 
-        public bool IsActive =>
-            (screenObject != null && screenObject.activeSelf)
-            || (videoOverlayObject != null && videoOverlayObject.activeSelf)
-            || (overlayObject != null && overlayObject.activeSelf);
-
         // =========================================================
         //  生命周期
         // =========================================================
@@ -93,7 +88,7 @@ namespace OsuVR.Storyboard
         /// <summary>
         /// 搭建幕布: 加载静态背景图到底层
         /// </summary>
-        public void Setup(MediaAssetScanner.ScanResult scan, string beatmapFolder)
+        public void Setup(MediaAssetScanner.ScanResult scan)
         {
             // 只重置内容绑定; 保留幕布的全部几何参数与设置。
             _hideBackgroundForSB = false;
@@ -193,18 +188,6 @@ namespace OsuVR.Storyboard
             _hasContent = true;
             ApplySettings();
             ApplyVisibility();
-        }
-
-        /// <summary>
-        /// 隐藏 Overlay, 恢复只显示静态背景图
-        /// </summary>
-        public void RestoreBackgroundTexture()
-        {
-            _hasStoryboardTexture = false;
-            if (videoOverlayObject != null)
-                videoOverlayObject.SetActive(false);
-            if (overlayObject != null)
-                overlayObject.SetActive(false);
         }
 
         public void SetVideoTexture(Texture videoTexture)

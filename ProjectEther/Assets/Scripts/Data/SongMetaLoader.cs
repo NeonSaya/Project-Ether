@@ -332,7 +332,7 @@ namespace OsuVR
                             );
                             break;
                         case Section.Events:
-                            ParseEvents(line, meta, ref section);
+                            ParseEvents(line, meta);
                             break;
                         case Section.TimingPoints:
                             ParseTimingPoints(line, redLines, velocities);
@@ -612,7 +612,7 @@ namespace OsuVR
             }
         }
 
-        private static void ParseEvents(string line, BeatmapMetadata meta, ref Section section)
+        private static void ParseEvents(string line, BeatmapMetadata meta)
         {
             var parts = OsuVR.Storyboard.StoryboardParser.SplitCsv(line);
             if (parts.Count < 3)
