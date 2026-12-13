@@ -1,9 +1,11 @@
-﻿using System;
-using System.Collections;
+﻿using System.Collections;
 using System.Collections.Generic;
-using System.Runtime.InteropServices;
 using UnityEngine;
 using UnityEngine.XR;
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+using System;
+using System.Runtime.InteropServices;
+#endif
 
 namespace OsuVR
 {
@@ -240,7 +242,7 @@ namespace OsuVR
                     }
                 }
             }
-            catch (System.Exception e)
+            catch (System.Exception)
             {
                 // 静默失败，可能是非 Quest 设备
             }

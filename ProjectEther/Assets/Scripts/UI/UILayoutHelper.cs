@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace OsuVR
@@ -210,7 +209,7 @@ namespace OsuVR
             }
 
             // 按钮文字
-            var tmp = CreateText(
+            CreateText(
                 go.transform,
                 text ?? "",
                 fontSize,
@@ -247,36 +246,6 @@ namespace OsuVR
             effect.curveMultiplier = multiplier;
             effect.tessellationSegments = tessellation;
             return effect;
-        }
-
-        /// <summary>
-        /// 添加悬停音效（PointerEnter 时播放）
-        /// </summary>
-        public static void AddHoverSoundEffect(
-            GameObject go,
-            AudioSource audioSource,
-            AudioClip clip,
-            float volume = 0.5f
-        )
-        {
-            if (audioSource == null || clip == null)
-                return;
-
-            var trigger = go.AddComponent<EventTrigger>();
-            var enter = new EventTrigger.Entry { eventID = EventTriggerType.PointerEnter };
-            enter.callback.AddListener(_ => audioSource.PlayOneShot(clip, volume));
-            trigger.triggers.Add(enter);
-        }
-
-        /// <summary>
-        /// 设置 RectTransform 锚点为拉伸（填充父物体）
-        /// </summary>
-        public static void SetAnchorStretch(RectTransform rt)
-        {
-            rt.anchorMin = Vector2.zero;
-            rt.anchorMax = Vector2.one;
-            rt.sizeDelta = Vector2.zero;
-            rt.anchoredPosition = Vector2.zero;
         }
 
         // ============================================================

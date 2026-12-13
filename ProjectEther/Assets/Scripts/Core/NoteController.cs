@@ -407,7 +407,7 @@ namespace OsuVR
 
             if (targetRenderer != null)
             {
-                CreateHalo(targetRenderer.gameObject, comboColor);
+                CreateHalo(targetRenderer.gameObject);
             }
 
             // 初始化淡入效果（必须在所有颜色设置和光晕创建之后）
@@ -431,7 +431,7 @@ namespace OsuVR
         /// <summary>
         /// [优化版] 创建/复用纯白发光光晕
         /// </summary>
-        private void CreateHalo(GameObject target, Color baseColor)
+        private void CreateHalo(GameObject target)
         {
             // 1. 对象复用：如果光晕已经存在，直接复活，不要销毁重建！
             if (haloObject != null)

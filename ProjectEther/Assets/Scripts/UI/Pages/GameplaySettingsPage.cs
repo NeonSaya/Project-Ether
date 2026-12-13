@@ -10,8 +10,6 @@ namespace OsuVR
     /// </summary>
     public class GameplaySettingsPage : SettingsPageBase
     {
-        public override string TabLocalizationKey => "ui_tab_game";
-
         private Toggle hapticsToggle;
         private Slider hapticIntensitySlider;
         private Toggle displayOriginalLanguageToggle;
@@ -172,11 +170,6 @@ namespace OsuVR
                 languageDropdown,
                 LocalizationManager.GetCurrentLanguageIndex()
             );
-        }
-
-        protected override string GetFormatForSlider(Slider slider)
-        {
-            return PercentFormat;
         }
     }
 }

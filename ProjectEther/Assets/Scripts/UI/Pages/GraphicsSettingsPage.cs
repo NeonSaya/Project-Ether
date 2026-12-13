@@ -11,8 +11,6 @@ namespace OsuVR
     /// </summary>
     public class GraphicsSettingsPage : SettingsPageBase
     {
-        public override string TabLocalizationKey => "ui_tab_graphics";
-
         private TMP_Dropdown qualityDropdown;
         private TMP_Dropdown antiAliasingDropdown;
         private Slider particleDensitySlider;
@@ -264,11 +262,6 @@ namespace OsuVR
                 PercentFormat,
                 100f
             );
-        }
-
-        protected override string GetFormatForSlider(Slider slider)
-        {
-            return PercentFormat;
         }
 
         private static int AaValueToIndex(int value)

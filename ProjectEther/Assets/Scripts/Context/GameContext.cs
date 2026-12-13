@@ -67,14 +67,6 @@ namespace OsuVR
             _selectedMods = mods?.Clone() ?? new ModSelection();
         }
 
-        /// <summary>
-        /// 清除 Mod 选择
-        /// </summary>
-        public void ClearMods()
-        {
-            _selectedMods.Clear();
-        }
-
         // =========================================================
         // 场景配置
         // =========================================================

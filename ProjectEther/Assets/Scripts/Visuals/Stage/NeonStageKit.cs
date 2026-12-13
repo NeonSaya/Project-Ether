@@ -6,10 +6,10 @@ namespace OsuVR
     /// <summary>舞台配色预设：直接对应几种常见的演出风格。</summary>
     public enum StagePalettePreset
     {
-        EtherNeon,  // 项目原生：青 + 品红 + 紫，贴合空灵背景
-        BeatSaber,  // 经典红 + 蓝
+        EtherNeon, // 项目原生：青 + 品红 + 紫，贴合空灵背景
+        BeatSaber, // 经典红 + 蓝
         SunsetClub, // 落日俱乐部：橙 + 粉 + 青
-        MonoIce,    // 单色冰蓝，最克制
+        MonoIce, // 单色冰蓝，最克制
     }
 
     /// <summary>
@@ -29,7 +29,8 @@ namespace OsuVR
         {
             get
             {
-                if (_fadeUp == null) _fadeUp = CreateFadeUpTexture();
+                if (_fadeUp == null)
+                    _fadeUp = CreateFadeUpTexture();
                 return _fadeUp;
             }
         }
@@ -39,7 +40,8 @@ namespace OsuVR
         {
             get
             {
-                if (_radial == null) _radial = CreateRadialTexture();
+                if (_radial == null)
+                    _radial = CreateRadialTexture();
                 return _radial;
             }
         }
@@ -92,26 +94,39 @@ namespace OsuVR
         /// 创建发光材质。additive=true 时用加色混合并关闭深度写入与背面剔除，
         /// 适合光柱/激光/幕墙这类纯发光体。
         /// </summary>
-        public static Material CreateGlowMaterial(Color hdrColor, bool additive, Texture2D map, string name)
+        public static Material CreateGlowMaterial(
+            Color hdrColor,
+            bool additive,
+            Texture2D map,
+            string name
+        )
         {
             Shader shader = Shader.Find(UnlitShaderName);
-            if (shader == null) shader = Shader.Find("Unlit/Texture");
-            if (shader == null) shader = Shader.Find("Sprites/Default");
+            if (shader == null)
+                shader = Shader.Find("Unlit/Texture");
+            if (shader == null)
+                shader = Shader.Find("Sprites/Default");
 
             Material mat = new Material(shader);
             mat.name = name;
             mat.hideFlags = HideFlags.DontSave;
             mat.SetColor("_BaseColor", hdrColor);
-            if (map != null) mat.SetTexture("_BaseMap", map);
+            if (map != null)
+                mat.SetTexture("_BaseMap", map);
 
             if (additive)
             {
                 mat.SetOverrideTag("RenderType", "Transparent");
-                if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f);
-                if (mat.HasProperty("_SrcBlend")) mat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
-                if (mat.HasProperty("_DstBlend")) mat.SetInt("_DstBlend", (int)BlendMode.One);
-                if (mat.HasProperty("_ZWrite")) mat.SetInt("_ZWrite", 0);
-                if (mat.HasProperty("_Cull")) mat.SetInt("_Cull", (int)CullMode.Off);
+                if (mat.HasProperty("_Surface"))
+                    mat.SetFloat("_Surface", 1f);
+                if (mat.HasProperty("_SrcBlend"))
+                    mat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                if (mat.HasProperty("_DstBlend"))
+                    mat.SetInt("_DstBlend", (int)BlendMode.One);
+                if (mat.HasProperty("_ZWrite"))
+                    mat.SetInt("_ZWrite", 0);
+                if (mat.HasProperty("_Cull"))
+                    mat.SetInt("_Cull", (int)CullMode.Off);
                 mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
                 mat.renderQueue = (int)RenderQueue.Transparent + 20;
             }
@@ -126,7 +141,8 @@ namespace OsuVR
         /// <summary>修改发光材质的亮度（每帧节拍调用，不产生新材质）。</summary>
         public static void SetMaterialLevel(Material mat, Color hdrColor, float level)
         {
-            if (mat == null) return;
+            if (mat == null)
+                return;
             mat.SetColor("_BaseColor", Scale(hdrColor, level));
         }
 
@@ -148,23 +164,12 @@ namespace OsuVR
                 float a = Mathf.Clamp01(1f - v);
                 a = Mathf.Pow(a, 1.6f);
                 Color c = new Color(1f, 1f, 1f, a);
-                for (int x = 0; x < 4; x++) tex.SetPixel(x, y, c);
+                for (int x = 0; x < 4; x++)
+                    tex.SetPixel(x, y, c);
             }
 
             tex.Apply();
             return tex;
-        }
-
-        static Texture2D _fadeBoth;
-
-        /// <summary>水平两端渐隐贴图：中间亮、左右两端透明，用于弧形幕墙收边。</summary>
-        public static Texture2D FadeBoth
-        {
-            get
-            {
-                if (_fadeBoth == null) _fadeBoth = CreateFadeBothTexture();
-                return _fadeBoth;
-            }
         }
 
         /// <summary>
@@ -173,21 +178,29 @@ namespace OsuVR
         public static Material CreateAlphaMaterial(Color color, Texture2D map, string name)
         {
             Shader shader = Shader.Find(UnlitShaderName);
-            if (shader == null) shader = Shader.Find("Unlit/Transparent");
-            if (shader == null) shader = Shader.Find("Sprites/Default");
+            if (shader == null)
+                shader = Shader.Find("Unlit/Transparent");
+            if (shader == null)
+                shader = Shader.Find("Sprites/Default");
 
             Material mat = new Material(shader);
             mat.name = name;
             mat.hideFlags = HideFlags.DontSave;
             mat.SetColor("_BaseColor", color);
-            if (map != null) mat.SetTexture("_BaseMap", map);
+            if (map != null)
+                mat.SetTexture("_BaseMap", map);
 
             mat.SetOverrideTag("RenderType", "Transparent");
-            if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f);
-            if (mat.HasProperty("_SrcBlend")) mat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
-            if (mat.HasProperty("_DstBlend")) mat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
-            if (mat.HasProperty("_ZWrite")) mat.SetInt("_ZWrite", 0);
-            if (mat.HasProperty("_Cull")) mat.SetInt("_Cull", (int)CullMode.Off);
+            if (mat.HasProperty("_Surface"))
+                mat.SetFloat("_Surface", 1f);
+            if (mat.HasProperty("_SrcBlend"))
+                mat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+            if (mat.HasProperty("_DstBlend"))
+                mat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+            if (mat.HasProperty("_ZWrite"))
+                mat.SetInt("_ZWrite", 0);
+            if (mat.HasProperty("_Cull"))
+                mat.SetInt("_Cull", (int)CullMode.Off);
             mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
             mat.renderQueue = (int)RenderQueue.Transparent - 10;
             return mat;
@@ -200,7 +213,8 @@ namespace OsuVR
         {
             get
             {
-                if (_softRect == null) _softRect = CreateSoftRectTexture(0.42f);
+                if (_softRect == null)
+                    _softRect = CreateSoftRectTexture(0.42f);
                 return _softRect;
             }
         }
@@ -265,7 +279,8 @@ namespace OsuVR
         {
             get
             {
-                if (_fadeHorizon == null) _fadeHorizon = CreateFadeHorizonTexture();
+                if (_fadeHorizon == null)
+                    _fadeHorizon = CreateFadeHorizonTexture();
                 return _fadeHorizon;
             }
         }
@@ -290,28 +305,6 @@ namespace OsuVR
                     float edge = Mathf.Pow(Mathf.Clamp01(Mathf.Min(u, 1f - u) * 2f), 0.7f);
                     tex.SetPixel(x, y, new Color(1f, 1f, 1f, vertical * edge));
                 }
-            }
-
-            tex.Apply();
-            return tex;
-        }
-
-        static Texture2D CreateFadeBothTexture()
-        {
-            const int width = 256;
-            Texture2D tex = new Texture2D(width, 4, TextureFormat.RGBA32, false);
-            tex.name = "NeonStage_FadeBoth";
-            tex.hideFlags = HideFlags.DontSave;
-            tex.wrapMode = TextureWrapMode.Clamp;
-            tex.filterMode = FilterMode.Bilinear;
-
-            for (int x = 0; x < width; x++)
-            {
-                float u = (float)x / (width - 1);
-                float edge = Mathf.Min(u, 1f - u) * 2f;
-                float a = Mathf.Pow(Mathf.Clamp01(edge), 0.65f);
-                Color c = new Color(1f, 1f, 1f, a);
-                for (int y = 0; y < 4; y++) tex.SetPixel(x, y, c);
             }
 
             tex.Apply();
@@ -420,7 +413,11 @@ namespace OsuVR
                 float sin = Mathf.Sin(angle);
 
                 vertices[i * 2] = new Vector3(cos * baseWidth * 0.5f, 0f, sin * baseWidth * 0.5f);
-                vertices[i * 2 + 1] = new Vector3(cos * topWidth * 0.5f, height, sin * topWidth * 0.5f);
+                vertices[i * 2 + 1] = new Vector3(
+                    cos * topWidth * 0.5f,
+                    height,
+                    sin * topWidth * 0.5f
+                );
                 uvs[i * 2] = new Vector2(t, 0f);
                 uvs[i * 2 + 1] = new Vector2(t, 1f);
             }
@@ -511,7 +508,12 @@ namespace OsuVR
         }
 
         /// <summary>圆环体（站在 XY 平面，圆环轴向为 Z，正对玩家），用于悬浮光环。</summary>
-        public static Mesh CreateTorus(float majorRadius, float tubeRadius, int majorSegments, int minorSegments)
+        public static Mesh CreateTorus(
+            float majorRadius,
+            float tubeRadius,
+            int majorSegments,
+            int minorSegments
+        )
         {
             majorSegments = Mathf.Max(8, majorSegments);
             minorSegments = Mathf.Max(4, minorSegments);
@@ -537,7 +539,11 @@ namespace OsuVR
 
                     float radius = majorRadius + tubeRadius * cosMinor;
                     int index = i * (minorSegments + 1) + j;
-                    vertices[index] = new Vector3(cosMajor * radius, sinMajor * radius, tubeRadius * sinMinor);
+                    vertices[index] = new Vector3(
+                        cosMajor * radius,
+                        sinMajor * radius,
+                        tubeRadius * sinMinor
+                    );
                     uvs[index] = new Vector2(u, v);
                 }
             }
@@ -570,7 +576,13 @@ namespace OsuVR
         }
 
         /// <summary>弧形幕墙（圆心在原点、朝 +Z 张开），UV.y 从底 0 到顶 1。</summary>
-        public static Mesh CreateArcWall(float radius, float height, float arcDegrees, int segments, float y)
+        public static Mesh CreateArcWall(
+            float radius,
+            float height,
+            float arcDegrees,
+            int segments,
+            float y
+        )
         {
             segments = Mathf.Max(2, segments);
             Mesh mesh = NewMesh("NeonStage_ArcWall");
@@ -616,7 +628,13 @@ namespace OsuVR
         }
 
         /// <summary>地面网格（XZ 平面合并成一个网格，含横竖两组光线）。</summary>
-        public static Mesh CreateFlatGrid(float sizeX, float sizeZ, float step, float lineWidth, float y)
+        public static Mesh CreateFlatGrid(
+            float sizeX,
+            float sizeZ,
+            float step,
+            float lineWidth,
+            float y
+        )
         {
             step = Mathf.Max(0.05f, step);
             lineWidth = Mathf.Max(0.002f, lineWidth);

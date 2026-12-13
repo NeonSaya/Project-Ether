@@ -252,16 +252,6 @@ namespace OsuVR
             }
             return false;
         }
-
-        /// <summary>
-        /// 获取与指定 Mod 互斥的所有 Mod
-        /// </summary>
-        public static ModType[] GetIncompatibleMods(ModType mod)
-        {
-            if (incompatibleMods.TryGetValue(mod, out var incompatible))
-                return incompatible;
-            return Array.Empty<ModType>();
-        }
     }
 
     /// <summary>
@@ -357,19 +347,6 @@ namespace OsuVR
                 {
                     OnModChanged?.Invoke(mod, false);
                 }
-            }
-        }
-
-        /// <summary>
-        /// 清除所有已选 Mod
-        /// </summary>
-        public void Clear()
-        {
-            var modsToRemove = new List<ModType>(activeMods);
-            foreach (var mod in modsToRemove)
-            {
-                activeMods.Remove(mod);
-                OnModChanged?.Invoke(mod, false);
             }
         }
 

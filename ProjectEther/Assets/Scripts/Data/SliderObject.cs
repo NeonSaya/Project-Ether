@@ -1,5 +1,4 @@
 ﻿using System.Collections.Generic;
-using System.Linq;
 using UnityEngine;
 using UnityEngine.Scripting;
 
@@ -19,7 +18,6 @@ namespace OsuVR
     public class SliderNestedObject
     {
         public double Time; // 判定时间
-        public Vector2 Position; // 判定发生时的球位置（相对坐标）
         public SliderEventType Type; // 类型
         public int SpanIndex; // 属于第几个跨度
         public bool IsHit; // 是否已击中（运行时状态）
@@ -55,8 +53,6 @@ namespace OsuVR
             set
             {
                 _pathPoints = value;
-                // 当路径更新时，重新计算长度缓存和结束位置
-                RecalculatePathCache();
                 _endPositionCache = null;
             }
         }
@@ -84,16 +80,11 @@ namespace OsuVR
         /// <summary>
         /// 滑条结束时间
         /// </summary>
-        public double EndTime
+        public new double EndTime
         {
             get => StartTime + Duration;
             set => Duration = value - StartTime;
         }
-
-        /// <summary>
-        /// 滑条速度（osu! 像素/毫秒），用于难度计算
-        /// </summary>
-        public double Velocity { get; set; } = 1.0;
 
         // 存储所有 Tick (检查点) 的时间
         public List<SliderNestedObject> NestedHitObjects { get; private set; } =
@@ -110,10 +101,6 @@ namespace OsuVR
         #region 缓存与计算属性
 
         private Vector2? _endPositionCache;
-
-        // 预计算的路径累计长度，用于二分查找位置
-        private float[] _cumulativeLengths;
-        private float _totalPathDistance;
 
         /// <summary>
         /// 获取滑条最终的结束位置（考虑了折返）
@@ -153,7 +140,6 @@ namespace OsuVR
             ControlPoints = controlPoints ?? new List<Vector2>();
             RepeatCount = repeatCount;
             PixelLength = pixelLength;
-            NodeSamples = new List<List<HitSampleInfo>>();
 
             // 确保控制点列表中包含起点（0,0）
             if (ControlPoints.Count == 0 || ControlPoints[0] != Vector2.zero)
@@ -165,31 +151,6 @@ namespace OsuVR
         #endregion
 
         #region 核心逻辑
-
-        /// <summary>
-        /// 重新计算路径长度缓存
-        /// </summary>
-        private void RecalculatePathCache()
-        {
-            if (_pathPoints == null || _pathPoints.Count < 2)
-            {
-                _cumulativeLengths = new float[] { 0 };
-                _totalPathDistance = 0;
-                return;
-            }
-
-            int count = _pathPoints.Count;
-            _cumulativeLengths = new float[count];
-            _cumulativeLengths[0] = 0;
-            _totalPathDistance = 0;
-
-            for (int i = 0; i < count - 1; i++)
-            {
-                float dist = Vector2.Distance(_pathPoints[i], _pathPoints[i + 1]);
-                _totalPathDistance += dist;
-                _cumulativeLengths[i + 1] = _totalPathDistance;
-            }
-        }
 
         /// <summary>
         /// 计算滑条结束时的世界坐标（考虑折返）
@@ -215,87 +176,14 @@ namespace OsuVR
             }
         }
 
-        /// <summary>
-        /// 获取滑条在指定进度的位置（基于真实计算路径）
-        /// </summary>
-        /// <param name="progress">总体进度 (0-1)，包含所有折返</param>
-        public Vector2 GetPositionAtProgress(double progress)
-        {
-            if (_pathPoints == null || _pathPoints.Count == 0)
-                return Position;
-            if (_pathPoints.Count == 1)
-                return Position + _pathPoints[0];
-
-            // 1. 计算当前跨内的进度 (0~1)
-            double spanFullProgress = progress * SpanCount;
-            int currentSpanIndex = (int)spanFullProgress;
-            double currentSpanProgress = spanFullProgress - currentSpanIndex;
-
-            // 边界处理：正好结束时
-            if (currentSpanIndex >= SpanCount)
-            {
-                currentSpanIndex = SpanCount - 1;
-                currentSpanProgress = 1.0;
-            }
-
-            // 2. 处理折返 (奇数跨度 A<-B 需要反转进度)
-            if (currentSpanIndex % 2 != 0)
-            {
-                currentSpanProgress = 1.0 - currentSpanProgress;
-            }
-
-            // 3. 在路径上查找位置
-            return Position + GetPositionOnPath((float)currentSpanProgress);
-        }
-
-        /// <summary>
-        /// 在单次路径上查找位置 (使用二分查找优化)
-        /// </summary>
-        /// <param name="t">单次路径进度 (0-1)</param>
-        public Vector2 GetPositionOnPath(float t)
-        {
-            if (_cumulativeLengths == null || _cumulativeLengths.Length == 0)
-                return _pathPoints[0];
-
-            t = Mathf.Clamp01(t);
-            float targetDist = t * _totalPathDistance;
-
-            // 二分查找
-            int index = System.Array.BinarySearch(_cumulativeLengths, targetDist);
-            if (index < 0)
-                index = ~index; // 获取插入点
-
-            // 处理边界
-            if (index <= 0)
-                return _pathPoints[0];
-            if (index >= _cumulativeLengths.Length)
-                return _pathPoints[_pathPoints.Count - 1];
-
-            // 在 index-1 和 index 之间插值
-            int iA = index - 1;
-            int iB = index;
-
-            float distA = _cumulativeLengths[iA];
-            float distB = _cumulativeLengths[iB];
-            float segmentLen = distB - distA;
-
-            if (segmentLen <= 0.0001f)
-                return _pathPoints[iA];
-
-            float segmentT = (targetDist - distA) / segmentLen;
-            return Vector2.Lerp(_pathPoints[iA], _pathPoints[iB], segmentT);
-        }
-
         #endregion
 
         /// <summary>
         /// 更新 Combo 信息 (例如堆叠处理)
         /// </summary>
-        public void UpdateComboInformation(HitObject previousObject)
+        public new void UpdateComboInformation(HitObject previousObject)
         {
-            // 这里可以实现 osu! 的堆叠逻辑 (Stacking)
-            // 需要判断位置是否重叠、时间间隔是否足够小
-            // 如果重叠，增加 StackHeight
+            // 保留滑条的空实现，避免解析时改用基类的连击更新逻辑。
         }
 
         /// <summary>
@@ -317,7 +205,6 @@ namespace OsuVR
             for (int span = 0; span < RepeatCount; span++)
             {
                 double spanStartTime = StartTime + (span * spanDuration);
-                bool reversed = span % 2 == 1;
 
                 // --- A. 生成 Ticks ---
                 // Ticks 是基于长度生成的，这里简化为基于时间
@@ -327,20 +214,12 @@ namespace OsuVR
                 {
                     double absoluteTime = spanStartTime + currentTickTime;
 
-                    // 计算 Tick 的位置 (用于特效生成等)
-                    // GetPositionAtProgress 期望 overall progress (0-1 across ALL spans)
-                    double progressInSpan = currentTickTime / spanDuration;
-                    double overallProgress = (span + progressInSpan) / RepeatCount;
-
-                    Vector2 pos = GetPositionAtProgress(overallProgress);
-
                     NestedHitObjects.Add(
                         new SliderNestedObject
                         {
                             Time = absoluteTime,
                             Type = SliderEventType.Tick,
                             SpanIndex = span,
-                            Position = pos,
                             IsHit = false,
                         }
                     );
@@ -350,43 +229,27 @@ namespace OsuVR
 
                 // --- B. 生成 Repeat (折返点) 或 Tail (终点) ---
                 double spanEndTime = spanStartTime + spanDuration;
-                Vector2 endPos = reversed ? Vector2.zero : PathPoints.Last(); // 简化：偶数次终点在末端，奇数次在起点
 
-                if (span < RepeatCount - 1)
-                {
-                    // 这是一个折返点 (Repeat)
-                    NestedHitObjects.Add(
-                        new SliderNestedObject
-                        {
-                            Time = spanEndTime,
-                            Type = SliderEventType.Repeat,
-                            SpanIndex = span,
-                            Position = endPos,
-                            IsHit = false,
-                        }
-                    );
-                }
-                else
-                {
-                    // 最后一个跨度，这是整个滑条的终点 (Tail)
-                    NestedHitObjects.Add(
-                        new SliderNestedObject
-                        {
-                            Time = spanEndTime,
-                            Type = SliderEventType.Tail,
-                            SpanIndex = span,
-                            Position = endPos,
-                            IsHit = false,
-                        }
-                    );
-                }
+                // 首跨结束前必须有路径末点，否则由解析器拒绝该滑条。
+                if (PathPoints == null)
+                    throw new System.ArgumentNullException(nameof(PathPoints));
+                if (PathPoints.Count == 0)
+                    throw new System.InvalidOperationException("滑条路径不能为空。");
+
+                NestedHitObjects.Add(
+                    new SliderNestedObject
+                    {
+                        Time = spanEndTime,
+                        Type =
+                            span < RepeatCount - 1 ? SliderEventType.Repeat : SliderEventType.Tail,
+                        SpanIndex = span,
+                        IsHit = false,
+                    }
+                );
             }
 
             // 确保按时间排序 (理论上已经是排序的，但为了保险)
             NestedHitObjects.Sort((a, b) => a.Time.CompareTo(b.Time));
         }
-
-        // 辅助：获取进度位置 (需要配合 SliderPathCalculator，这里假设你有类似逻辑)
-        // 注意：这里的 progress 是 0~1 对应整个 PathPoints
     }
 }

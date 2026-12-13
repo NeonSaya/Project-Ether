@@ -1,5 +1,3 @@
-using System.Collections.Generic;
-using System.IO;
 using UnityEditor;
 using UnityEngine;
 
@@ -97,7 +95,7 @@ public static class ShaderStrippingProtector
             mat.name = matName;
 
             // 设置合理的默认属性 (避免粉色)
-            SetDefaultProperties(mat, shaderName);
+            SetDefaultProperties(mat);
 
             // 启用代码中使用的 keywords
             foreach (var kw in keywords)
@@ -122,7 +120,7 @@ public static class ShaderStrippingProtector
         );
     }
 
-    static void SetDefaultProperties(Material mat, string shaderName)
+    static void SetDefaultProperties(Material mat)
     {
         // URP Lit: 设为白色基础色
         if (mat.HasProperty("_BaseColor"))

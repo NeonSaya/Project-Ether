@@ -215,7 +215,7 @@ namespace OsuVR.Storyboard
                             else if (loopData.StartsWith("L,") || loopData.StartsWith("l,"))
                                 loopData = loopData.Substring(2);
                             currentTrigger = null;
-                            currentLoop = ParseLoop(loopData, currentElement);
+                            currentLoop = ParseLoop(loopData);
                             if (currentLoop != null)
                                 currentElement.Loops.Add(currentLoop);
                         }
@@ -352,7 +352,6 @@ namespace OsuVR.Storyboard
                 if (parts.Count > 2)
                     Enum.TryParse(parts[2].Trim(), true, out sampleLayer);
                 string samplePath = parts.Count > 3 ? parts[3].Trim().Trim('"') : "";
-                int volume = parts.Count > 4 ? ParseInt(parts[4]) : 100;
                 // Sample 作为 Sprite 处理，使用单帧
                 var elem = new SBStoryboardSprite(
                     sampleLayer,
@@ -562,7 +561,7 @@ namespace OsuVR.Storyboard
             }
         }
 
-        static SBLoop ParseLoop(string data, SBElement element)
+        static SBLoop ParseLoop(string data)
         {
             var parts = SplitCsv(data);
             if (parts.Count < 2)

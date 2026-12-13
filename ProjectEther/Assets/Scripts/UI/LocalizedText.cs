@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 
@@ -190,11 +189,6 @@ namespace OsuVR
             textComponent.text = text;
             textComponent.SetAllDirty();
             textComponent.ForceMeshUpdate(true);
-        }
-
-        public static void PreloadFonts()
-        {
-            EnsureFontsLoaded();
         }
     }
 }

@@ -1,5 +1,3 @@
-using Unity.Mathematics;
-
 namespace OsuVR.Storyboard.Engine
 {
     /// <summary>

@@ -994,8 +994,7 @@ namespace OsuVR
 
                 if (hand.taskSourceAim == Vector3.zero)
                 {
-                    bool initDodging;
-                    hand.taskSourceAim = GetHoverPose(hand, time, true, out initDodging);
+                    hand.taskSourceAim = GetHoverPose(hand, time, true, out _);
                 }
 
                 double timeSinceLast = hand.currentTask.StartTime - hand.lastHitEndTime;

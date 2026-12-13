@@ -343,19 +343,6 @@ namespace OsuVR
             }
         }
 
-        public GameObject GetTick()
-        {
-            return TickPool.Get();
-        }
-
-        public void ReleaseTick(GameObject tick)
-        {
-            if (tick != null)
-            {
-                TickPool.Release(tick);
-            }
-        }
-
         void OnDestroy()
         {
             IsShuttingDown = true;

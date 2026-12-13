@@ -72,9 +72,7 @@ namespace OsuVR
 
         private void InitializeAudioSources()
         {
-            int bufferLength;
-            int numBuffers;
-            AudioSettings.GetDSPBufferSize(out bufferLength, out numBuffers);
+            AudioSettings.GetDSPBufferSize(out int bufferLength, out _);
             audioSystemLatency = (double)bufferLength / AudioSettings.outputSampleRate;
             Debug.Log($"[Audio] 系统 DSP 缓冲时长: {audioSystemLatency * 1000:F2} ms");
 
@@ -515,11 +513,6 @@ namespace OsuVR
         public void SetMasterVolume(float volume)
         {
             masterVolume = Mathf.Clamp01(volume);
-        }
-
-        public void SetMusicVolume(float volume)
-        {
-            musicVolume = Mathf.Clamp01(volume);
         }
 
         public void SetSFXVolume(float volume)

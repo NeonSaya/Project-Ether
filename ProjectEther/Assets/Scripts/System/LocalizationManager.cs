@@ -40,7 +40,6 @@ namespace OsuVR
                 { "ui_hp", new[] { "HP", "血量 (HP)", "HP" } },
                 { "ui_settings", new[] { "SETTINGS", "游戏设置", "設定" } },
                 { "ui_language", new[] { "Language", "游戏语言", "言語" } },
-                { "ui_lang_name", new[] { "English", "简体中文", "日本語" } },
                 { "ui_no_mod", new[] { "No Mod", "无 Mod", "モッドなし" } },
                 {
                     "ui_select_beatmap",
@@ -77,7 +76,6 @@ namespace OsuVR
                     "ui_credits_section_disclaimer",
                     new[] { "Copyright & Trademarks", "版权与商标", "著作権と商標" }
                 },
-                { "ui_multiplier", new[] { "Multiplier:", "分数倍率:", "スコア倍率:" } },
                 { "ui_tab_game", new[] { "Game", "游戏", "ゲーム" } },
                 { "ui_tab_audio", new[] { "Audio", "音频", "オーディオ" } },
                 { "ui_tab_graphics", new[] { "Graphics", "画面", "グラフィック" } },
@@ -130,7 +128,6 @@ namespace OsuVR
                 },
                 { "ui_retry", new[] { "RETRY", "重试", "リトライ" } },
                 { "ui_skip_intro", new[] { "SKIP INTRO", "跳过前奏", "イントロをスキップ" } },
-                { "ui_watch_replay", new[] { "WATCH REPLAY", "观看回放", "リプレイを見る" } },
                 { "ui_score", new[] { "Score", "分数", "スコア" } },
                 { "ui_accuracy", new[] { "Accuracy", "准确率", "精度" } },
                 { "ui_max_combo", new[] { "Max Combo", "最大连击", "最大コンボ" } },
@@ -141,11 +138,9 @@ namespace OsuVR
                 { "ui_miss", new[] { "Miss", "Miss", "Miss" } },
                 { "ui_result_title", new[] { "RESULT", "结算", "リザルト" } },
                 { "ui_length", new[] { "Length", "时长", "長さ" } },
-                { "ui_difficulty", new[] { "Difficulty", "难度", "難易度" } },
                 { "ui_mapper", new[] { "Mapper", "谱师", "マッパー" } },
                 { "ui_spinner_prepare", new[] { "SPINNER READY", "转盘预备", "スピナー準備" } },
                 { "ui_spinner_spin", new[] { "SPIN", "画圈旋转", "回して！" } },
-                { "ui_spinner_bonus", new[] { "Spinner Bonus", "转盘奖励", "スピナーボーナス" } },
                 { "ui_max", new[] { "MAX", "MAX", "MAX" } },
                 { "ui_tab_controller", new[] { "Controller", "控制器", "コントローラー" } },
                 {
@@ -384,17 +379,14 @@ namespace OsuVR
                     }
                 },
                 { "ui_reset", new[] { "RESET", "重置", "リセット" } },
-                { "ui_save", new[] { "SAVE", "保存", "保存" } },
                 { "ui_resume", new[] { "RESUME", "继续", "再開" } },
                 { "ui_pause", new[] { "PAUSE", "暂停", "一時停止" } },
-                { "ui_main_menu", new[] { "MAIN MENU", "主菜单", "メインメニュー" } },
                 { "ui_song_select", new[] { "BACK", "返回选歌", "選曲へ" } },
                 { "ui_low", new[] { "Low", "低", "低" } },
                 { "ui_medium", new[] { "Medium", "中", "中" } },
                 { "ui_high", new[] { "High", "高", "高" } },
                 { "ui_ultra", new[] { "Ultra", "超高", "ウルトラ" } },
                 { "ui_off", new[] { "Off", "关闭", "オフ" } },
-                { "ui_on", new[] { "On", "开启", "オン" } },
                 {
                     "ui_sliders_info",
                     new[]
@@ -616,16 +608,6 @@ namespace OsuVR
             }
         }
 
-        public static void CycleLanguage()
-        {
-            int nextIndex = ((int)currentLanguage + 1) % 3;
-            currentLanguage = (Language)nextIndex;
-            PlayerPrefs.SetInt(PREF_KEY, nextIndex);
-            PlayerPrefs.Save();
-
-            OnLanguageChanged?.Invoke();
-        }
-
         public static void ForceUpdateLanguage()
         {
             OnLanguageChanged?.Invoke();
@@ -654,42 +636,9 @@ namespace OsuVR
             return key;
         }
 
-        public static string GetText(string key, Language language)
-        {
-            if (string.IsNullOrEmpty(key))
-                return key;
-
-            if (localizationDict.TryGetValue(key, out var translations))
-            {
-                int index = (int)language;
-                if (index >= 0 && index < translations.Length)
-                {
-                    return translations[index];
-                }
-            }
-
-            return key;
-        }
-
         public static bool HasKey(string key)
         {
             return !string.IsNullOrEmpty(key) && localizationDict.ContainsKey(key);
-        }
-
-        public static string GetLanguageName(Language language)
-        {
-            return language switch
-            {
-                Language.English => "English",
-                Language.Chinese => "简体中文",
-                Language.Japanese => "日本語",
-                _ => "English",
-            };
-        }
-
-        public static string GetCurrentLanguageName()
-        {
-            return GetLanguageName(currentLanguage);
         }
 
         public static string[] GetAllLanguageNames()
