@@ -60,7 +60,8 @@ namespace OsuVR
             public double lastHitEndTime;
             public Vector3 restAnchor;
 
-            public List<MonoBehaviour> disabledComponents = new List<MonoBehaviour>();
+            public bool isControlled;
+            public readonly List<MonoBehaviour> suspendedDrivers = new List<MonoBehaviour>(8);
 
             public HashSet<HitObject> triggeredNotes = new HashSet<HitObject>();
 
@@ -103,8 +104,8 @@ namespace OsuVR
         {
             if (ray == null || !isActiveAndEnabled || isPaused)
                 return false;
-            return (leftHand != null && leftHand.controller == ray)
-                || (rightHand != null && rightHand.controller == ray);
+            return (leftHand != null && leftHand.isControlled && leftHand.controller == ray)
+                || (rightHand != null && rightHand.isControlled && rightHand.controller == ray);
         }
 
         private static bool HasNullRenderer(Renderer[] renderers)
@@ -134,7 +135,7 @@ namespace OsuVR
         }
 
         /// <summary>
-        /// 初始化：获取反射字段引用，创建临时手柄容器，初始化双手控制器
+        /// 初始化双手控制器和音符列表引用
         /// </summary>
         void Start()
         {
@@ -145,10 +146,6 @@ namespace OsuVR
 
             // 直接访问公开只读视图（IL2CPP managed stripping 下反射私有字段不可靠）
             _activeObjectsRef = gameManager.ActiveNoteObjects;
-
-            _tempRoot = new GameObject("[AutoPlay_Temp_Hands]");
-            _tempRoot.transform.position = Vector3.zero;
-            _tempRoot.transform.rotation = Quaternion.identity;
 
             leftHand = InitHand(leftRay, false);
             rightHand = InitHand(rightRay, true);
@@ -203,8 +200,8 @@ namespace OsuVR
 
             // 确保 Auto 模式已接管（重试后立即接管）
             isPaused = false;
-            TakeOverHandForRestart(leftHand);
-            TakeOverHandForRestart(rightHand);
+            TakeOverHand(leftHand);
+            TakeOverHand(rightHand);
 
             Debug.Log("[AutoPlayManager] 重试状态已重置");
         }
@@ -220,37 +217,10 @@ namespace OsuVR
             if (ray == null)
                 return null;
 
-            Transform originalParent = ray.transform.parent;
-            ray.transform.SetParent(_tempRoot.transform, true);
-            ray.gameObject.SetActive(true);
             ray.isRightHand = isRight;
-
-            var hand = new AutoHand
-            {
-                controller = ray,
-                transform = ray.transform,
-                originalParent = originalParent,
-            };
-            // 保存用户原始设置
-            hand.userMode = ray.currentMode;
-            hand.userVerticalOffset = ray.verticalOffset;
-            hand.userDirectOffset = ray.directOffset;
-
-            foreach (var d in ray.GetComponents<TrackedPoseDriver>())
-            {
-                d.enabled = false;
-                hand.disabledComponents.Add(d);
-            }
-            foreach (var c in ray.GetComponents<ActionBasedController>())
-            {
-                c.enabled = false;
-                hand.disabledComponents.Add(c);
-            }
-
-            ray.currentMode = RayController.ControlMode.Direct1to1;
-            ray.verticalOffset = 0f;
-            ray.directOffset = Vector3.zero;
-
+            var hand = new AutoHand { controller = ray, transform = ray.transform };
+            TakeOverHand(hand, keepWorldPose: true);
+            ray.gameObject.SetActive(true);
             return hand;
         }
 
@@ -267,35 +237,33 @@ namespace OsuVR
         /// <summary>
         /// 恢复单只手的原始状态
         /// </summary>
-        private void RestoreHand(AutoHand hand)
+        private static void RestoreHand(AutoHand hand)
         {
-            if (hand == null || hand.transform == null || hand.transform.Equals(null))
+            if (hand == null || !hand.isControlled || hand.transform == null)
                 return;
-            if (hand.originalParent != null && !hand.originalParent.Equals(null))
+
+            hand.isControlled = false;
+            if (hand.originalParent != null)
             {
                 hand.transform.SetParent(hand.originalParent, true);
-                hand.transform.localPosition = Vector3.zero;
-                hand.transform.localRotation = Quaternion.identity;
+                hand.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
             }
-            foreach (var c in hand.disabledComponents)
-                if (c != null)
-                    c.enabled = true;
-            hand.disabledComponents.Clear();
-
-            // 恢复用户原始的射线偏转设置（与 RestoreHandForPlayerControl 对齐，
-            // 否则 AutoPlay 结束后手柄卡在 Direct1to1+零偏移）
+            else if (ReferenceEquals(hand.originalParent, null))
+                hand.transform.SetParent(null, true);
             if (hand.controller != null)
             {
                 hand.controller.currentMode = hand.userMode;
                 hand.controller.verticalOffset = hand.userVerticalOffset;
                 hand.controller.directOffset = hand.userDirectOffset;
             }
+
+            // 只恢复这次接管前正在工作的追踪组件。
+            foreach (var driver in hand.suspendedDrivers)
+                if (driver != null)
+                    driver.enabled = true;
+            hand.suspendedDrivers.Clear();
         }
 
-        /// <summary>
-        /// 主循环：分配任务并更新双手运动
-        /// 使用 Update 而非 LateUpdate，确保手位置在 RayController 射线检测之前更新
-        /// </summary>
         private bool isPaused = false;
         private Vector3 leftPausePosition;
         private Quaternion leftPauseRotation;
@@ -325,8 +293,8 @@ namespace OsuVR
                 rightPauseRotation = rightHand.transform.rotation;
             }
 
-            RestoreHandForPlayerControl(leftHand);
-            RestoreHandForPlayerControl(rightHand);
+            RestoreHand(leftHand);
+            RestoreHand(rightHand);
             Debug.Log("[AutoPlayManager] 暂停 → 手柄已还给玩家");
         }
 
@@ -339,142 +307,61 @@ namespace OsuVR
             if (!isPaused)
                 return;
             isPaused = false;
-            TakeOverHand(leftHand, leftPausePosition, leftPauseRotation);
-            TakeOverHand(rightHand, rightPausePosition, rightPauseRotation);
+            ResumeHand(leftHand, leftPausePosition, leftPauseRotation);
+            ResumeHand(rightHand, rightPausePosition, rightPauseRotation);
             Debug.Log("[AutoPlayManager] 恢复 → 手柄已重新接管，位置已还原到暂停时");
         }
 
-        /// <summary>
-        /// 临时恢复：启用 XR 追踪组件，还原父子关系
-        /// 保持射线的偏转方向和正常游玩一致（verticalOffset, directOffset）
-        /// </summary>
-        private void RestoreHandForPlayerControl(AutoHand hand)
+        private void ResumeHand(AutoHand hand, Vector3 position, Quaternion rotation)
         {
-            if (hand == null || hand.transform == null || hand.transform.Equals(null))
+            if (hand == null || hand.transform == null || hand.controller == null)
                 return;
 
-            // 还原父子关系
-            if (hand.originalParent != null && !hand.originalParent.Equals(null))
-            {
-                hand.transform.SetParent(hand.originalParent, true);
-                hand.transform.localPosition = Vector3.zero;
-                hand.transform.localRotation = Quaternion.identity;
-            }
-
-            // 重新启用 XR 追踪组件
-            foreach (var c in hand.disabledComponents)
-            {
-                if (c != null)
-                    c.enabled = true;
-            }
-
-            // 恢复用户原始的射线偏转设置
-            if (hand.controller != null)
-            {
-                hand.controller.currentMode = hand.userMode;
-                hand.controller.verticalOffset = hand.userVerticalOffset;
-                hand.controller.directOffset = hand.userDirectOffset;
-            }
+            TakeOverHand(hand);
+            hand.transform.SetPositionAndRotation(position, rotation);
+            hand.lastValidAimPos = position;
         }
 
-        /// <summary>
-        /// 重新接管：禁用 XR 追踪组件，移到临时容器，切换到 Auto 模式
-        /// 立即将手柄设回暂停时保存的位置，防止倒计时期间 miss
-        /// </summary>
-        private void TakeOverHand(AutoHand hand, Vector3 savedPosition, Quaternion savedRotation)
+        private void TakeOverHand(AutoHand hand, bool keepWorldPose = false)
         {
-            if (hand == null || hand.transform == null || hand.transform.Equals(null))
+            if (hand == null || hand.transform == null || hand.controller == null)
                 return;
 
-            // 确保 _tempRoot 存在
-            if (_tempRoot == null || _tempRoot.Equals(null))
+            // 重试可能发生在接管期间，此时必须保留第一次接管前的状态。
+            // 从暂停恢复时则重新读取玩家在菜单里调过的偏移。
+            var ray = hand.controller;
+            if (!hand.isControlled)
             {
+                hand.isControlled = true;
+                hand.originalParent = hand.transform.parent;
+                hand.userMode = ray.currentMode;
+                hand.userVerticalOffset = ray.verticalOffset;
+                hand.userDirectOffset = ray.directOffset;
+
+                // 兼容使用旧版 XRI 控制器的预制体，只接管正在驱动位姿的组件。
+                var drivers = hand.suspendedDrivers;
+                ray.GetComponents(drivers);
+                drivers.RemoveAll(driver =>
+                    !(driver is TrackedPoseDriver || driver is ActionBasedController)
+                    || !driver.enabled
+                );
+                foreach (var driver in drivers)
+                    driver.enabled = false;
+            }
+
+            if (_tempRoot == null)
                 _tempRoot = new GameObject("[AutoPlay_Temp_Hands]");
-                _tempRoot.transform.position = Vector3.zero;
-                _tempRoot.transform.rotation = Quaternion.identity;
-            }
-
-            // 先禁用 XR 追踪组件（必须在移到临时容器之前，防止 XR 覆盖位置）
-            hand.disabledComponents.Clear();
-            foreach (var d in hand.transform.GetComponents<TrackedPoseDriver>())
-            {
-                d.enabled = false;
-                hand.disabledComponents.Add(d);
-            }
-            foreach (var c in hand.transform.GetComponents<ActionBasedController>())
-            {
-                c.enabled = false;
-                hand.disabledComponents.Add(c);
-            }
-
-            // 移回临时容器
-            if (_tempRoot != null)
-            {
-                hand.transform.SetParent(_tempRoot.transform, false);
-            }
-
-            // 立即将手柄设回暂停时的位置（防止 3 秒倒计时期间 miss）
-            hand.transform.position = savedPosition;
-            hand.transform.rotation = savedRotation;
-            hand.lastValidAimPos = savedPosition;
-
-            // 切换到 Auto 模式
-            if (hand.controller != null)
-            {
-                hand.controller.currentMode = RayController.ControlMode.Direct1to1;
-                hand.controller.verticalOffset = 0f;
-                hand.controller.directOffset = Vector3.zero;
-            }
-        }
-
-        /// <summary>
-        /// 重试时接管手柄：不需要还原暂停位置，Auto 会从初始位置重新计算
-        /// 确保 _tempRoot 存在（可能已被 OnDisable 销毁需要重建）
-        /// </summary>
-        private void TakeOverHandForRestart(AutoHand hand)
-        {
-            if (hand == null || hand.transform == null || hand.transform.Equals(null))
-                return;
-
-            // 确保 _tempRoot 存在
-            if (_tempRoot == null || _tempRoot.Equals(null))
-            {
-                _tempRoot = new GameObject("[AutoPlay_Temp_Hands]");
-                _tempRoot.transform.position = Vector3.zero;
-                _tempRoot.transform.rotation = Quaternion.identity;
-            }
-
-            // 先禁用 XR 追踪组件
-            hand.disabledComponents.Clear();
-            foreach (var d in hand.transform.GetComponents<TrackedPoseDriver>())
-            {
-                d.enabled = false;
-                hand.disabledComponents.Add(d);
-            }
-            foreach (var c in hand.transform.GetComponents<ActionBasedController>())
-            {
-                c.enabled = false;
-                hand.disabledComponents.Add(c);
-            }
-
-            // 移到临时容器
-            if (_tempRoot != null)
-            {
-                hand.transform.SetParent(_tempRoot.transform, false);
-            }
-
-            // 重试不需要还原暂停位置，Auto 会从休息位开始
-            // 切换到 Auto 模式
-            if (hand.controller != null)
-            {
-                hand.controller.currentMode = RayController.ControlMode.Direct1to1;
-                hand.controller.verticalOffset = 0f;
-                hand.controller.directOffset = Vector3.zero;
-            }
+            hand.transform.SetParent(_tempRoot.transform, keepWorldPose);
+            ray.currentMode = RayController.ControlMode.Direct1to1;
+            ray.verticalOffset = 0f;
+            ray.directOffset = Vector3.zero;
         }
 
         void Update()
         {
+            if (isPaused)
+                return;
+
             if (_cachedMainCam == null)
                 _cachedMainCam = Camera.main;
             if (
