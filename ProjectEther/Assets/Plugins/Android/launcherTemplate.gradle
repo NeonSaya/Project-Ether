@@ -1,38 +1,55 @@
 apply plugin: 'com.android.application'
+apply from: 'setupSymbols.gradle'
+apply from: '../shared/keepUnitySymbols.gradle'
 
 dependencies {
     implementation project(':unityLibrary')
     }
 
 android {
+    namespace "**NAMESPACE**"
     ndkPath "**NDKPATH**"
+    ndkVersion "**NDKVERSION**"
 
-    compileSdkVersion **APIVERSION**
-    buildToolsVersion '**BUILDTOOLS**'
+    compileSdk **APIVERSION**
+    buildToolsVersion = "**BUILDTOOLS**"
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_11
-        targetCompatibility JavaVersion.VERSION_11
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
     }
 
     defaultConfig {
-        minSdkVersion **MINSDKVERSION**
-        targetSdkVersion **TARGETSDKVERSION**
+        minSdk **MINSDK**
+        targetSdk **TARGETSDK**
         applicationId '**APPLICATIONID**'
         ndk {
             abiFilters **ABIFILTERS**
+            debugSymbolLevel **DEBUGSYMBOLLEVEL**
         }
         versionCode **VERSIONCODE**
         versionName '**VERSIONNAME**'
     }
 
-    aaptOptions {
+    androidResources {
         noCompress = **BUILTIN_NOCOMPRESS** + unityStreamingAssets.tokenize(', ')
         ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~"
     }**SIGN**
 
-    lintOptions {
+    lint {
         abortOnError false
+    }
+
+    // Oculus 和 OpenXR 可能同时提供加载器，每种架构只打包一份。
+    packaging {
+        jniLibs {
+            pickFirsts += [
+                'lib/arm64-v8a/libopenxr_loader.so',
+                'lib/armeabi-v7a/libopenxr_loader.so',
+                'lib/x86/libopenxr_loader.so',
+                'lib/x86_64/libopenxr_loader.so'
+            ]
+        }
     }
 
     buildTypes {
@@ -45,16 +62,7 @@ android {
             minifyEnabled **MINIFY_RELEASE**
             proguardFiles getDefaultProguardFile('proguard-android.txt')**SIGNCONFIG**
         }
-    }
-
-    packagingOptions {
-        pickFirst 'lib/arm64-v8a/libopenxr_loader.so'
-        pickFirst 'lib/armeabi-v7a/libopenxr_loader.so'
-        pickFirst 'lib/x86/libopenxr_loader.so'
-        pickFirst 'lib/x86_64/libopenxr_loader.so'
-    }
-
-    **PACKAGING_OPTIONS****PLAY_ASSET_PACKS****SPLITS**
+    }**PACKAGING****PLAY_ASSET_PACKS****SPLITS**
 **BUILT_APK_LOCATION**
     bundle {
         language {
@@ -66,5 +74,10 @@ android {
         abi {
             enableSplit = true
         }
+        texture {
+            enableSplit = true
+        }
     }
+
+	**GOOGLE_PLAY_DEPENDENCIES**
 }**SPLITS_VERSION_CODE****LAUNCHER_SOURCE_BUILD_SETUP**
