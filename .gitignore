@@ -63,3 +63,6 @@ ProjectEther_CrashLog.txt
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Local Unity MCP configuration and editor helpers
+/ProjectEther/.ai-game-dev/
