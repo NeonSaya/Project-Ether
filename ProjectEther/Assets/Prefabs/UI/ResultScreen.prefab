@@ -1191,19 +1191,12 @@ MonoBehaviour:
   buttonRetry: {fileID: 1944341858011644262}
   buttonBackToMenu: {fileID: 9146085363564689359}
   buttonWatchReplay: {fileID: 0}
-  scoreScrollSpeed: 8000
-  rankAppearDelay: 1.5
-  fadeDuration: 0.5
-  panelScaleDuration: 0.3
-  scaleCurve:
-    serializedVersion: 2
-    m_Curve: []
-    m_PreInfinity: 2
-    m_PostInfinity: 2
-    m_RotationOrder: 4
-  rankPunchScale: 1.3
-  rankPunchDuration: 0.3
-  rankGlowColor: {r: 1, g: 0.92156863, b: 0.015686275, a: 1}
+  scoreAnimDuration: 0.52
+  rankAppearDelay: 0.05
+  fadeDuration: 0.32
+  statAnimDuration: 0.12
+  statDelay: 0.035
+  rankRevealDuration: 0.24
   fullComboEffect: {fileID: 0}
   fullComboParticles: {fileID: 0}
   resultAppearSound: {fileID: 0}

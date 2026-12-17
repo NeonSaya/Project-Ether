@@ -1,6 +1,6 @@
 using System.Collections.Generic;
-using UnityEngine.Rendering;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace OsuVR
 {
@@ -25,26 +25,43 @@ namespace OsuVR
         /// - Body 材质 (霸体写入): StencilComp = Always, StencilOp = Replace
         /// - Border 材质 (避让读取): StencilComp = NotEqual, StencilOp = Keep
         /// </remarks>
-        public static (Mesh border, Mesh body, Material borderMaterial, Material bodyMaterial) GeneratePhysicalSlider(
+        public static (
+            Mesh border,
+            Mesh body,
+            Material borderMaterial,
+            Material bodyMaterial
+        ) GeneratePhysicalSlider(
             List<Vector3> worldPathPoints,
             float radius,
             float borderThickness,
             Color borderColor,
             Color bodyColor,
-            int stencilID)
+            int stencilID
+        )
         {
             // 1. 生成网格
             // 边框网格半径 = 半径 + 厚度
-            Mesh border = BuildSausageMesh(worldPathPoints, radius + borderThickness, "Slider_Border");
+            Mesh border = BuildSausageMesh(
+                worldPathPoints,
+                radius + borderThickness,
+                "Slider_Border"
+            );
             // 本体网格半径 = 半径
             Mesh body = BuildSausageMesh(worldPathPoints, radius, "Slider_Body");
 
             // 2. 查找并创建材质
             Shader osuShader = Shader.Find(SHADER_NAME);
-            if (osuShader == null) osuShader = Shader.Find("Universal Render Pipeline/Lit");
-            if (osuShader == null) osuShader = Shader.Find("Universal Render Pipeline/Unlit");
-            if (osuShader == null) osuShader = Shader.Find("Standard");
-            if (osuShader == null) { Debug.LogError("[SliderMeshGenerator] 所有 Shader 均不可用!"); return (null, null, null, null); }
+            if (osuShader == null)
+                osuShader = Shader.Find("Universal Render Pipeline/Lit");
+            if (osuShader == null)
+                osuShader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (osuShader == null)
+                osuShader = Shader.Find("Standard");
+            if (osuShader == null)
+            {
+                Debug.LogError("[SliderMeshGenerator] 所有 Shader 均不可用!");
+                return (null, null, null, null);
+            }
 
             // ---------------------------------------------------------
             // 机制3: 滑条自我交叉防重叠 (Stencil Buffer)
@@ -90,6 +107,12 @@ namespace OsuVR
         private static Mesh BuildSausageMesh(List<Vector3> path, float w, string name)
         {
             Mesh m = new Mesh { name = name };
+            // 空路径/未初始化路径守卫：避免 NRE 与 0 顶点空网格导致的 MeshCollider 静默失效
+            if (path == null || path.Count == 0)
+            {
+                Debug.LogWarning("[SliderMeshGenerator] 路径为空，返回空网格");
+                return m;
+            }
             m.indexFormat = IndexFormat.UInt32;
             List<Vector3> v = new List<Vector3>();
             List<int> t = new List<int>();
@@ -130,8 +153,12 @@ namespace OsuVR
                     v.Add(next + side * w);
 
                     // 构建两个三角形组成矩形
-                    t.Add(b); t.Add(b + 2); t.Add(b + 1);
-                    t.Add(b + 1); t.Add(b + 2); t.Add(b + 3);
+                    t.Add(b);
+                    t.Add(b + 2);
+                    t.Add(b + 1);
+                    t.Add(b + 1);
+                    t.Add(b + 2);
+                    t.Add(b + 3);
                 }
             }
             m.SetVertices(v);

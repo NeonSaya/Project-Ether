@@ -1,9 +1,9 @@
 using System.Collections.Generic;
+using System.Globalization;
+using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
-using TMPro;
-using UnityEngine.XR;
 
 namespace OsuVR
 {
@@ -50,16 +50,42 @@ namespace OsuVR
 
         private List<BeatmapSet> beatmapSets = new List<BeatmapSet>();
         private BeatmapSet selectedSet;
+        private Texture2D _runtimeBgTexture; // 运行时加载的背景纹理（负责销毁）
         private BeatmapMetadata selectedDifficulty;
-        
+        private SongPreviewPlayer songPreviewPlayer;
+
         private bool isModPanelActive = false;
-        private readonly Dictionary<ModType, Image> generatedModImages = new Dictionary<ModType, Image>();
+        private readonly Dictionary<ModType, Image> generatedModImages =
+            new Dictionary<ModType, Image>();
 
         private TextMeshProUGUI toggleModsButtonText;
         private ScrollRect cachedScrollRect;
         private List<GameObject> difficultyButtons = new List<GameObject>();
         private readonly List<SongItemView> songItemViews = new List<SongItemView>();
         private SongItemView currentSelectedView = null;
+        private bool songListInitialized;
+        private bool restoringScrollPosition;
+        private float pendingScrollPosition;
+        private bool selectionHiddenByQuery;
+        private SongFavoritesStore favoritesStore;
+        private SongSelectionView libraryView;
+        private bool refreshQueryOnEnable;
+        private string runtimeBackgroundPath;
+
+        public SongLibraryQuery LibraryQuery
+        {
+            get
+            {
+                EnsureGameContext();
+                return GameContext.Instance.SongSelectionQuery;
+            }
+        }
+
+        private SongFavoritesStore Favorites =>
+            favoritesStore ??= new SongFavoritesStore(
+                BeatmapImporter.SongsDirectory,
+                System.IO.Path.Combine(Application.persistentDataPath, "song_favorites.json")
+            );
 
         [Header("滚动按钮")]
         public Button scrollUpButton;
@@ -70,21 +96,26 @@ namespace OsuVR
         {
             AutoAttachLocalizedTexts();
             Debug.Log($"[SimpleSongSelection] 歌曲文件夹: {BeatmapImporter.SongsDirectory}");
+            // Android: 拉取 Java 侧可能未送达的导入结果（Activity 重建/Unity 重启兜底），
+            // 内部会触发解压；随后 ImportNewOszFiles 再扫一遍剩余 .osz
+            BeatmapImporter.PullPendingImports();
             BeatmapImporter.ImportNewOszFiles();
-            
-            if (listContent != null)
-            {
-                cachedScrollRect = listContent.GetComponentInParent<ScrollRect>();
-            }
-            
-            RefreshSongList();
-            GenerateModButtons();
 
             SetupButtonReferences();
+            EnsureGameContext();
+            libraryView =
+                GetComponent<SongSelectionView>() ?? gameObject.AddComponent<SongSelectionView>();
+            libraryView.Build(this);
+            RefreshSongList();
+            BeatmapImporter.HasNewImport = false;
+            GenerateModButtons();
+
             SetupButtonListeners();
 
-            if (modPanel != null) modPanel.SetActive(false);
-            if (infoPanel != null) infoPanel.SetActive(true);
+            if (modPanel != null)
+                modPanel.SetActive(false);
+            if (infoPanel != null)
+                infoPanel.SetActive(true);
             isModPanelActive = false;
 
             UpdateToggleModsButtonText();
@@ -94,6 +125,9 @@ namespace OsuVR
         void OnEnable()
         {
             LocalizationManager.OnLanguageChanged += OnLanguageChanged;
+            // 首次启用时由 Start 统一导入和建表，避免在引用接线前重复刷新。
+            if (!songListInitialized)
+                return;
 
             // 从设置返回时，检测是否有新歌曲导入并刷新列表
             if (BeatmapImporter.HasNewImport)
@@ -103,11 +137,101 @@ namespace OsuVR
                 RefreshSongList();
                 Debug.Log("[SimpleSongSelection] 检测到新导入，歌曲列表已刷新");
             }
+            else if (refreshQueryOnEnable)
+            {
+                ApplyLibraryQuery(true);
+            }
+            else if (selectedDifficulty != null)
+            {
+                PlaySelectedPreview();
+            }
+            refreshQueryOnEnable = false;
         }
 
         void OnDisable()
         {
+            string pending = libraryView?.TakePendingSearch();
+            if (pending != null && GameContext.Instance != null)
+            {
+                GameContext.Instance.SongSelectionQuery.SearchText = pending;
+                GameContext.Instance.SongSelectionScrollPosition = 1f;
+                pendingScrollPosition = 1f;
+                restoringScrollPosition = true;
+                refreshQueryOnEnable = true;
+            }
+            SaveSongSelectionState();
             LocalizationManager.OnLanguageChanged -= OnLanguageChanged;
+            if (songPreviewPlayer != null)
+                songPreviewPlayer.StopPreview();
+        }
+
+        void OnDestroy()
+        {
+            if (cachedScrollRect != null)
+                cachedScrollRect.onValueChanged.RemoveListener(OnSongListScrolled);
+        }
+
+        void LateUpdate()
+        {
+            if (!restoringScrollPosition)
+                return;
+
+            // 条目高度与 ContentSizeFitter 更新后再定位，避免首帧被布局重置到顶部。
+            Canvas.ForceUpdateCanvases();
+            if (listContent is RectTransform contentRect)
+                LayoutRebuilder.ForceRebuildLayoutImmediate(contentRect);
+            if (cachedScrollRect != null)
+            {
+                cachedScrollRect.StopMovement();
+                cachedScrollRect.verticalNormalizedPosition = pendingScrollPosition;
+            }
+            restoringScrollPosition = false;
+        }
+
+        private void CacheScrollRect()
+        {
+            var scrollRect = listContent.GetComponentInParent<ScrollRect>();
+            if (cachedScrollRect == scrollRect)
+                return;
+            if (cachedScrollRect != null)
+                cachedScrollRect.onValueChanged.RemoveListener(OnSongListScrolled);
+            cachedScrollRect = scrollRect;
+            if (cachedScrollRect != null)
+                cachedScrollRect.onValueChanged.AddListener(OnSongListScrolled);
+        }
+
+        private void OnSongListScrolled(Vector2 position)
+        {
+            if (songListInitialized && !restoringScrollPosition && GameContext.Instance != null)
+                GameContext.Instance.SongSelectionScrollPosition = Mathf.Clamp01(position.y);
+        }
+
+        private void SaveSongSelectionState()
+        {
+            if (!songListInitialized || GameContext.Instance == null)
+                return;
+
+            var context = GameContext.Instance;
+            if (!selectionHiddenByQuery)
+            {
+                context.SongSelectionBeatmapPath = selectedDifficulty?.OsuFilePath;
+                context.SongSelectionFolderPath = selectedSet?.FolderPath;
+            }
+            if (!restoringScrollPosition && cachedScrollRect != null)
+                context.SongSelectionScrollPosition = Mathf.Clamp01(
+                    cachedScrollRect.verticalNormalizedPosition
+                );
+        }
+
+        private void PlaySelectedPreview()
+        {
+            if (songPreviewPlayer == null)
+            {
+                songPreviewPlayer = GetComponent<SongPreviewPlayer>();
+                if (songPreviewPlayer == null)
+                    songPreviewPlayer = gameObject.AddComponent<SongPreviewPlayer>();
+            }
+            songPreviewPlayer.RequestPreview(selectedDifficulty);
         }
 
         private void AutoAttachLocalizedTexts()
@@ -125,12 +249,15 @@ namespace OsuVR
                 { "HP", "ui_hp" },
                 { "Length", "ui_length" },
                 { "Select a Beatmap", "ui_select_beatmap" },
-                { "CONFIRM MODS", "ui_confirm_mods" }
+                { "CONFIRM MODS", "ui_confirm_mods" },
             };
 
             foreach (var text in allTexts)
             {
-                if (mapping.TryGetValue(text.text, out string key))
+                // 曲目标题是动态内容，由选曲与语言刷新负责，不能被占位文案覆盖。
+                if (text == titleText)
+                    continue;
+                if (text.text != null && mapping.TryGetValue(text.text, out string key))
                 {
                     if (text.GetComponent<LocalizedText>() == null)
                     {
@@ -145,21 +272,31 @@ namespace OsuVR
         {
             UpdateToggleModsButtonText();
             UpdateModDisplay();
+            libraryView?.RefreshLanguage();
+            if (songListInitialized)
+            {
+                ApplyLibraryQuery(false);
+                return;
+            }
             if (selectedDifficulty != null)
             {
                 UpdateInfoPanel(selectedDifficulty);
+            }
+            else if (titleText != null)
+            {
+                titleText.text = LocalizationManager.GetText("ui_select_beatmap");
             }
             if (selectedSet != null)
             {
                 GenerateDifficultyButtons(selectedSet);
             }
-            
-            // Also update the list of songs if their titles/artists need updating
+
+            // 若歌名/艺术家文本需要更新，也一并刷新歌曲列表
             foreach (var view in songItemViews)
             {
                 if (view != null)
                 {
-                    // Force a UI refresh in the views
+                    // 强制刷新各列表项的 UI 显示
                     view.RefreshDisplay();
                 }
             }
@@ -170,17 +307,20 @@ namespace OsuVR
             if (openModButton == null)
             {
                 GameObject btnObj = GameObject.Find("Btn_ToggleMods");
-                if (btnObj != null) openModButton = btnObj.GetComponent<Button>();
+                if (btnObj != null)
+                    openModButton = btnObj.GetComponent<Button>();
             }
             if (backMenuButton == null)
             {
                 GameObject btnObj = GameObject.Find("Btn_Back");
-                if (btnObj != null) backMenuButton = btnObj.GetComponent<Button>();
+                if (btnObj != null)
+                    backMenuButton = btnObj.GetComponent<Button>();
             }
             if (playButton == null)
             {
                 GameObject btnObj = GameObject.Find("Btn_Play");
-                if (btnObj != null) playButton = btnObj.GetComponent<Button>();
+                if (btnObj != null)
+                    playButton = btnObj.GetComponent<Button>();
             }
 
             if (openModButton != null)
@@ -194,69 +334,53 @@ namespace OsuVR
             if (openModButton != null)
             {
                 openModButton.onClick.RemoveAllListeners();
-                openModButton.onClick.AddListener(ToggleModPanel);
+                MenuControlSound.Watch(openModButton, "Song/Mods");
+                openModButton.onClick.AddListener(OnModPanelClicked);
             }
             if (backMenuButton != null)
             {
                 backMenuButton.onClick.RemoveAllListeners();
+                MenuControlSound.Watch(backMenuButton, "Song/Back");
                 backMenuButton.onClick.AddListener(GoBack);
             }
             if (playButton != null)
             {
                 playButton.onClick.RemoveAllListeners();
+                MenuControlSound.Watch(playButton, "Song/Play");
                 playButton.onClick.AddListener(OnPlayButtonClicked);
             }
             if (scrollUpButton != null)
             {
                 scrollUpButton.onClick.RemoveAllListeners();
+                MenuControlSound.Button(scrollUpButton, MenuCue.Step);
                 scrollUpButton.onClick.AddListener(ScrollUp);
             }
             if (scrollDownButton != null)
             {
                 scrollDownButton.onClick.RemoveAllListeners();
+                MenuControlSound.Button(scrollDownButton, MenuCue.Step);
                 scrollDownButton.onClick.AddListener(ScrollDown);
             }
         }
 
         public void ScrollUp()
         {
-            if (cachedScrollRect == null) return;
-            cachedScrollRect.verticalNormalizedPosition += scrollAmount / 1000f;
-            cachedScrollRect.verticalNormalizedPosition = Mathf.Clamp01(cachedScrollRect.verticalNormalizedPosition);
+            if (cachedScrollRect == null)
+                return;
+            cachedScrollRect.verticalNormalizedPosition += scrollAmount / 1000f * 3f;
+            cachedScrollRect.verticalNormalizedPosition = Mathf.Clamp01(
+                cachedScrollRect.verticalNormalizedPosition
+            );
         }
 
         public void ScrollDown()
         {
-            if (cachedScrollRect == null) return;
-            cachedScrollRect.verticalNormalizedPosition -= scrollAmount / 1000f;
-            cachedScrollRect.verticalNormalizedPosition = Mathf.Clamp01(cachedScrollRect.verticalNormalizedPosition);
-        }
-
-        void Update()
-        {
-            HandleVRStickScroll();
-        }
-
-        void HandleVRStickScroll()
-        {
-            if (cachedScrollRect == null) return;
-
-            var rightHandDevices = new List<InputDevice>();
-            InputDevices.GetDevicesWithCharacteristics(
-                InputDeviceCharacteristics.Right | InputDeviceCharacteristics.Controller, 
-                rightHandDevices);
-
-            if (rightHandDevices.Count > 0)
-            {
-                if (rightHandDevices[0].TryGetFeatureValue(CommonUsages.primary2DAxis, out Vector2 stick))
-                {
-                    if (Mathf.Abs(stick.y) > 0.1f)
-                    {
-                        cachedScrollRect.verticalNormalizedPosition += stick.y * Time.deltaTime * 1.5f;
-                        cachedScrollRect.verticalNormalizedPosition = Mathf.Clamp01(cachedScrollRect.verticalNormalizedPosition);
-                    }
-                }
-            }
+            if (cachedScrollRect == null)
+                return;
+            cachedScrollRect.verticalNormalizedPosition -= scrollAmount / 1000f * 3f;
+            cachedScrollRect.verticalNormalizedPosition = Mathf.Clamp01(
+                cachedScrollRect.verticalNormalizedPosition
+            );
         }
 
         private void EnsureGameContext()
@@ -282,25 +406,77 @@ namespace OsuVR
                 return;
             }
 
+            RebuildSongList(SongMetaLoader.ScanSongFolderGrouped());
+        }
+
+        private void RebuildSongList(List<BeatmapSet> sets)
+        {
+            EnsureGameContext();
+            CacheScrollRect();
+            SaveSongSelectionState();
+            beatmapSets = sets;
+            RenderLibrary(false, true);
+        }
+
+        private void ApplyLibraryQuery(bool resetScroll)
+        {
+            if (!songListInitialized)
+                return;
+            SaveSongSelectionState();
+            RenderLibrary(resetScroll, false);
+        }
+
+        private void RenderLibrary(bool resetScroll, bool closeMods)
+        {
+            var context = GameContext.Instance;
+            string beatmapPath = context.SongSelectionBeatmapPath;
+            string folderPath = context.SongSelectionFolderPath;
+            pendingScrollPosition = resetScroll ? 1f : context.SongSelectionScrollPosition;
+            context.SongSelectionScrollPosition = pendingScrollPosition;
+            restoringScrollPosition = true;
+            selectionHiddenByQuery = false;
+
+            // 先用全库验证目标是否仍存在，筛选暂时隐藏曲目时保留它的恢复书签。
+            BeatmapMetadata remembered = null;
+            if (!string.IsNullOrEmpty(beatmapPath))
+            {
+                foreach (var set in beatmapSets)
+                {
+                    remembered = set.Difficulties.Find(diff => diff.OsuFilePath == beatmapPath);
+                    if (remembered == null && set.FolderPath == folderPath)
+                        remembered = set.GetDefaultDifficulty();
+                    if (remembered != null)
+                        break;
+                }
+            }
+            context.SongSelectionBeatmapPath = remembered?.OsuFilePath;
+            context.SongSelectionFolderPath = remembered?.FolderPath;
+            beatmapPath = remembered?.OsuFilePath;
+            folderPath = remembered?.FolderPath;
+
             foreach (Transform child in listContent)
             {
+                // Destroy 延迟到帧末，先停用旧条目，使本帧布局只计算新列表。
+                child.gameObject.SetActive(false);
                 Destroy(child.gameObject);
             }
 
             songItemViews.Clear();
             currentSelectedView = null;
 
-            beatmapSets = SongMetaLoader.ScanSongFolderGrouped();
+            songListInitialized = true;
+            bool originalLanguage =
+                SettingsManager.Instance != null
+                && SettingsManager.Instance.Settings != null
+                && SettingsManager.Instance.Settings.displayOriginalLanguage;
+            var visibleSets = LibraryQuery.Apply(beatmapSets, IsFavorite, originalLanguage);
 
             if (beatmapSets.Count == 0)
             {
                 Debug.LogWarning("[SimpleSongSelection] 未找到歌曲");
-                return;
             }
 
-            Debug.Log($"[SimpleSongSelection] 找到 {beatmapSets.Count} 个 BeatmapSet");
-
-            foreach (var set in beatmapSets)
+            foreach (var set in visibleSets)
             {
                 GameObject obj = Instantiate(songItemPrefab, listContent);
                 obj.transform.localScale = Vector3.one;
@@ -311,7 +487,16 @@ namespace OsuVR
                 if (view != null)
                 {
                     BeatmapMetadata defaultDiff = set.GetDefaultDifficulty();
-                    view.Setup(defaultDiff, set.Difficulties.Count, (meta) => OnBeatmapSetSelected(set));
+                    view.Setup(
+                        defaultDiff,
+                        set.Difficulties.Count,
+                        (meta) => OnBeatmapSetSelected(set)
+                    );
+                    view.ConfigureLibraryRow(
+                        IsFavorite(set.FolderPath),
+                        () => ToggleFavorite(set.FolderPath),
+                        titleText != null ? titleText.font : null
+                    );
                     songItemViews.Add(view);
                 }
                 else
@@ -319,28 +504,187 @@ namespace OsuVR
                     Debug.LogWarning($"[SimpleSongSelection] 预制体缺少 SongItemView 组件");
                 }
             }
+
+            libraryView?.RefreshLibrary(visibleSets.Count, beatmapSets.Count);
+            foreach (var set in visibleSets)
+            {
+                var difficulty = set.Difficulties.Find(diff => diff.OsuFilePath == beatmapPath);
+                if (difficulty == null && set.FolderPath == folderPath && folderPath != null)
+                    difficulty = set.GetDefaultDifficulty();
+                if (difficulty == null || string.IsNullOrEmpty(beatmapPath))
+                    continue;
+
+                SelectBeatmap(set, difficulty, false, closeMods);
+                return;
+            }
+
+            selectionHiddenByQuery = remembered != null;
+            ClearSelection();
+            SaveSongSelectionState();
+        }
+
+        public void SetSearch(string value)
+        {
+            libraryView?.TakePendingSearch();
+            LibraryQuery.SearchText = value ?? "";
+            ApplyLibraryQuery(true);
+        }
+
+        private void CommitPendingSearch()
+        {
+            string value = libraryView?.TakePendingSearch();
+            if (value != null)
+                LibraryQuery.SearchText = value;
+        }
+
+        public void SetSort(SongSortMode mode, bool descending)
+        {
+            CommitPendingSearch();
+            LibraryQuery.SortMode = mode;
+            LibraryQuery.Descending = descending;
+            ApplyLibraryQuery(true);
+        }
+
+        public void SetFavoritesOnly(bool value)
+        {
+            CommitPendingSearch();
+            LibraryQuery.FavoritesOnly = value;
+            ApplyLibraryQuery(true);
+        }
+
+        public void SetBpmRange(SongBpmRange value)
+        {
+            CommitPendingSearch();
+            LibraryQuery.BpmRange = value;
+            ApplyLibraryQuery(true);
+        }
+
+        public void SetLengthRange(SongLengthRange value)
+        {
+            CommitPendingSearch();
+            LibraryQuery.LengthRange = value;
+            ApplyLibraryQuery(true);
+        }
+
+        public void SetApproachRange(SongApproachRange value)
+        {
+            CommitPendingSearch();
+            LibraryQuery.ApproachRange = value;
+            ApplyLibraryQuery(true);
+        }
+
+        public void ClearLibraryFilters()
+        {
+            libraryView?.TakePendingSearch();
+            LibraryQuery.ClearFilters();
+            ApplyLibraryQuery(true);
+        }
+
+        public bool IsFavorite(string folderPath) => Favorites.IsFavorite(folderPath);
+
+        public void ToggleSelectedFavorite()
+        {
+            if (selectedDifficulty != null)
+                ToggleFavorite(selectedDifficulty.FolderPath);
+        }
+
+        public void ToggleFavorite(string folderPath)
+        {
+            if (!Favorites.TryToggle(folderPath))
+            {
+                ShowToast(LocalizationManager.GetText("ui_library_favorite_failed"));
+                return;
+            }
+            MenuSounds.Play(
+                Favorites.IsFavorite(folderPath) ? MenuCue.Select : MenuCue.Deselect,
+                folderPath
+            );
+            if (LibraryQuery.FavoritesOnly)
+                ApplyLibraryQuery(false);
+            else
+            {
+                foreach (var view in songItemViews)
+                    if (view != null)
+                        view.SetFavorite(IsFavorite(view.Metadata.FolderPath));
+                libraryView?.RefreshSelected(selectedDifficulty);
+            }
         }
 
         void OnBeatmapSetSelected(BeatmapSet set)
         {
+            SelectBeatmap(set, set.GetDefaultDifficulty(), true);
+        }
+
+        private void SelectBeatmap(
+            BeatmapSet set,
+            BeatmapMetadata difficulty,
+            bool playSound,
+            bool closeMods = true
+        )
+        {
+            selectionHiddenByQuery = false;
             selectedSet = set;
-            selectedDifficulty = set.GetDefaultDifficulty();
+            selectedDifficulty = difficulty;
+            PlaySelectedPreview();
 
             UpdateSelectionHighlight(set);
 
-            Debug.Log($"[SimpleSongSelection] 选中 BeatmapSet: {set.Title} ({set.Difficulties.Count} 个难度)");
+            Debug.Log(
+                $"[SimpleSongSelection] 选中 BeatmapSet: {set.Title} ({set.Difficulties.Count} 个难度)"
+            );
 
-            if (sfxSource != null && selectSound != null)
-                sfxSource.PlayOneShot(selectSound);
+            if (playSound)
+                MenuSounds.Play(MenuCue.Select, set.FolderPath, selectSound);
 
-            LoadBackgroundImage(set.BackgroundPath);
+            if (
+                closeMods
+                || runtimeBackgroundPath != set.BackgroundPath
+                || _runtimeBgTexture == null
+            )
+                LoadBackgroundImage(set.BackgroundPath);
             UpdateInfoPanel(selectedDifficulty);
             GenerateDifficultyButtons(set);
+            if (playButton != null)
+                playButton.interactable = true;
+            SaveSongSelectionState();
 
-            if (isModPanelActive)
+            if (isModPanelActive && closeMods)
             {
                 ToggleModPanel();
             }
+        }
+
+        private void ClearSelection()
+        {
+            selectedSet = null;
+            selectedDifficulty = null;
+            ClearDifficultyButtons();
+            if (songPreviewPlayer != null)
+                songPreviewPlayer.StopPreview();
+            LoadBackgroundImage(null);
+            if (backgroundImage != null)
+                backgroundImage.texture = null;
+            if (playButton != null)
+                playButton.interactable = false;
+            if (titleText != null)
+                titleText.text = LocalizationManager.GetText("ui_select_beatmap");
+            foreach (
+                var text in new[]
+                {
+                    artistText,
+                    csText,
+                    arText,
+                    odText,
+                    hpText,
+                    lengthText,
+                    difficultyText,
+                }
+            )
+            {
+                if (text != null)
+                    text.text = "-";
+            }
+            libraryView?.RefreshSelected(null);
         }
 
         void UpdateSelectionHighlight(BeatmapSet set)
@@ -352,7 +696,7 @@ namespace OsuVR
 
             foreach (var view in songItemViews)
             {
-                if (view.Metadata != null && view.Metadata.Title == set.Title && view.Metadata.Artist == set.Artist)
+                if (view.Metadata != null && view.Metadata.FolderPath == set.FolderPath)
                 {
                     view.SetSelected(true);
                     currentSelectedView = view;
@@ -363,13 +707,31 @@ namespace OsuVR
 
         void LoadBackgroundImage(string backgroundPath)
         {
-            if (backgroundImage == null) return;
+            if (libraryView != null && libraryView.HasFullBackground)
+            {
+                runtimeBackgroundPath = backgroundPath;
+                libraryView.SetBackground(backgroundPath);
+                return;
+            }
+            if (backgroundImage == null)
+                return;
+            runtimeBackgroundPath = backgroundPath;
+
+            // 释放上一张运行时背景纹理，防止浏览谱面时显存无限泄漏（一体机 OOM）
+            if (_runtimeBgTexture != null)
+            {
+                Destroy(_runtimeBgTexture);
+                _runtimeBgTexture = null;
+            }
 
             Texture2D bgTex = SongMetaLoader.LoadBackground(backgroundPath);
             if (bgTex != null)
             {
+                _runtimeBgTexture = bgTex;
                 backgroundImage.texture = bgTex;
                 backgroundImage.color = new Color(1f, 1f, 1f, 0.12f);
+                if (libraryView != null)
+                    backgroundImage.color = new Color(1f, 1f, 1f, 0.23f);
                 backgroundImage.gameObject.SetActive(true);
             }
             else
@@ -380,13 +742,10 @@ namespace OsuVR
 
         void GenerateDifficultyButtons(BeatmapSet set)
         {
-            if (difficultyDropdownContainer == null) return;
+            if (difficultyDropdownContainer == null)
+                return;
 
-            foreach (var btn in difficultyButtons)
-            {
-                if (btn != null) Destroy(btn);
-            }
-            difficultyButtons.Clear();
+            ClearDifficultyButtons();
 
             foreach (var diff in set.Difficulties)
             {
@@ -400,7 +759,7 @@ namespace OsuVR
                 img.color = GetDifficultyColor(diff.OverallDifficulty);
 
                 Button btn = btnObj.AddComponent<Button>();
-                
+
                 GameObject textObj = new GameObject("Text");
                 textObj.transform.SetParent(btnObj.transform, false);
                 RectTransform textRt = textObj.AddComponent<RectTransform>();
@@ -410,37 +769,66 @@ namespace OsuVR
                 textRt.offsetMin = new Vector2(4, 2);
                 textRt.offsetMax = new Vector2(-4, -2);
                 TextMeshProUGUI tmp = textObj.AddComponent<TextMeshProUGUI>();
-                tmp.text = string.IsNullOrEmpty(diff.Version) ? LocalizationManager.GetText("ui_normal") : diff.Version;
+                tmp.text = string.IsNullOrEmpty(diff.Version)
+                    ? LocalizationManager.GetText("ui_normal")
+                    : diff.Version;
                 tmp.fontSize = 12;
                 tmp.alignment = TextAlignmentOptions.Center;
                 tmp.color = Color.white;
 
                 BeatmapMetadata capturedDiff = diff;
+                MenuControlSound.Watch(btn, diff.OsuFilePath);
                 btn.onClick.AddListener(() => OnDifficultySelected(capturedDiff));
 
                 difficultyButtons.Add(btnObj);
+                libraryView?.ConfigureDifficulty(btn, diff == selectedDifficulty);
             }
 
-            LayoutRebuilder.ForceRebuildLayoutImmediate(difficultyDropdownContainer as RectTransform);
+            LayoutRebuilder.ForceRebuildLayoutImmediate(
+                difficultyDropdownContainer as RectTransform
+            );
+        }
+
+        private void ClearDifficultyButtons()
+        {
+            foreach (var btn in difficultyButtons)
+            {
+                if (btn != null)
+                {
+                    btn.SetActive(false);
+                    Destroy(btn);
+                }
+            }
+            difficultyButtons.Clear();
         }
 
         void OnDifficultySelected(BeatmapMetadata diff)
         {
             selectedDifficulty = diff;
+            PlaySelectedPreview();
             Debug.Log($"[SimpleSongSelection] 切换难度: {diff.Version}");
             UpdateInfoPanel(diff);
-            UpdateStatsWithMods();
+            SaveSongSelectionState();
+            if (libraryView != null && selectedSet != null)
+                for (int i = 0; i < difficultyButtons.Count; i++)
+                    libraryView.ConfigureDifficulty(
+                        difficultyButtons[i].GetComponent<Button>(),
+                        selectedSet.Difficulties[i] == diff
+                    );
 
-            if (sfxSource != null && selectSound != null)
-                sfxSource.PlayOneShot(selectSound);
+            MenuSounds.Play(MenuCue.Select, diff.OsuFilePath, selectSound);
         }
 
         Color GetDifficultyColor(float od)
         {
-            if (od < 3) return new Color(0.4f, 0.8f, 0.4f);
-            if (od < 5) return new Color(0.6f, 0.8f, 0.3f);
-            if (od < 6.5f) return new Color(0.9f, 0.7f, 0.2f);
-            if (od < 8) return new Color(1f, 0.5f, 0.3f);
+            if (od < 3)
+                return new Color(0.4f, 0.8f, 0.4f);
+            if (od < 5)
+                return new Color(0.6f, 0.8f, 0.3f);
+            if (od < 6.5f)
+                return new Color(0.9f, 0.7f, 0.2f);
+            if (od < 8)
+                return new Color(1f, 0.5f, 0.3f);
             return new Color(1f, 0.3f, 0.4f);
         }
 
@@ -455,7 +843,9 @@ namespace OsuVR
             if (titleText != null)
             {
                 string displayTitle = mapData.GetDisplayTitle(useOriginalLanguage);
-                titleText.text = string.IsNullOrEmpty(displayTitle) ? LocalizationManager.GetText("ui_unknown_title") : displayTitle;
+                titleText.text = string.IsNullOrEmpty(displayTitle)
+                    ? LocalizationManager.GetText("ui_unknown_title")
+                    : displayTitle;
             }
 
             if (artistText != null)
@@ -466,26 +856,6 @@ namespace OsuVR
 
             try
             {
-                if (csText != null)
-                {
-                    csText.text = mapData.CircleSize.ToString("F1");
-                }
-
-                if (arText != null)
-                {
-                    arText.text = mapData.ApproachRate.ToString("F1");
-                }
-
-                if (odText != null)
-                {
-                    odText.text = mapData.OverallDifficulty.ToString("F1");
-                }
-
-                if (hpText != null)
-                {
-                    hpText.text = mapData.HPDrainRate.ToString("F1");
-                }
-
                 if (lengthText != null)
                 {
                     lengthText.text = mapData.GetDisplayLength();
@@ -493,56 +863,45 @@ namespace OsuVR
 
                 if (difficultyText != null)
                 {
-                    string diffName = string.IsNullOrEmpty(mapData.Version) ? LocalizationManager.GetText("ui_normal") : mapData.Version;
-                    difficultyText.text = $"{diffName} ▼";
+                    string diffName = string.IsNullOrEmpty(mapData.Version)
+                        ? LocalizationManager.GetText("ui_normal")
+                        : mapData.Version;
+                    difficultyText.text = diffName;
                 }
+
+                // 切歌、切难度和语言刷新都重新应用 Mod，避免基础数值覆盖等效 AR。
+                UpdateStatsWithMods();
             }
             catch (System.Exception e)
             {
                 Debug.LogWarning($"[SimpleSongSelection] 更新四维数据失败: {e.Message}");
-                
-                if (csText != null) csText.text = "-";
-                if (arText != null) arText.text = "-";
-                if (odText != null) odText.text = "-";
-                if (hpText != null) hpText.text = "-";
-                if (lengthText != null) lengthText.text = "-";
+
+                if (csText != null)
+                    csText.text = "-";
+                if (arText != null)
+                    arText.text = "-";
+                if (odText != null)
+                    odText.text = "-";
+                if (hpText != null)
+                    hpText.text = "-";
+                if (lengthText != null)
+                    lengthText.text = "-";
             }
+            libraryView?.RefreshSelected(mapData);
         }
 
         void UpdateStatsWithMods()
         {
-            if (selectedDifficulty == null) return;
+            if (selectedDifficulty == null)
+                return;
 
             EnsureGameContext();
             var mods = GameContext.Instance.SelectedMods;
+            var effects = new ModEffectsApplier(mods);
 
-            float origCs = selectedDifficulty.CircleSize;
             float origAr = selectedDifficulty.ApproachRate;
-            float origOd = selectedDifficulty.OverallDifficulty;
-            float origHp = selectedDifficulty.HPDrainRate;
-
-            float cs = origCs;
-            float ar = origAr;
-            float od = origOd;
-            float hp = origHp;
-
-            bool hasHR = mods.HasMod(ModType.HardRock);
-            bool hasEZ = mods.HasMod(ModType.Easy);
-
-            if (hasHR)
-            {
-                cs = Mathf.Min(cs * 1.3f, 10f);
-                ar = Mathf.Min(ar * 1.4f, 10f);
-                od = Mathf.Min(od * 1.4f, 10f);
-                hp = Mathf.Min(hp * 1.4f, 10f);
-            }
-            else if (hasEZ)
-            {
-                cs = cs * 0.5f;
-                ar = ar * 0.5f;
-                od = od * 0.5f;
-                hp = hp * 0.5f;
-            }
+            float ar = effects.GetEffectiveAR(origAr);
+            float cs = effects.GetModifiedCS(selectedDifficulty.CircleSize);
 
             Color normalColor = Color.white;
             Color increasedColor = new Color(1f, 0.5f, 0.5f);
@@ -552,23 +911,34 @@ namespace OsuVR
             {
                 if (csText != null)
                 {
-                    csText.text = cs.ToString("F1");
-                    csText.color = hasHR ? increasedColor : (hasEZ ? decreasedColor : normalColor);
+                    csText.text = cs.ToString("F1", CultureInfo.InvariantCulture);
+                    csText.color =
+                        effects.IsHardRock ? increasedColor
+                        : mods.HasMod(ModType.Easy) ? decreasedColor
+                        : normalColor;
                 }
                 if (arText != null)
                 {
-                    arText.text = ar.ToString("F1");
-                    arText.color = hasHR ? increasedColor : (hasEZ ? decreasedColor : normalColor);
+                    arText.text = ar.ToString("F1", CultureInfo.InvariantCulture);
+                    arText.color = Mathf.Approximately(ar, origAr)
+                        ? normalColor
+                        : (ar > origAr ? increasedColor : decreasedColor);
                 }
                 if (odText != null)
                 {
-                    odText.text = od.ToString("F1");
-                    odText.color = hasHR ? increasedColor : (hasEZ ? decreasedColor : normalColor);
+                    odText.text = selectedDifficulty.OverallDifficulty.ToString(
+                        "F1",
+                        CultureInfo.InvariantCulture
+                    );
+                    odText.color = normalColor;
                 }
                 if (hpText != null)
                 {
-                    hpText.text = hp.ToString("F1");
-                    hpText.color = hasHR ? increasedColor : (hasEZ ? decreasedColor : normalColor);
+                    hpText.text = selectedDifficulty.HPDrainRate.ToString(
+                        "F1",
+                        CultureInfo.InvariantCulture
+                    );
+                    hpText.color = normalColor;
                 }
             }
             catch (System.Exception e)
@@ -579,20 +949,21 @@ namespace OsuVR
 
         void GenerateModButtons()
         {
-            if (modButtonContainer == null || modButtonPrefab == null) return;
+            if (modButtonContainer == null || modButtonPrefab == null)
+                return;
 
             foreach (Transform child in modButtonContainer)
             {
                 Destroy(child.gameObject);
             }
-            
+
             generatedModImages.Clear();
 
             var allMods = ModDatabase.GetAllMods();
             foreach (var modInfo in allMods)
             {
                 GameObject btnObj = Instantiate(modButtonPrefab, modButtonContainer);
-                
+
                 RectTransform rt = btnObj.GetComponent<RectTransform>();
                 if (rt != null)
                 {
@@ -615,10 +986,14 @@ namespace OsuVR
                 }
 
                 controller.Initialize(modInfo, isSelected);
+                var button = btnObj.GetComponent<Button>();
+                if (button != null)
+                    MenuControlSound.Watch(button, modInfo.shortName);
                 controller.OnModClicked += ToggleMod;
 
                 var img = btnObj.GetComponent<Image>();
-                if (img != null) generatedModImages[modInfo.type] = img;
+                if (img != null)
+                    generatedModImages[modInfo.type] = img;
             }
 
             UpdateModDisplay();
@@ -627,7 +1002,12 @@ namespace OsuVR
         void ToggleMod(ModType modType)
         {
             EnsureGameContext();
-            GameContext.Instance.SelectedMods.ToggleMod(modType);
+            var mods = GameContext.Instance.SelectedMods;
+            bool wasSelected = mods.HasMod(modType);
+            mods.ToggleMod(modType);
+            bool selected = mods.HasMod(modType);
+            if (wasSelected != selected)
+                MenuSounds.Play(selected ? MenuCue.Select : MenuCue.Deselect, modType.ToString());
             UpdateModDisplay();
         }
 
@@ -636,32 +1016,44 @@ namespace OsuVR
             EnsureGameContext();
 
             var mods = GameContext.Instance.SelectedMods;
+            var effects = new ModEffectsApplier(mods);
+            float mult = effects.ScoreMultiplierForCalculation;
+            string multiplier = mult.ToString("F2", CultureInfo.InvariantCulture) + "x";
+            string modString = mods.GetModString();
+            string autoStatus = effects.IsAutoPlay
+                ? LocalizationManager.GetText("ui_library_auto_unranked")
+                : null;
 
             if (multiplierText != null)
             {
-                float mult = mods.GetTotalScoreMultiplier();
-                multiplierText.text = $"{mult:F2}x";
-                multiplierText.color = mult >= 1f ? new Color(0.4f, 1f, 0.6f) : new Color(1f, 0.5f, 0.4f);
+                multiplierText.text = multiplier;
+                multiplierText.color =
+                    effects.IsAutoPlay || mult > 1f ? MainMenuStyle.Cyan
+                    : mult < 1f ? MainMenuStyle.Rose
+                    : MainMenuStyle.Foreground;
             }
 
             if (activeModsText != null)
             {
-                string modStr = mods.GetModString();
-                activeModsText.text = string.IsNullOrEmpty(modStr) ? LocalizationManager.GetText("ui_no_mod") : modStr;
+                activeModsText.text =
+                    autoStatus != null ? $"{modString}  ·  {autoStatus}"
+                    : string.IsNullOrEmpty(modString) ? LocalizationManager.GetText("ui_no_mod")
+                    : modString;
             }
 
-            string statusModStr = mods.GetModString();
             if (modStatusText != null)
             {
-                if (string.IsNullOrEmpty(statusModStr))
+                if (string.IsNullOrEmpty(modString))
                 {
                     modStatusText.text = "";
                     modStatusText.gameObject.SetActive(false);
                 }
                 else
                 {
-                    float mult = mods.GetTotalScoreMultiplier();
-                    modStatusText.text = $"{statusModStr} ({mult:F2}x)";
+                    modStatusText.text =
+                        autoStatus != null
+                            ? $"{modString} ({multiplier})  ·  {autoStatus}"
+                            : $"{modString} ({multiplier})";
                     modStatusText.gameObject.SetActive(true);
                 }
             }
@@ -684,15 +1076,30 @@ namespace OsuVR
                     {
                         img.color = inactiveColor;
                     }
+                    if (libraryView != null)
+                        libraryView.ConfigureMod(
+                            img.GetComponent<ModButtonController>(),
+                            type,
+                            isActive
+                        );
                 }
             }
 
             UpdateStatsWithMods();
         }
 
+        private void OnModPanelClicked()
+        {
+            if (infoPanel == null || modPanel == null)
+                return;
+            MenuSounds.Play(isModPanelActive ? MenuCue.Back : MenuCue.Open, "Song/Mods");
+            ToggleModPanel();
+        }
+
         public void ToggleModPanel()
         {
-            if (infoPanel == null || modPanel == null) return;
+            if (infoPanel == null || modPanel == null)
+                return;
 
             isModPanelActive = !isModPanelActive;
 
@@ -700,18 +1107,21 @@ namespace OsuVR
             {
                 infoPanel.SetActive(false);
                 modPanel.SetActive(true);
-                
-                if (backMenuButton != null) backMenuButton.gameObject.SetActive(false);
+
+                if (backMenuButton != null)
+                    backMenuButton.gameObject.SetActive(false);
             }
             else
             {
                 modPanel.SetActive(false);
                 infoPanel.SetActive(true);
-                
-                if (backMenuButton != null) backMenuButton.gameObject.SetActive(true);
+
+                if (backMenuButton != null)
+                    backMenuButton.gameObject.SetActive(true);
             }
 
             UpdateToggleModsButtonText();
+            libraryView?.PanelChanged(isModPanelActive);
         }
 
         void UpdateToggleModsButtonText()
@@ -739,26 +1149,53 @@ namespace OsuVR
                 return;
             }
 
-            Debug.Log($"[SimpleSongSelection] 开始游玩: {selectedDifficulty.Title} [{selectedDifficulty.Version}]");
+            Debug.Log(
+                $"[SimpleSongSelection] 开始游玩: {selectedDifficulty.Title} [{selectedDifficulty.Version}]"
+            );
 
             EnsureGameContext();
-            
+
             GameContext.Instance.SelectedBeatmapPath = selectedDifficulty.OsuFilePath;
             GameContext.Instance.CurrentBeatmapPath = selectedDifficulty.OsuFilePath;
+            SaveSongSelectionState();
 
             if (Application.CanStreamedLevelBeLoaded(gameSceneName))
             {
+                MenuSounds.Play(MenuCue.Confirm, "Song/Play");
+                if (songPreviewPlayer != null)
+                    songPreviewPlayer.StopPreview();
                 VRSceneTransitionManager.Instance.TransitionToScene(gameSceneName);
             }
             else
             {
-                Debug.LogError($"[SimpleSongSelection] 无法加载场景！请确保 '{gameSceneName}' 已添加到 Build Settings！");
+                Debug.LogError(
+                    $"[SimpleSongSelection] 无法加载场景！请确保 '{gameSceneName}' 已添加到 Build Settings！"
+                );
             }
         }
 
         public void GoBack()
         {
+            MenuSounds.Play(MenuCue.Back, "Song/Back");
+            SaveSongSelectionState();
+            if (songPreviewPlayer != null)
+                songPreviewPlayer.StopPreview();
             VRSceneTransitionManager.Instance.TransitionToScene("MainMenuScene");
+        }
+
+        internal void OpenImportSettings()
+        {
+            var transition = VRSceneTransitionManager.Instance;
+            if (transition != null && transition.IsTransitioning)
+                return;
+
+            EnsureGameContext();
+            var context = GameContext.Instance;
+            context.OpenSettingsForImport = true;
+            if (transition != null)
+                transition.TransitionToScene(context.SettingsSceneName);
+            else
+                SceneManager.LoadScene(context.SettingsSceneName);
         }
 
         // ============================================================
@@ -779,6 +1216,9 @@ namespace OsuVR
 
                 var canvas = _toastObj.AddComponent<Canvas>();
                 canvas.renderMode = RenderMode.WorldSpace;
+                // 始终压在其它 UI 之上（主 UI 的 sortingOrder=100，场景切换遮罩=9999）
+                canvas.overrideSorting = true;
+                canvas.sortingOrder = 500;
                 var scaler = _toastObj.AddComponent<CanvasScaler>();
                 scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
                 scaler.dynamicPixelsPerUnit = 10f;
@@ -802,7 +1242,8 @@ namespace OsuVR
             text.color = new Color(1f, 0.85f, 0.3f, 1f);
             _toastObj.SetActive(true);
 
-            if (_toastCoroutine != null) StopCoroutine(_toastCoroutine);
+            if (_toastCoroutine != null)
+                StopCoroutine(_toastCoroutine);
             _toastCoroutine = StartCoroutine(ToastFadeOut(text, 2.5f));
         }
 

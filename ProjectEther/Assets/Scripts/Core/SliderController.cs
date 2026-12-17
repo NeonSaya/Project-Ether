@@ -1,9 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
-using TMPro;
 using UnityEngine;
 using UnityEngine.Pool;
-using static UnityEngine.UI.Slider;
 
 namespace OsuVR
 {
@@ -12,7 +10,6 @@ namespace OsuVR
     /// </summary>
     [RequireComponent(typeof(MeshFilter))]
     [RequireComponent(typeof(MeshRenderer))]
-
     public class SliderController : MonoBehaviour
     {
         [Header("滑条数据")]
@@ -43,22 +40,13 @@ namespace OsuVR
         public bool enableFadeOut = true;
 
         private GameObject headInstance;
-        private GameObject arrowInstance;
-
-        [Header("调试设置")]
-        public bool showDebugLabel = true;
-        public GameObject debugTextPrefab;
-        private TextMeshPro debugTextInstance;
-
-
-        private bool headHitValid = false;
 
         // 折返粒子特效引用
         private ParticleSystem headReversePS;
         private ParticleSystem tailReversePS;
         private ParticleSystem.ColorOverLifetimeModule headColorOL;
         private ParticleSystem.ColorOverLifetimeModule tailColorOL;
-        private bool tailShowing = true;  // 尾部标记当前是否显示
+        private bool tailShowing = true; // 尾部标记当前是否显示
         private bool headShowing = false; // 头部标记当前是否显示
         private Gradient reverseGradient; // 缓存 Gradient，避免每帧 new
 
@@ -76,6 +64,7 @@ namespace OsuVR
             public SliderNestedObject data;
             public GameObject gameObject;
         }
+
         private List<TickVisualInfo> tickVisuals = new List<TickVisualInfo>();
 
         // 私有组件引用
@@ -87,14 +76,19 @@ namespace OsuVR
         private GameObject followBall;
         private Renderer followBallRenderer; // 缓存球体渲染器
         private Mesh combinedMesh;
+        private Mesh generatedBorderMesh;
+        private Material generatedBodyMaterial;
+        private Material generatedBorderMaterial;
+        private GameObject generatedBorderObject;
 
         // 记录球体的基础大小，防止吃Tick后变大回不去
         private float baseBallScale = 1.0f;
+
         // 管理协程，防止连续吃Tick时动画冲突
         private Coroutine pulseCoroutine;
+
         // 嵌套物件判定索引
         private int currentNestedIndex = 0;
-        private int nextVisualIndex = 0;
 
         // 记录获得了多少个 Tick (用于计算最终分数)
         private int ticksGot = 0;
@@ -106,12 +100,13 @@ namespace OsuVR
         private ObjectFadeIn fadeInComponent;
 
         // 状态变量
-      
-        private bool isTrackingAudioPlaying = false; // 是否正在播放跟踪音效
 
-        private bool hasStarted = false;     // 滑条是否已经开始
-        private bool headHit = false;        // 滑条头是否被击中
-        private bool finished = false;       // 滑条是否结束
+        private bool isTrackingAudioPlaying = false; // 是否正在播放跟踪音效
+        private bool headHit = false; // 滑条头是否被击中
+        private bool finished = false; // 滑条是否结束
+
+        // 上一次 TryHitHead 采样到的 (当前时间 - 打击时间)，用于帧量化修正
+        private double lastHeadCheckDiff = double.NaN;
 
         // 公共属性：供 AutoPlayManager 访问
         public bool IsHeadHit => headHit;
@@ -135,6 +130,8 @@ namespace OsuVR
         private double lastEffectiveTrackTime = 0;
         private const double TAIL_GRACE_PERIOD_MS = 33.0; // 约2帧的容错时间
 
+        // 仅供射线视觉反馈：左手为 1，右手为 2，不参与原判定。
+        private int lastEffectiveTrackingHandMask = 0;
 
         // 避免每帧重复获取时间的缓存
         private double currentMusicTimeCache;
@@ -148,9 +145,6 @@ namespace OsuVR
         private List<Vector3> worldPathPoints = new List<Vector3>();
         private List<float> cumulativeLengths = new List<float>(); // 路径节点的累计长度
         private float totalPathLength = 0f;
-
-        // 状态变量
-        private bool isInitialized = false;
         private bool isActive = true;
         private bool isFadingOut = false;
         private float fadeOutStartTime = 0f;
@@ -160,6 +154,7 @@ namespace OsuVR
         // 存储对象池引用
         private IObjectPool<GameObject> myPool;
         private IObjectPool<GameObject> tickPool;
+        private NotePoolManager tickPoolOwner;
 
         // 缓存 Combo 颜色给头部使用
         private Color currentComboColor;
@@ -176,9 +171,23 @@ namespace OsuVR
         // 记录下一个 Tick 位置的缓存（优化）
         private Vector3? nextNotePosition;
 
-
         // 在 SliderController 类中添加这个列表，用来记录所有生成的子物体（Tick, 箭头等）
         private List<GameObject> garbageList = new List<GameObject>();
+        private NotePoolManager headPoolOwner;
+        private NotePoolManager followBallPoolOwner;
+
+        private struct RendererMaterialRestore
+        {
+            public Renderer Renderer;
+            public Material Original;
+        }
+
+        private readonly List<RendererMaterialRestore> originalMaterials =
+            new List<RendererMaterialRestore>();
+
+        // 通过 r.material 触发的材质实例克隆（渲染队列/ZWrite 定制）。
+        // 这些克隆不会随 GameObject 销毁而释放，必须手动 Destroy，否则整局泄漏
+        private readonly List<Material> clonedMaterials = new List<Material>();
 
         private static Texture2D cachedSoftDotTex;
         private static Material cachedReverseMat;
@@ -188,7 +197,8 @@ namespace OsuVR
         /// </summary>
         private Texture2D GetSoftDotTexture()
         {
-            if (cachedSoftDotTex != null) return cachedSoftDotTex;
+            if (cachedSoftDotTex != null)
+                return cachedSoftDotTex;
 
             int size = 128; // 与光晕贴图一致大小
             var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
@@ -221,7 +231,6 @@ namespace OsuVR
             cachedSoftDotTex = tex;
             return tex;
         }
-
 
         private ParticleSystem CreateReverseParticle(Vector3 pos, Quaternion rot, Color color)
         {
@@ -288,12 +297,17 @@ namespace OsuVR
             colOL.enabled = true;
             Gradient grad = new Gradient();
             grad.SetKeys(
-                new GradientColorKey[] { new GradientColorKey(Color.white, 0.0f), new GradientColorKey(Color.white, 1.0f) },
-                new GradientAlphaKey[] {
-                    new GradientAlphaKey(0f, 0f),    // 初始透明
-                    new GradientAlphaKey(1f, 0.2f),  // 迅速显现
-                    new GradientAlphaKey(1f, 0.6f),  // 保持可见
-                    new GradientAlphaKey(0f, 1.0f)   // 慢慢消失 (0透明度)
+                new GradientColorKey[]
+                {
+                    new GradientColorKey(Color.white, 0.0f),
+                    new GradientColorKey(Color.white, 1.0f),
+                },
+                new GradientAlphaKey[]
+                {
+                    new GradientAlphaKey(0f, 0f), // 初始透明
+                    new GradientAlphaKey(1f, 0.2f), // 迅速显现
+                    new GradientAlphaKey(1f, 0.6f), // 保持可见
+                    new GradientAlphaKey(0f, 1.0f), // 慢慢消失 (0透明度)
                 }
             );
             colOL.color = grad;
@@ -304,19 +318,29 @@ namespace OsuVR
             if (cachedReverseMat == null)
             {
                 Shader shader = Shader.Find("Mobile/Particles/Additive");
-                if (!shader) shader = Shader.Find("Legacy Shaders/Particles/Additive");
-                if (!shader) shader = Shader.Find("Universal Render Pipeline/Unlit");
-                if (!shader) shader = Shader.Find("Standard");
-                if (!shader) { Debug.LogError("[SliderController] 反转粒子 Shader 不可用!"); }
+                if (!shader)
+                    shader = Shader.Find("Legacy Shaders/Particles/Additive");
+                if (!shader)
+                    shader = Shader.Find("Universal Render Pipeline/Unlit");
+                if (!shader)
+                    shader = Shader.Find("Standard");
+                if (!shader)
+                {
+                    Debug.LogError("[SliderController] 反转粒子 Shader 不可用!");
+                }
                 else
                 {
                     cachedReverseMat = new Material(shader);
+                    cachedReverseMat.renderQueue = 3005;
                     cachedReverseMat.mainTexture = GetSoftDotTexture();
 
                     Color matHdrColor = Color.white * 6.0f;
-                    if (cachedReverseMat.HasProperty("_TintColor")) cachedReverseMat.SetColor("_TintColor", matHdrColor);
-                    else if (cachedReverseMat.HasProperty("_BaseColor")) cachedReverseMat.SetColor("_BaseColor", matHdrColor);
-                    else cachedReverseMat.SetColor("_Color", matHdrColor);
+                    if (cachedReverseMat.HasProperty("_TintColor"))
+                        cachedReverseMat.SetColor("_TintColor", matHdrColor);
+                    else if (cachedReverseMat.HasProperty("_BaseColor"))
+                        cachedReverseMat.SetColor("_BaseColor", matHdrColor);
+                    else
+                        cachedReverseMat.SetColor("_Color", matHdrColor);
                 }
             }
 
@@ -346,6 +370,7 @@ namespace OsuVR
             }
 
             headHit = false;
+            lastHeadCheckDiff = double.NaN;
             finished = false;
 
             // 重置折返标记状态（对象池复用时必须重置）
@@ -353,13 +378,22 @@ namespace OsuVR
             headShowing = false;
         }
 
-
         /// <summary>
         /// 初始化滑条控制器 (对象池版)
         /// </summary>
         /// <param name="renderIndex">安全渲染索引 (safeRenderIndex)，由 RhythmGameManager 计算</param>
-        public void Initialize(SliderObject sliderData, float beatmapCS, Color comboColor, RhythmGameManager manager, IObjectPool<GameObject> pool, IObjectPool<GameObject> tPool, int renderIndex, Vector3? nextPos = null)
+        public void Initialize(
+            SliderObject sliderData,
+            float beatmapCS,
+            Color comboColor,
+            RhythmGameManager manager,
+            IObjectPool<GameObject> pool,
+            IObjectPool<GameObject> tPool,
+            int renderIndex,
+            Vector3? nextPos = null
+        )
         {
+            StopTrackingAudio();
             CleanUpEverything();
 
             this.myRenderIndex = renderIndex;
@@ -383,18 +417,22 @@ namespace OsuVR
             {
                 // List 的写法比 Dictionary 简单得多，直接使用 RemoveAll 配合 Lambda 表达式
                 // 这行代码会移除所有对应的 GameObject 已经在 Unity 引擎底层被销毁的条目
-                tickVisuals.RemoveAll(info => info.gameObject == null || info.gameObject.Equals(null));
+                tickVisuals.RemoveAll(info =>
+                    info.gameObject == null || info.gameObject.Equals(null)
+                );
             }
-
 
             // 存下池子引用
             this.myPool = pool;
             this.tickPool = tPool;
+            var owner = NotePoolManager.Instance;
+            tickPoolOwner = owner != null && ReferenceEquals(tPool, owner.TickPool) ? owner : null;
 
             // 彻底重置状态 (清理上一条滑条的残留数据)
             ResetState();
 
-            if (sliderData == null || manager == null) return;
+            if (sliderData == null || manager == null)
+                return;
 
             this.sliderData = sliderData;
             this.gameManager = manager;
@@ -407,13 +445,13 @@ namespace OsuVR
             // 纯 2D 平面模式：所有滑条基准物理 Z 轴偏移为 0
             // 遮挡关系 100% 交由 RenderQueue 接管
             // 十步长画家算法：
-            // - Body = baseQueue + 1
-            // - Border = baseQueue + 2
-            // - Tick = baseQueue + 3
-            // - Halo = baseQueue + 4
-            // - Head/Body = baseQueue + 5
-            // - Overlay = baseQueue + 6
-            // - FollowBall = baseQueue + 7
+            // - Body = baseQueue + 1 (滑条本体)
+            // - Border = baseQueue + 2 (滑条边框)
+            // - Tick = baseQueue + 3 (滑条小点)
+            // - Halo = baseQueue + 4 (光晕)
+            // - Head/Body = baseQueue + 5 (头部本体)
+            // - Overlay = baseQueue + 6 (覆盖层)
+            // - FollowBall = baseQueue + 7 (跟随球)
             // - ApproachCircle = baseQueue + 8 (最高层，置顶)
             // ---------------------------------------------------------
             Vector3 startPos = CoordinateMapper.MapToWorld(sliderData.Position);
@@ -428,12 +466,11 @@ namespace OsuVR
             this.customBodyColor = new Color(0.05f, 0.05f, 0.05f, 0.7f);
             this.customBorderColor = new Color(0.5f, 0.5f, 0.5f, 0.9f);
 
-            
-
             // AR 时间修正
             if (this.sliderData.TimePreempt < 100)
             {
-                double defaultAR = (manager != null && manager.spawnOffsetMs > 100) ? manager.spawnOffsetMs : 1200;
+                double defaultAR =
+                    (manager != null && manager.spawnOffsetMs > 100) ? manager.spawnOffsetMs : 1200;
                 this.sliderData.TimePreempt = defaultAR;
             }
 
@@ -442,33 +479,49 @@ namespace OsuVR
             {
                 foreach (var nested in this.sliderData.NestedHitObjects)
                 {
+                    // 运行时判定状态重置：重试时复用的是同一份解析期数据，
+                    // 上一局写入的 IsHit 会导致本局 Tick 视觉被 UpdateVisuals 隐藏
+                    nested.IsHit = false;
+
                     if (!nested.IsTimeFixed && nested.Time < this.sliderData.StartTime)
                     {
                         nested.Time += this.sliderData.StartTime;
                         nested.IsTimeFixed = true; // 确保只加一次
                     }
-
                 }
             }
 
             // 初始化组件
-            if (!meshFilter) meshFilter = GetComponent<MeshFilter>();
-            if (!meshRenderer) meshRenderer = GetComponent<MeshRenderer>();
-            if (!meshCollider) meshCollider = GetComponent<MeshCollider>();
-            if (!meshCollider) meshCollider = gameObject.AddComponent<MeshCollider>();
-            if (sharedMaterial != null) meshRenderer.sharedMaterial = sharedMaterial;
-            if (_propBlock == null) _propBlock = new MaterialPropertyBlock();
+            if (!meshFilter)
+                meshFilter = GetComponent<MeshFilter>();
+            if (!meshRenderer)
+                meshRenderer = GetComponent<MeshRenderer>();
+            if (!meshCollider)
+                meshCollider = GetComponent<MeshCollider>();
+            if (!meshCollider)
+                meshCollider = gameObject.AddComponent<MeshCollider>();
+            PhysicsUtil.EnsureKinematicRigidbody(gameObject); // 移动碰撞体补 kinematic RB（非凸 MeshCollider 仅允许 kinematic/静态，语义不变）
+            if (sharedMaterial != null)
+                meshRenderer.sharedMaterial = sharedMaterial;
+            if (_propBlock == null)
+                _propBlock = new MaterialPropertyBlock();
 
             // 生成逻辑
             GenerateSliderPath();
             GenerateMeshes();
 
             // 设置 VR 尺寸
-            if (headInstance) headInstance.transform.localScale = new Vector3(finalSize, finalSize, 0.02f);
-            if (followBall) followBall.transform.localScale = Vector3.one * (finalSize * 1.1f);
+            if (headInstance)
+                headInstance.transform.localScale = new Vector3(finalSize, finalSize, 0.02f);
+            if (followBall)
+                followBall.transform.localScale = Vector3.one * (finalSize * 1.1f);
 
             CreateFollowBall();
             CreateVisuals(); // 内部会处理 Tick 的池化生成
+
+            // 先设置基色，再交给淡入组件缓存并归零；不能在初始化末尾覆盖首帧透明度。
+            currentAlpha = 1f;
+            UpdateMaterialAlpha();
 
             // 初始化淡入效果（必须在所有视觉元素创建和颜色设置之后）
             if (fadeInComponent == null)
@@ -478,24 +531,28 @@ namespace OsuVR
                     fadeInComponent = gameObject.AddComponent<ObjectFadeIn>();
             }
             // 使用 SliderBody 模式，这样本体会延迟渐隐
-            fadeInComponent.Initialize(sliderData.StartTime, sliderData.TimePreempt, manager, FadeMode.SliderBody, sliderData.EndTime);
+            fadeInComponent.Initialize(
+                sliderData.StartTime,
+                sliderData.TimePreempt,
+                manager,
+                FadeMode.SliderBody,
+                sliderData.EndTime
+            );
 
             // 重置计数器
             currentNestedIndex = 0;
-            nextVisualIndex = 0;
             currentMusicTimeCache = gameManager.GetCurrentMusicTimeMs();
 
             ticksGot = 0;
             headHit = false;
+            lastEffectiveTrackingHandMask = 0;
+            lastHeadCheckDiff = double.NaN;
             finished = false;
-            currentAlpha = 1f;
-            UpdateMaterialAlpha();
-            if (combinedMesh != null) combinedMesh.RecalculateBounds();
+            if (combinedMesh != null)
+                combinedMesh.RecalculateBounds();
             // 更新视觉
 
             UpdateVisuals();
-            
-            isInitialized = true;
             isActive = true;
         }
 
@@ -516,9 +573,11 @@ namespace OsuVR
             isFadingOut = false;
             isActive = true;
             currentAlpha = 1f;
-            if (_propBlock != null) _propBlock.Clear();
+            if (_propBlock != null)
+                _propBlock.Clear();
 
             headHit = false;
+            lastHeadCheckDiff = double.NaN;
             finished = false;
 
             isLeftHandTracking = false;
@@ -529,23 +588,10 @@ namespace OsuVR
             lastEffectiveTrackTime = 0;
 
             // 4. 处理子物体
-            if (headInstance) headInstance.SetActive(false);
-            if (arrowInstance) arrowInstance.SetActive(false);
-            if (followBall) followBall.SetActive(false);
-
-            // 销毁旧的调试文本
-            // 如果变量引用还在，直接销毁
-            if (debugTextInstance != null)
-            {
-                Destroy(debugTextInstance.gameObject);
-                debugTextInstance = null;
-            }
-            // 双重保险：以防引用丢失但物体还在（比如代码重编译后），按名字找一下
-            Transform oldDebug = transform.Find("DebugLabel");
-            if (oldDebug != null)
-            {
-                Destroy(oldDebug.gameObject);
-            }
+            if (headInstance)
+                headInstance.SetActive(false);
+            if (followBall)
+                followBall.SetActive(false);
 
             // 5. 清理 Mesh
             if (combinedMesh != null)
@@ -561,32 +607,30 @@ namespace OsuVR
         /// <summary>
         /// 回收所有 Tick (回池)
         /// </summary>
-        private void RecycleAllTicks()
+        private void RecycleAllTicks(bool returnToPool = true)
         {
-            if (tickVisuals == null) return;
+            if (tickVisuals == null)
+                return;
 
             for (int i = 0; i < tickVisuals.Count; i++)
             {
                 var obj = tickVisuals[i].gameObject;
                 if (obj != null)
                 {
-                    obj.SetActive(false);
-                    if (tickPool != null)
+                    if (returnToPool && CanReturnToPool(tickPoolOwner) && tickPool != null)
                         tickPool.Release(obj);
                     else
-                        Destroy(obj);
+                        ReleaseGeneratedObject(obj, returnToPool);
                 }
             }
             tickVisuals.Clear();
         }
-
 
         /// <summary>
         /// 生成滑条路径并计算累计长度（用于二分查找）
         /// </summary>
         private void GenerateSliderPath()
         {
-
             PopulateWorldPointsFromData();
 
             // 核心优化：预计算累计长度
@@ -638,12 +682,14 @@ namespace OsuVR
                 worldPathPoints.Add(Vector3.right * 1.0f);
             }
         }
+
         /// <summary>
         /// [完全重写] 使用 SliderMeshGenerator 生成单次绘制的完美滑条
         /// </summary>
         private void GenerateMeshes()
         {
-            if (worldPathPoints.Count < 2) return;
+            if (worldPathPoints.Count < 2)
+                return;
 
             // 0. 先清理旧的边框物体，防止重复
             CleanUpMeshes();
@@ -670,11 +716,33 @@ namespace OsuVR
             // 层级分配法则：
             // - 滑条本体 (Body) = baseQueue + 1 (垫底)
             // - 滑条边框 (Border) = baseQueue + 2 (盖在本体上)
-            // - Tick = baseQueue + 3
+            // - Tick = baseQueue + 3 (滑条小点)
             // - 头部圈圈 (Head) = baseQueue + 5 ~ +8
 
-            var (borderMesh, bodyMesh, borderMat, bodyMat) = SliderMeshGenerator.GeneratePhysicalSlider(
-                    worldPathPoints, radius, borderThickness, customBorderColor, customBodyColor, currentStencilId);
+            var (borderMesh, bodyMesh, borderMat, bodyMat) =
+                SliderMeshGenerator.GeneratePhysicalSlider(
+                    worldPathPoints,
+                    radius,
+                    borderThickness,
+                    customBorderColor,
+                    customBodyColor,
+                    currentStencilId
+                );
+
+            combinedMesh = bodyMesh;
+            generatedBorderMesh = borderMesh;
+            generatedBodyMaterial = bodyMat;
+            generatedBorderMaterial = borderMat;
+
+            // Shader 全缺或路径为空时生成器返回 null 元组，必须判空否则 NRE
+            if (borderMesh == null || bodyMesh == null || borderMat == null || bodyMat == null)
+            {
+                Debug.LogError(
+                    "[SliderController] 滑条网格/材质生成失败（Shader 缺失或路径为空），跳过本滑条视觉"
+                );
+                CleanUpMeshes();
+                return;
+            }
 
             bodyMesh.RecalculateBounds();
             borderMesh.RecalculateBounds();
@@ -686,7 +754,8 @@ namespace OsuVR
             // 3. 渲染主体网格
             // 滑条本体 = baseQueue + 1 (垫底)
             combinedMesh = bodyMesh;
-            if (meshFilter) meshFilter.mesh = combinedMesh;
+            if (meshFilter)
+                meshFilter.mesh = combinedMesh;
             if (meshRenderer)
             {
                 bodyMat.renderQueue = baseQueue + 1;
@@ -696,6 +765,7 @@ namespace OsuVR
             // 4. 渲染边框网格
             // 滑条边框 = baseQueue + 2 (盖在本体上)
             GameObject borderObject = new GameObject("SliderBorder");
+            generatedBorderObject = borderObject;
             borderObject.transform.SetParent(transform, false);
             borderObject.transform.localPosition = Vector3.zero;
             borderObject.transform.localRotation = Quaternion.identity;
@@ -713,31 +783,19 @@ namespace OsuVR
 
             if (!isMeshValid)
             {
-                Debug.LogError($"❌ 滑条生成失败! Time: {sliderData.StartTime}ms, Points: {worldPathPoints.Count}");
-
-                // 如果生成失败，把调试文字变红！
-                if (debugTextInstance != null)
-                {
-                    debugTextInstance.color = Color.red;
-                    debugTextInstance.text += "\n[MESH ERROR]";
-                }
-            }
-            else
-            {
-                // 如果成功，显示顶点数 (方便观察性能)
-                if (debugTextInstance != null)
-                {
-                    debugTextInstance.text += $"\n({combinedMesh.vertexCount}v)";
-                }
+                Debug.LogError(
+                    $"❌ 滑条生成失败! Time: {sliderData.StartTime}ms, Points: {worldPathPoints.Count}"
+                );
             }
 
             // 3. 赋值
-            if (meshFilter) meshFilter.mesh = combinedMesh;
+            if (meshFilter)
+                meshFilter.mesh = combinedMesh;
 
             // 4. 更新碰撞体
-            if (meshCollider) meshCollider.sharedMesh = combinedMesh;
+            if (meshCollider)
+                meshCollider.sharedMesh = combinedMesh;
         }
-
 
         /// <summary>
         /// 创建滑条视觉元素：滑条头、Tick小点、折返箭头粒子
@@ -745,7 +803,8 @@ namespace OsuVR
         /// </summary>
         private void CreateVisuals()
         {
-            if (this == null || this.gameObject == null) return;
+            if (this == null || this.gameObject == null)
+                return;
 
             var poolMgr = NotePoolManager.Instance;
             bool usePool = poolMgr != null;
@@ -754,23 +813,18 @@ namespace OsuVR
             // 1. 创建滑条头 (Slider Head)
             // 优先从对象池获取，否则使用工厂类纯代码生成
             // =========================================================
+            headPoolOwner = usePool ? poolMgr : null;
             if (usePool)
             {
                 headInstance = poolMgr.GetSliderHead();
                 if (headInstance != null)
-                {
                     headInstance.transform.SetParent(transform);
-                    garbageList.Add(headInstance);
-                }
             }
             else
             {
                 headInstance = HitObjectFactory.CreateSliderHead();
                 if (headInstance != null)
-                {
                     headInstance.transform.SetParent(transform);
-                    garbageList.Add(headInstance);
-                }
             }
 
             // =========================================================
@@ -782,17 +836,17 @@ namespace OsuVR
             {
                 // 设置位置和缩放
                 headInstance.transform.position = transform.position;
-                
+
                 float headScale = this.sliderWidth;
                 headInstance.transform.localScale = new Vector3(headScale, headScale, 0.02f);
                 headInstance.SetActive(true);
 
                 // 机制2: 十步长画家算法
                 // 头部圈圈子图层分配：
-                // - Halo = baseQueue + 4
-                // - Body/SliderHead = baseQueue + 5
-                // - Overlay = baseQueue + 6
-                // - FollowBall = baseQueue + 7
+                // - Halo = baseQueue + 4 (光晕)
+                // - Body/SliderHead = baseQueue + 5 (头部本体)
+                // - Overlay = baseQueue + 6 (覆盖层)
+                // - FollowBall = baseQueue + 7 (跟随球)
                 // - ApproachCircle = baseQueue + 8 (最高层，置顶)
                 int baseQueue = 3900 - (this.myRenderIndex * 10);
 
@@ -806,22 +860,31 @@ namespace OsuVR
                 );
 
                 // 应用 Combo 颜色到所有渲染器
-                Renderer[] headRenderers = headInstance.GetComponentsInChildren<Renderer>();
+                Renderer[] headRenderers = headInstance.GetComponentsInChildren<Renderer>(true);
                 MaterialPropertyBlock headMbp = new MaterialPropertyBlock();
 
                 foreach (var r in headRenderers)
                 {
-                    if (r == null) continue;
+                    if (r == null)
+                        continue;
 
                     int targetQueue = baseQueue + 5;
                     string objName = r.gameObject.name;
-                    if (objName.Contains("Halo")) targetQueue = baseQueue + 4;
-                    else if (objName.Contains("Body") || objName.Contains("SliderHead")) targetQueue = baseQueue + 5;
-                    else if (objName.Contains("Overlay")) targetQueue = baseQueue + 6;
-                    else if (objName.Contains("ApproachCircle")) targetQueue = baseQueue + 8;
+                    if (objName.Contains("Halo"))
+                        targetQueue = baseQueue + 4;
+                    else if (objName.Contains("Body") || objName.Contains("SliderHead"))
+                        targetQueue = baseQueue + 5;
+                    else if (objName.Contains("Overlay"))
+                        targetQueue = baseQueue + 6;
+                    else if (objName.Contains("ApproachCircle"))
+                        targetQueue = baseQueue + 8;
 
-                    r.material.renderQueue = targetQueue;
-                    r.material.SetInt("_ZWrite", 0);
+                    // 回池前恢复原材质，避免复用引用了已销毁的材质副本。
+                    Material headMat = CreateOwnedMaterial(r);
+                    if (headMat == null)
+                        continue;
+                    headMat.renderQueue = targetQueue;
+                    headMat.SetInt("_ZWrite", 0);
 
                     r.GetPropertyBlock(headMbp);
                     headMbp.SetColor(ColorPropertyId, hdrComboColor);
@@ -829,15 +892,15 @@ namespace OsuVR
                     r.SetPropertyBlock(headMbp);
                 }
 
-            // 初始化缩圈动画组件
-            var scaler = headInstance.GetComponent<ApproachCircleScaler>();
-            if (scaler != null)
-            {
-                double arMs = sliderData.TimePreempt;
-                if (arMs < 100 && gameManager != null)
-                    arMs = gameManager.spawnOffsetMs;
-                scaler.Initialize(sliderData.StartTime, arMs, gameManager);
-            }
+                // 初始化缩圈动画组件
+                var scaler = headInstance.GetComponent<ApproachCircleScaler>();
+                if (scaler != null)
+                {
+                    double arMs = sliderData.TimePreempt;
+                    if (arMs < 100 && gameManager != null)
+                        arMs = gameManager.spawnOffsetMs;
+                    scaler.Initialize(sliderData.StartTime, arMs, gameManager);
+                }
 
                 // =========================================================
                 // 3. 动态生成滑条头光晕效果
@@ -856,8 +919,10 @@ namespace OsuVR
 
                 // 使用工厂缓存的光晕材质（含程序化生成的空心光环贴图）
                 var dstMR = headHalo.AddComponent<MeshRenderer>();
-                dstMR.material = HitObjectFactory.GetHaloMaterial();
-                dstMR.material.renderQueue = baseQueue + 4;
+                dstMR.sharedMaterial = HitObjectFactory.GetHaloMaterial();
+                Material haloMat = CreateOwnedMaterial(dstMR);
+                if (haloMat != null)
+                    haloMat.renderQueue = baseQueue + 4;
 
                 // 光晕变换：1.25倍大小，纯 2D 平面模式
                 headHalo.transform.localPosition = Vector3.zero;
@@ -874,7 +939,12 @@ namespace OsuVR
                 var headFadeIn = headInstance.GetComponent<ObjectFadeIn>();
                 if (headFadeIn == null)
                     headFadeIn = headInstance.AddComponent<ObjectFadeIn>();
-                headFadeIn.Initialize(sliderData.StartTime, sliderData.TimePreempt, gameManager, FadeMode.Standard);
+                headFadeIn.Initialize(
+                    sliderData.StartTime,
+                    sliderData.TimePreempt,
+                    gameManager,
+                    FadeMode.Standard
+                );
             }
 
             // =========================================================
@@ -906,18 +976,23 @@ namespace OsuVR
 
                             // Tick 大小为滑条宽度的 30%
                             float tickScale = this.sliderWidth * 0.3f;
-                            tickObj.transform.localScale = new Vector3(tickScale, tickScale, tickScale);
+                            tickObj.transform.localScale = new Vector3(
+                                tickScale,
+                                tickScale,
+                                tickScale
+                            );
 
                             // 根据 Tick 时间计算在路径上的位置
                             Vector3 tickPos = GetPositionAtTime(nested.Time);
                             tickObj.transform.localPosition = tickPos;
-                            tickObj.GetComponent<Renderer>().material.renderQueue = this.cachedBaseQueue + 3;
+                            var tickRenderer = tickObj.GetComponent<Renderer>();
+                            // 只重置本次借出的 Tick，避免将上一轮淡出的 alpha 缓存为新基色。
+                            tickRenderer.SetPropertyBlock(null);
+                            tickRenderer.material.renderQueue = this.cachedBaseQueue + 3;
 
-                            tickVisuals.Add(new TickVisualInfo
-                            {
-                                data = nested,
-                                gameObject = tickObj
-                            });
+                            tickVisuals.Add(
+                                new TickVisualInfo { data = nested, gameObject = tickObj }
+                            );
                         }
                     }
                 }
@@ -948,7 +1023,6 @@ namespace OsuVR
                     SetReverseAlpha(headColorOL, currentComboColor, 0f);
                 }
 
-
                 // 2. 尾部粒子 (位置：point[last])
                 int last = worldPathPoints.Count - 1;
                 Vector3 tailLocalDir = (worldPathPoints[last] - worldPathPoints[last - 1]);
@@ -965,86 +1039,32 @@ namespace OsuVR
             }
         }
 
-
-        // <summary>
-        /// [修正版] 消除前摇，瞬时响应
-        /// </summary>
-        private void UpdateReverseVFX(int nextSpanIndex)
-        {
-            // 1. 如果已经跑完了所有段落，立刻关闭所有
-            if (nextSpanIndex > sliderData.RepeatCount)
-            {
-                if (headReversePS) { var em = headReversePS.emission; em.enabled = false; headReversePS.Clear(); }
-                if (tailReversePS) { var em = tailReversePS.emission; em.enabled = false; tailReversePS.Clear(); }
-                return;
-            }
-
-            // 2. 判断我们正在前往哪里 (目标点)
-            bool targetIsTail = (nextSpanIndex % 2 != 0);
-
-            // 3. 核心判断：目标点是否是"最终终点"？
-            bool isFinalTrip = (nextSpanIndex == sliderData.RepeatCount);
-
-            // 目标需要显示的条件：是目标方向 且 不是最后一趟
-            bool showTail = targetIsTail && !isFinalTrip;
-            bool showHead = !targetIsTail && !isFinalTrip;
-
-            // --- 控制尾部 ---
-            if (tailReversePS)
-            {
-                var em = tailReversePS.emission;
-                bool wasEnabled = em.enabled;
-                em.enabled = showTail;
-
-                if (showTail && !wasEnabled)
-                {
-                    // 刚开启：瞬间发射，消除前摇
-                    tailReversePS.Emit(30);
-                }
-                else if (!showTail && wasEnabled)
-                {
-                    // 刚关闭：立刻清除残留粒子，消除延迟消失感
-                    tailReversePS.Clear();
-                }
-            }
-
-            // --- 控制头部 ---
-            if (headReversePS)
-            {
-                var em = headReversePS.emission;
-                bool wasEnabled = em.enabled;
-                em.enabled = showHead;
-
-                if (showHead && !wasEnabled)
-                {
-                    headReversePS.Emit(30);
-                }
-                else if (!showHead && wasEnabled)
-                {
-                    headReversePS.Clear();
-                }
-            }
-        }
-
         /// <summary>
         /// 设置折返粒子的透明度（0=不可见，1=完全可见）
         /// 通过 colorOverLifetime 的 alpha 通道控制
         /// </summary>
-        private void SetReverseAlpha(ParticleSystem.ColorOverLifetimeModule colorOL, Color baseColor, float alpha)
+        private void SetReverseAlpha(
+            ParticleSystem.ColorOverLifetimeModule colorOL,
+            Color baseColor,
+            float alpha
+        )
         {
-            if (reverseGradient == null) reverseGradient = new Gradient();
+            if (reverseGradient == null)
+                reverseGradient = new Gradient();
             Color c = baseColor * 6.0f; // HDR 亮度
             c.a = alpha;
             reverseGradient.SetKeys(
-                new GradientColorKey[] {
+                new GradientColorKey[]
+                {
                     new GradientColorKey(new Color(c.r, c.g, c.b), 0f),
-                    new GradientColorKey(new Color(c.r, c.g, c.b), 1f)
+                    new GradientColorKey(new Color(c.r, c.g, c.b), 1f),
                 },
-                new GradientAlphaKey[] {
+                new GradientAlphaKey[]
+                {
                     new GradientAlphaKey(0f, 0f),
                     new GradientAlphaKey(alpha, 0.2f),
                     new GradientAlphaKey(alpha, 0.6f),
-                    new GradientAlphaKey(0f, 1f)
+                    new GradientAlphaKey(0f, 1f),
                 }
             );
             colorOL.color = reverseGradient;
@@ -1060,17 +1080,30 @@ namespace OsuVR
         /// </summary>
         private void UpdateReverseMarkerByTime()
         {
-            if (sliderData == null || sliderData.RepeatCount <= 1) return;
-            if (headReversePS == null || tailReversePS == null) return;
+            if (sliderData == null || sliderData.RepeatCount <= 1)
+                return;
+            if (headReversePS == null || tailReversePS == null)
+                return;
 
             // 滑条还没开始，保持初始状态
-            if (currentMusicTimeCache < sliderData.StartTime) return;
+            if (currentMusicTimeCache < sliderData.StartTime)
+                return;
 
             // 滑条结束，隐藏所有
             if (currentMusicTimeCache > sliderData.EndTime)
             {
-                if (tailShowing) { tailShowing = false; SetReverseAlpha(tailColorOL, currentComboColor, 0f); tailReversePS.Clear(); }
-                if (headShowing) { headShowing = false; SetReverseAlpha(headColorOL, currentComboColor, 0f); headReversePS.Clear(); }
+                if (tailShowing)
+                {
+                    tailShowing = false;
+                    SetReverseAlpha(tailColorOL, currentComboColor, 0f);
+                    tailReversePS.Clear();
+                }
+                if (headShowing)
+                {
+                    headShowing = false;
+                    SetReverseAlpha(headColorOL, currentComboColor, 0f);
+                    headReversePS.Clear();
+                }
                 return;
             }
 
@@ -1078,7 +1111,11 @@ namespace OsuVR
             double totalDur = sliderData.EndTime - sliderData.StartTime;
             double spanDur = totalDur / sliderData.RepeatCount;
             double timeSinceStart = currentMusicTimeCache - sliderData.StartTime;
-            int currentSpan = Mathf.Clamp((int)((timeSinceStart + 0.01) / spanDur), 0, sliderData.RepeatCount - 1);
+            int currentSpan = Mathf.Clamp(
+                (int)((timeSinceStart + 0.01) / spanDur),
+                0,
+                sliderData.RepeatCount - 1
+            );
 
             // 尾部位置（偶数 span）是否还有未处理的 Repeat（当前或之后）
             bool tailHasRepeat = false;
@@ -1116,33 +1153,45 @@ namespace OsuVR
             if (showTail != tailShowing)
             {
                 tailShowing = showTail;
-                if (showTail) { SetReverseAlpha(tailColorOL, currentComboColor, 0.75f); }
-                else { SetReverseAlpha(tailColorOL, currentComboColor, 0f); tailReversePS.Clear(); }
+                if (showTail)
+                {
+                    SetReverseAlpha(tailColorOL, currentComboColor, 0.75f);
+                }
+                else
+                {
+                    SetReverseAlpha(tailColorOL, currentComboColor, 0f);
+                    tailReversePS.Clear();
+                }
             }
 
             // 更新头部标记
             if (showHead != headShowing)
             {
                 headShowing = showHead;
-                if (showHead) { SetReverseAlpha(headColorOL, currentComboColor, 0.75f); }
-                else { SetReverseAlpha(headColorOL, currentComboColor, 0f); headReversePS.Clear(); }
+                if (showHead)
+                {
+                    SetReverseAlpha(headColorOL, currentComboColor, 0.75f);
+                }
+                else
+                {
+                    SetReverseAlpha(headColorOL, currentComboColor, 0f);
+                    headReversePS.Clear();
+                }
             }
         }
-
 
         private void CreateFollowBall()
         {
             if (followBall == null)
             {
                 var poolMgr = NotePoolManager.Instance;
+                followBallPoolOwner = poolMgr;
 
                 if (poolMgr != null)
                 {
                     followBall = poolMgr.GetFollowBall();
                     if (followBall != null)
-                    {
                         followBall.transform.SetParent(transform);
-                    }
                 }
                 else
                 {
@@ -1153,22 +1202,23 @@ namespace OsuVR
                     }
                 }
 
-                if (followBall != null && garbageList != null)
-                {
-                    garbageList.Add(followBall);
-                }
-
                 baseBallScale = sliderWidth;
                 if (followBall != null)
                 {
+                    // 出池时就清除上一条滑条的世界位置，提前命中也不能露出旧位置。
+                    followBall.transform.localPosition = worldPathPoints[0];
                     followBall.transform.localScale = Vector3.one * baseBallScale;
                     followBallRenderer = followBall.GetComponent<Renderer>();
                     if (followBallRenderer != null)
                     {
-                        followBallRenderer.material.renderQueue = this.cachedBaseQueue + 7;
+                        Material ballMat = CreateOwnedMaterial(followBallRenderer);
+                        if (ballMat != null)
+                            ballMat.renderQueue = this.cachedBaseQueue + 7;
                     }
                     ballCollider = followBall.GetComponent<SphereCollider>();
-                    if (ballCollider == null) ballCollider = followBall.AddComponent<SphereCollider>();
+                    if (ballCollider == null)
+                        ballCollider = followBall.AddComponent<SphereCollider>();
+                    PhysicsUtil.EnsureKinematicRigidbody(followBall); // 移动碰撞体补 kinematic RB
                     followBall.SetActive(false);
                 }
             }
@@ -1179,31 +1229,35 @@ namespace OsuVR
         /// </summary>
         private void UpdateFollowBall()
         {
-            if (followBall == null) return;
+            if (followBall == null)
+                return;
             double currentTime = gameManager.GetCurrentMusicTimeMs();
 
             // 简单防抖
-            if (System.Math.Abs(currentTime - lastUpdateTime) < 0.001) return;
+            if (System.Math.Abs(currentTime - lastUpdateTime) < 0.001)
+                return;
             lastUpdateTime = currentTime;
 
             double startTime = sliderData.StartTime;
             double endTime = sliderData.EndTime;
-            double totalDuration = endTime - startTime;
 
             if (currentTime >= startTime && currentTime <= endTime)
             {
-                if (!followBall.activeSelf) followBall.SetActive(true);
-
                 Vector3 targetPos = GetPositionAtTime(currentTime);
                 followBall.transform.localPosition = targetPos;
+
+                if (!followBall.activeSelf)
+                    followBall.SetActive(true);
             }
             else if (currentTime > endTime)
             {
-                if (followBall.activeSelf) followBall.SetActive(false);
+                if (followBall.activeSelf)
+                    followBall.SetActive(false);
             }
             else // 未开始
             {
-                if (followBall.activeSelf) followBall.SetActive(false);
+                if (followBall.activeSelf)
+                    followBall.SetActive(false);
             }
         }
 
@@ -1212,7 +1266,8 @@ namespace OsuVR
         /// </summary>
         private Vector3 GetPositionOnPathOptimized(float progress)
         {
-            if (worldPathPoints.Count < 2) return transform.position;
+            if (worldPathPoints.Count < 2)
+                return transform.position;
 
             progress = Mathf.Clamp01(progress);
             float targetDist = progress * totalPathLength;
@@ -1230,8 +1285,10 @@ namespace OsuVR
             // 所以目标在线段: (index-1) 到 (index) 之间
 
             // 边界检查
-            if (index <= 0) return worldPathPoints[0];
-            if (index >= cumulativeLengths.Count) return worldPathPoints[worldPathPoints.Count - 1];
+            if (index <= 0)
+                return worldPathPoints[0];
+            if (index >= cumulativeLengths.Count)
+                return worldPathPoints[worldPathPoints.Count - 1];
 
             int indexA = index - 1;
             int indexB = index;
@@ -1252,8 +1309,16 @@ namespace OsuVR
             fadeOutStartTime = Time.time;
 
             // 隐藏折返标记
-            if (headReversePS) { SetReverseAlpha(headColorOL, currentComboColor, 0f); headReversePS.Clear(); }
-            if (tailReversePS) { SetReverseAlpha(tailColorOL, currentComboColor, 0f); tailReversePS.Clear(); }
+            if (headReversePS)
+            {
+                SetReverseAlpha(headColorOL, currentComboColor, 0f);
+                headReversePS.Clear();
+            }
+            if (tailReversePS)
+            {
+                SetReverseAlpha(tailColorOL, currentComboColor, 0f);
+                tailReversePS.Clear();
+            }
             headShowing = false;
             tailShowing = false;
         }
@@ -1273,6 +1338,7 @@ namespace OsuVR
                 }
                 else
                 {
+                    PrepareForPoolRelease();
                     gameObject.SetActive(false); // 兜底
                     Destroy(gameObject);
                 }
@@ -1329,6 +1395,12 @@ namespace OsuVR
 
         void Update()
         {
+            if (gameManager != null && gameManager.IsPaused)
+            {
+                OnGamePaused();
+                return;
+            }
+
             // 优先处理渐隐逻辑
             // 如果正在渐隐，我们需要继续更新 Alpha 值，直到完全消失
             if (isFadingOut)
@@ -1342,7 +1414,8 @@ namespace OsuVR
                 headInstance.SetActive(false);
             }
             // 如果已经结束且不在渐隐中，或者数据为空，停止运行
-            if (sliderData == null || finished) return;
+            if (sliderData == null || finished)
+                return;
 
             // 获取时间
             currentMusicTimeCache = gameManager.GetCurrentMusicTimeMs();
@@ -1359,7 +1432,6 @@ namespace OsuVR
             // 4. 视觉反馈
             UpdateVisuals();
 
-
             if (isTracking && isActive)
             {
                 // 1. 震动 (持续的微震)
@@ -1367,27 +1439,32 @@ namespace OsuVR
                 {
                     // [修改] 谁在摸就震谁
                     if (isRightHandTracking)
-                        HapticManager.Instance.PlayContinuous(true, HapticManager.Instance.profile.SliderSlideIntensity);
+                        HapticManager.Instance.PlayContinuous(
+                            true,
+                            HapticManager.Instance.profile.SliderSlideIntensity
+                        );
 
                     if (isLeftHandTracking)
-                        HapticManager.Instance.PlayContinuous(false, HapticManager.Instance.profile.SliderSlideIntensity);
+                        HapticManager.Instance.PlayContinuous(
+                            false,
+                            HapticManager.Instance.profile.SliderSlideIntensity
+                        );
                 }
 
-                // 2. 音效 (保持不变，音效通常不分左右声道，或者由 AudioSource 3D 设置决定)
+                // 2. 音效：每条滑条独立登记，共享循环音源由 AudioManager 管理。
                 if (!isTrackingAudioPlaying && AudioManager.Instance != null)
                 {
-                    AudioManager.Instance.ToggleSliderLoop(true, sliderData.SampleSet, sliderData.CustomIndex);
+                    AudioManager.Instance.StartSliderLoop(
+                        this,
+                        sliderData.SampleSet,
+                        sliderData.CustomIndex
+                    );
                     isTrackingAudioPlaying = true;
                 }
             }
             else
             {
-                // 停止音效
-                if (isTrackingAudioPlaying && AudioManager.Instance != null)
-                {
-                    AudioManager.Instance.ToggleSliderLoop(false);
-                    isTrackingAudioPlaying = false;
-                }
+                StopTrackingAudio();
             }
 
             // 5. 时间驱动折返标记（独立于判定事件，0延迟）
@@ -1400,7 +1477,9 @@ namespace OsuVR
         /// </summary>
         private void UpdateGraceTimers()
         {
-            if (followBall == null || !headHit) return;
+            int effectiveTrackingHandMask = 0;
+            if (followBall == null || !headHit)
+                return;
 
             float allowedRadius = (sliderWidth * 0.5f) * followRadiusMultiplier;
             float dt = Time.deltaTime;
@@ -1414,6 +1493,8 @@ namespace OsuVR
                 {
                     leftHandGraceTimer = GRACE_PERIOD_SECONDS;
                     anyHandEffective = true;
+                    effectiveTrackingHandMask |= 1;
+                    RayHitFeedback.NotifyTracking(false);
                 }
                 else
                 {
@@ -1433,6 +1514,8 @@ namespace OsuVR
                 {
                     rightHandGraceTimer = GRACE_PERIOD_SECONDS;
                     anyHandEffective = true;
+                    effectiveTrackingHandMask |= 2;
+                    RayHitFeedback.NotifyTracking(true);
                 }
                 else
                 {
@@ -1448,11 +1531,20 @@ namespace OsuVR
             if (anyHandEffective)
             {
                 lastEffectiveTrackTime = currentMusicTimeCache;
+                lastEffectiveTrackingHandMask = effectiveTrackingHandMask;
             }
 
             // 钳制到非负值
             leftHandGraceTimer = Mathf.Max(0, leftHandGraceTimer);
             rightHandGraceTimer = Mathf.Max(0, rightHandGraceTimer);
+        }
+
+        private void NotifyHitForHandMask(int handMask)
+        {
+            if ((handMask & 1) != 0)
+                RayHitFeedback.NotifyHit(false, transform);
+            if ((handMask & 2) != 0)
+                RayHitFeedback.NotifyHit(true, transform);
         }
 
         /// <summary>
@@ -1479,10 +1571,10 @@ namespace OsuVR
                 isLeftHandTracking = false;
         }
 
-        // 确保销毁时清理 Mesh 内存
         void OnDestroy()
         {
-            if (combinedMesh != null) Destroy(combinedMesh);
+            // 场景卸载或父级销毁时不回池、不修改层级。
+            CleanUpEverything(false);
         }
 
         // =========================================================
@@ -1494,6 +1586,9 @@ namespace OsuVR
         /// </summary>
         public void OnRayStay(bool isRightHand, Vector3 hitPosition)
         {
+            if (gameManager != null && gameManager.IsPaused)
+                return;
+
             // 独立记录每只手的位置和状态
             if (isRightHand)
             {
@@ -1513,21 +1608,47 @@ namespace OsuVR
             }
         }
 
-        void OnDisable()
+        // 必须由池在父对象 SetActive(false) 之前调用，也可在已停用后显式回收。
+        public void PrepareForPoolRelease()
         {
-            // 当物体被隐藏/回收时，清理残留
+            StopTrackingAudio();
             CleanUpEverything();
         }
+
+        public void OnGamePaused()
+        {
+            isLeftHandTracking = false;
+            isRightHandTracking = false;
+            // 保留暂停前的容错余量和得分，恢复后由新射线重新建立跟踪。
+            StopTrackingAudio();
+        }
+
+        void StopTrackingAudio()
+        {
+            if (isTrackingAudioPlaying && AudioManager.Instance != null)
+                AudioManager.Instance.StopSliderLoop(this);
+            isTrackingAudioPlaying = false;
+        }
+
+        void OnDisable()
+        {
+            StopTrackingAudio();
+            StopAllCoroutines();
+            // 此时父级可能正在激活/停用：禁止 SetParent 或释放任何子对象池。
+            // 外部禁用保留资源，下一次 Initialize/显式回池清理；销毁走 OnDestroy。
+        }
+
         /// <summary>
         /// 尝试击打滑条头 (由 LaserShooter 在按下/进入瞬间调用)
         /// </summary>
         public void TryHitHead(bool isRightHand, Vector3 hitPos)
         {
-            if (headHit) return;
+            if (headHit || (gameManager != null && gameManager.IsPaused))
+                return;
 
-            // 计算偏移量：当前时间 - 预期时间
-            // 负数 = 提前 (Early), 正数 = 延迟 (Late)
-            double offset = currentMusicTimeCache - sliderData.StartTime;
+            // 射线回调可能晚于 Slider.Update，头判定使用回调时的实时音乐时间。
+            double hitTimeMs = gameManager.GetCurrentMusicTimeMs();
+            double offset = hitTimeMs - sliderData.StartTime;
 
             // [核心修复] 计算击中点到 "滑条头中心" 的距离
             // 注意：这里不能用 followBall，因为头判定时球可能还没生成或位置不对
@@ -1543,57 +1664,86 @@ namespace OsuVR
                 return;
             }
 
-            // AutoPlay 模式：允许最多提前 16ms 判定（约一帧），确保精确同步
-            // 正常模式：最早判定区间为 -13ms (osu! 标准的提前判定窗口)
-            // 加上音效延迟补偿，使音效与视觉打击同步
-            double audioLatencyCompensation = 20.0;
-            if (AudioManager.Instance != null)
-            {
-                audioLatencyCompensation = AudioManager.Instance.audioLatencyCompensation;
-            }
+            double prevHeadCheckDiff = lastHeadCheckDiff;
+            lastHeadCheckDiff = offset;
+
+            // AutoPlay 最早提前 16ms，手动最早提前 13ms。
 
             bool isAutoPlay = gameManager != null && gameManager.useAutoPlay;
             double earlyWindow = isAutoPlay ? -16 : -13;
+            // 判定窗口随谱面 OD 变化（OD8=250ms 基准，OD 越高越早 Miss）；无 Manager 时回退 250ms
+            double hitWindowMs = gameManager != null ? gameManager.JudgementWindowMs : 250.0;
 
-            if (offset >= earlyWindow && offset <= 250)
+            if (offset >= earlyWindow && offset <= hitWindowMs)
             {
                 headHit = true;
+                lastEffectiveTrackingHandMask = isRightHand ? 2 : 1;
+                RayHitFeedback.NotifyHit(isRightHand, transform);
 
-                if (isRightHand) isRightHandTracking = true;
-                else isLeftHandTracking = true;
+                if (isRightHand)
+                    isRightHandTracking = true;
+                else
+                    isLeftHandTracking = true;
 
                 // 2. 视觉与触觉反馈
                 if (followBall)
                 {
+                    // 射线命中可能晚于本帧位置更新；显示前按本次采样定位，提前命中钳制在起点。
+                    followBall.transform.localPosition = GetPositionAtTime(hitTimeMs);
                     followBall.SetActive(true);
                     StartCoroutine(FollowBallPulse());
                 }
                 // Head 使用节点索引 0 的音效
-                if (AudioManager.Instance != null) AudioManager.Instance.PlaySliderNodeSound(sliderData, 0);
+                if (AudioManager.Instance != null)
+                    AudioManager.Instance.PlaySliderNodeSound(sliderData, 0);
                 // 音量 = TimingPoint音量 × 样本倍率
-                float vol = (sliderData.TimingPointVolume / 100f) * (sliderData.SampleVolume / 100f);
+                float vol =
+                    (sliderData.TimingPointVolume / 100f) * (sliderData.SampleVolume / 100f);
 
-                if (HapticManager.Instance != null) HapticManager.Instance.PlayHitHaptic(isRightHand, (int)sliderData.HitSound, vol);
+                if (HapticManager.Instance != null)
+                    HapticManager.Instance.PlayHitHaptic(
+                        isRightHand,
+                        (int)sliderData.HitSound,
+                        vol
+                    );
                 if (CodeOnlyVFX.Instance != null)
                 {
-                    double absDiff01 = 1.0 - (System.Math.Abs(offset) / 250.0);
-                    int vfxScore = RhythmGameManager.CalculateScoreFromAccuracy(System.Math.Clamp(absDiff01, 0.0, 1.0));
-                    CodeOnlyVFX.Instance.PlayHit(transform.position, transform.rotation, this.sliderWidth, currentComboColor, this.nextNotePosition, vfxScore);
+                    double absDiff01 = 1.0 - (System.Math.Abs(offset) / hitWindowMs);
+                    int vfxScore = RhythmGameManager.CalculateScoreFromAccuracy(
+                        System.Math.Clamp(absDiff01, 0.0, 1.0)
+                    );
+                    CodeOnlyVFX.Instance.PlayHit(
+                        transform.position,
+                        transform.rotation,
+                        this.sliderWidth,
+                        currentComboColor,
+                        this.nextNotePosition,
+                        vfxScore
+                    );
                 }
-
-                headHitValid = true;
                 ticksGot++;
 
                 // 3. 计算动态分数 (300/100/50)
                 // AutoPlay 模式：强制判定时间为 0ms
                 double effectiveOffset = isAutoPlay ? 0 : offset;
-                double maxWindow = 250.0;
+                // 帧量化修正：判定窗口在本帧与上次检查之间开启（玩家早已在半径内悬停）时，
+                // 真实命中时刻即窗口边界，而非本帧采样时间（消除 0~1 帧量化误差）
+                // 两次检查间隔大于 40ms 说明射线中途离开过，无法用上次采样推断，回退到当前采样
+                if (
+                    !isAutoPlay
+                    && !double.IsNaN(prevHeadCheckDiff)
+                    && prevHeadCheckDiff < earlyWindow
+                    && (offset - prevHeadCheckDiff) <= 40.0
+                )
+                    effectiveOffset = earlyWindow;
+                double maxWindow = hitWindowMs;
                 double absDiff = System.Math.Abs(effectiveOffset);
                 double accuracy01 = 1.0 - (absDiff / maxWindow);
                 accuracy01 = System.Math.Clamp(accuracy01, 0.0, 1.0);
 
                 int headScore = RhythmGameManager.CalculateScoreFromAccuracy(accuracy01);
-                if (headScore == 0) headScore = 50; // 只要接住就给保底 50 分
+                if (headScore == 0)
+                    headScore = 50; // 只要接住就给保底 50 分
 
                 // 4. 提交分数
                 if (gameManager != null && gameManager.scoreManager != null)
@@ -1604,11 +1754,17 @@ namespace OsuVR
                 // 5. ShowJudgement 调用
                 if (JudgementVisualizer.Instance != null)
                 {
-                    JudgementVisualizer.Instance.ShowJudgement(transform.position, headScore, currentComboColor);
+                    JudgementVisualizer.Instance.ShowJudgement(
+                        transform.position,
+                        headScore,
+                        currentComboColor
+                    );
                 }
 
 #if UNITY_EDITOR
-                Debug.Log($"<color=green>Slider Head HIT!</color> Offset: {offset:F2}ms, Score: {headScore}");
+                Debug.Log(
+                    $"<color=green>Slider Head HIT!</color> Offset: {offset:F2}ms, Score: {headScore}"
+                );
 #endif
             }
             else if (offset < earlyWindow)
@@ -1616,7 +1772,6 @@ namespace OsuVR
                 // 打太早，等待
                 return;
             }
-
         }
 
         /// <summary>
@@ -1625,18 +1780,8 @@ namespace OsuVR
         private void UpdateJudgement()
         {
             // 0. 前置检查
-            if (sliderData.NestedHitObjects == null) return;
-
-            // AutoPlay 模式判定窗口
-            // 加上音效延迟补偿，使音效与视觉打击同步
-            double audioLatencyCompensation = 20.0;
-            if (AudioManager.Instance != null)
-            {
-                audioLatencyCompensation = AudioManager.Instance.audioLatencyCompensation;
-            }
-
-            bool isAutoPlay = gameManager != null && gameManager.useAutoPlay;
-            double earlyWindow = isAutoPlay ? 0 : -13;
+            if (sliderData.NestedHitObjects == null)
+                return;
 
             // -------------------------------------------------------------
             // 1. 头部判定 (Head)
@@ -1646,15 +1791,20 @@ namespace OsuVR
                 double diff = currentMusicTimeCache - sliderData.StartTime;
 
                 // 安全计算单次折返的持续时间（防止 RepeatCount 为 0 导致报错）
-                double spanDuration = sliderData.RepeatCount > 0
-                    ? (sliderData.EndTime - sliderData.StartTime) / sliderData.RepeatCount
-                    : (sliderData.EndTime - sliderData.StartTime);
+                double spanDuration =
+                    sliderData.RepeatCount > 0
+                        ? (sliderData.EndTime - sliderData.StartTime) / sliderData.RepeatCount
+                        : (sliderData.EndTime - sliderData.StartTime);
 
                 // 触发 Head Miss 的三大条件：
-                // 1. 时间超过正常最大打击窗口 (250ms)
+                // 1. 时间超过判定窗口 (随 OD 变化，OD8=250ms 基准)
                 // 2. 球已经跑完了一个折返段的时间 (针对快速滑条，球走远了算漏)
                 // 3. 整个滑条已经彻底结束 (解决极短滑条不显示 Miss 也不消失的问题)
-                bool isTimeoutMiss = (diff > 250) || (diff > spanDuration && diff > 0) || (currentMusicTimeCache >= sliderData.EndTime);
+                double headWindowMs = gameManager != null ? gameManager.JudgementWindowMs : 250.0;
+                bool isTimeoutMiss =
+                    (diff > headWindowMs)
+                    || (diff > spanDuration && diff > 0)
+                    || (currentMusicTimeCache >= sliderData.EndTime);
 
                 if (isTimeoutMiss)
                 {
@@ -1664,7 +1814,8 @@ namespace OsuVR
 #endif
 
                     // 1. 立即隐藏滑条头 (视觉上 Head 直接消失)
-                    if (headInstance != null) headInstance.SetActive(false);
+                    if (headInstance != null)
+                        headInstance.SetActive(false);
 
                     // 2. 告诉分数系统：断连了 (扣血/断Combo)
                     if (gameManager != null && gameManager.scoreManager != null)
@@ -1675,7 +1826,11 @@ namespace OsuVR
                     // 3. 弹小红叉文字 (位置在滑条头当前位置)
                     if (JudgementVisualizer.Instance != null)
                     {
-                        JudgementVisualizer.Instance.ShowJudgement(transform.position, 0, Color.red);
+                        JudgementVisualizer.Instance.ShowJudgement(
+                            transform.position,
+                            0,
+                            Color.red
+                        );
                     }
                 }
             }
@@ -1688,10 +1843,13 @@ namespace OsuVR
                 var nestedObject = sliderData.NestedHitObjects[currentNestedIndex];
 
                 // 时间没到，退出循环
-                if (currentMusicTimeCache < nestedObject.Time - 0.01) break;
+                if (currentMusicTimeCache < nestedObject.Time - 0.01)
+                    break;
 
                 // --- 判定开始 ---
                 bool hit = false;
+                // 视觉反馈单独记录当前距离合格的手，不改变命中判定。
+                int hitHandMask = 0;
 
                 // [修改] 使用容错机制判定
                 if (followBall != null)
@@ -1703,14 +1861,30 @@ namespace OsuVR
                     bool leftEffective = IsHandEffectivelyTracking(false);
                     if (leftEffective && isLeftHandTracking)
                     {
-                        minDist = Mathf.Min(minDist, Vector3.Distance(leftHandPos, followBall.transform.position));
+                        minDist = Mathf.Min(
+                            minDist,
+                            Vector3.Distance(leftHandPos, followBall.transform.position)
+                        );
+                        if (
+                            Vector3.Distance(leftHandPos, followBall.transform.position)
+                            <= allowedRadius
+                        )
+                            hitHandMask |= 1;
                     }
 
                     // 检查右手（考虑容错期）
                     bool rightEffective = IsHandEffectivelyTracking(true);
                     if (rightEffective && isRightHandTracking)
                     {
-                        minDist = Mathf.Min(minDist, Vector3.Distance(rightHandPos, followBall.transform.position));
+                        minDist = Mathf.Min(
+                            minDist,
+                            Vector3.Distance(rightHandPos, followBall.transform.position)
+                        );
+                        if (
+                            Vector3.Distance(rightHandPos, followBall.transform.position)
+                            <= allowedRadius
+                        )
+                            hitHandMask |= 2;
                     }
 
                     // 只要任意手在容错期内且距离有效，就算hit
@@ -1723,11 +1897,13 @@ namespace OsuVR
                     // 如果最后有效跟踪时间在滑条结束前约2帧内，仍算接住尾巴
                     if (!hit && nestedObject.Type == SliderEventType.Tail)
                     {
-                        double timeSinceLastTrack = currentMusicTimeCache - lastEffectiveTrackTime;
                         double timeUntilEnd = sliderData.EndTime - lastEffectiveTrackTime;
 
                         // 条件：曾经有效跟踪过，且最后一次跟踪在结束前2帧内
-                        if (lastEffectiveTrackTime > sliderData.StartTime && timeUntilEnd <= TAIL_GRACE_PERIOD_MS)
+                        if (
+                            lastEffectiveTrackTime > sliderData.StartTime
+                            && timeUntilEnd <= TAIL_GRACE_PERIOD_MS
+                        )
                         {
                             hit = true;
                         }
@@ -1744,7 +1920,8 @@ namespace OsuVR
                     switch (nestedObject.Type)
                     {
                         case SliderEventType.Tick:
-                            if (pulseCoroutine != null) StopCoroutine(pulseCoroutine);
+                            if (pulseCoroutine != null)
+                                StopCoroutine(pulseCoroutine);
                             StartCoroutine(FollowBallPulse());
 
                             for (int i = 0; i < tickVisuals.Count; i++)
@@ -1758,53 +1935,105 @@ namespace OsuVR
 
                             if (HapticManager.Instance != null)
                             {
-                                float tickVol = (sliderData.TimingPointVolume / 100f) * (sliderData.SampleVolume / 100f);
-                                if (isRightHandTracking) HapticManager.Instance.PlaySliderTick(true, tickVol);
-                                if (isLeftHandTracking) HapticManager.Instance.PlaySliderTick(false, tickVol);
+                                float tickVol =
+                                    (sliderData.TimingPointVolume / 100f)
+                                    * (sliderData.SampleVolume / 100f);
+                                if (isRightHandTracking)
+                                    HapticManager.Instance.PlaySliderTick(true, tickVol);
+                                if (isLeftHandTracking)
+                                    HapticManager.Instance.PlaySliderTick(false, tickVol);
                             }
                             if (AudioManager.Instance != null)
                             {
-                                float tickVol = (sliderData.TimingPointVolume / 100f) * (sliderData.SampleVolume / 100f);
-                                AudioManager.Instance.PlaySliderTick(sliderData.SampleSet, sliderData.CustomIndex, tickVol);
+                                float tickVol =
+                                    (sliderData.TimingPointVolume / 100f)
+                                    * (sliderData.SampleVolume / 100f);
+                                AudioManager.Instance.PlaySliderTick(
+                                    sliderData.SampleSet,
+                                    sliderData.CustomIndex,
+                                    tickVol
+                                );
                             }
 
-                            if (gameManager?.scoreManager != null) gameManager.scoreManager.RegisterComboHit(10);
+                            if (gameManager?.scoreManager != null)
+                                gameManager.scoreManager.RegisterComboHit(10);
 
                             // 🚫 绝对不要在这里加 ShowJudgement！Tick 不弹字！
                             break;
 
                         case SliderEventType.Repeat:
+                            NotifyHitForHandMask(hitHandMask);
                             // Repeat 使用节点索引 = SpanIndex + 1
                             int repeatNodeIndex = nestedObject.SpanIndex + 1;
-                            if (AudioManager.Instance != null) AudioManager.Instance.PlaySliderNodeSound(sliderData, repeatNodeIndex);
+                            if (AudioManager.Instance != null)
+                                AudioManager.Instance.PlaySliderNodeSound(
+                                    sliderData,
+                                    repeatNodeIndex
+                                );
                             if (HapticManager.Instance != null)
                             {
-                                float vol = (sliderData.TimingPointVolume / 100f) * (sliderData.SampleVolume / 100f);
+                                float vol =
+                                    (sliderData.TimingPointVolume / 100f)
+                                    * (sliderData.SampleVolume / 100f);
                                 int soundType = (int)sliderData.HitSound;
-                                if (isRightHandTracking) HapticManager.Instance.PlayHitHaptic(true, soundType, vol);
-                                if (isLeftHandTracking) HapticManager.Instance.PlayHitHaptic(false, soundType, vol);
+                                if (isRightHandTracking)
+                                    HapticManager.Instance.PlayHitHaptic(true, soundType, vol);
+                                if (isLeftHandTracking)
+                                    HapticManager.Instance.PlayHitHaptic(false, soundType, vol);
                             }
 
                             if (CodeOnlyVFX.Instance != null)
                             {
                                 bool atTail = (nestedObject.SpanIndex % 2 == 0);
-                                Vector3 vfxLocalPos = atTail ? worldPathPoints[worldPathPoints.Count - 1] : worldPathPoints[0];
-                                CodeOnlyVFX.Instance.PlayHit(transform.TransformPoint(vfxLocalPos), transform.rotation, this.sliderWidth, currentComboColor, this.nextNotePosition, 300);
+                                Vector3 vfxLocalPos = atTail
+                                    ? worldPathPoints[worldPathPoints.Count - 1]
+                                    : worldPathPoints[0];
+                                CodeOnlyVFX.Instance.PlayHit(
+                                    transform.TransformPoint(vfxLocalPos),
+                                    transform.rotation,
+                                    this.sliderWidth,
+                                    currentComboColor,
+                                    this.nextNotePosition,
+                                    300
+                                );
                             }
 
-                            if (gameManager?.scoreManager != null) gameManager.scoreManager.RegisterComboHit(30);
+                            if (gameManager?.scoreManager != null)
+                                gameManager.scoreManager.RegisterComboHit(30);
                             break;
 
                         case SliderEventType.Tail:
+                            int tailHitHandMask = hitHandMask;
+                            if (
+                                tailHitHandMask == 0
+                                && lastEffectiveTrackTime > sliderData.StartTime
+                                && sliderData.EndTime - lastEffectiveTrackTime
+                                    <= TAIL_GRACE_PERIOD_MS
+                            )
+                                tailHitHandMask = lastEffectiveTrackingHandMask;
+                            NotifyHitForHandMask(tailHitHandMask);
                             // Tail 使用节点索引 = RepeatCount + 1
                             int tailNodeIndex = sliderData.RepeatCount + 1;
-                            if (AudioManager.Instance != null) AudioManager.Instance.PlaySliderNodeSound(sliderData, tailNodeIndex);
+                            if (AudioManager.Instance != null)
+                                AudioManager.Instance.PlaySliderNodeSound(
+                                    sliderData,
+                                    tailNodeIndex
+                                );
                             // 尾巴发爆破粒子
                             if (CodeOnlyVFX.Instance != null)
                             {
                                 bool endsAtTail = (sliderData.RepeatCount % 2 != 0);
-                                Vector3 endLocalPos = endsAtTail ? worldPathPoints[worldPathPoints.Count - 1] : worldPathPoints[0];
-                                CodeOnlyVFX.Instance.PlayHit(transform.TransformPoint(endLocalPos), transform.rotation, this.sliderWidth, currentComboColor, this.nextNotePosition, 300);
+                                Vector3 endLocalPos = endsAtTail
+                                    ? worldPathPoints[worldPathPoints.Count - 1]
+                                    : worldPathPoints[0];
+                                CodeOnlyVFX.Instance.PlayHit(
+                                    transform.TransformPoint(endLocalPos),
+                                    transform.rotation,
+                                    this.sliderWidth,
+                                    currentComboColor,
+                                    this.nextNotePosition,
+                                    300
+                                );
                             }
                             break;
                     }
@@ -1823,18 +2052,23 @@ namespace OsuVR
                         if (JudgementVisualizer.Instance != null)
                         {
                             bool endsAtTail = (sliderData.RepeatCount % 2 != 0);
-                            Vector3 endLocalPos = endsAtTail ? worldPathPoints[worldPathPoints.Count - 1] : worldPathPoints[0];
-                            JudgementVisualizer.Instance.ShowTailMiss(transform.TransformPoint(endLocalPos));
+                            Vector3 endLocalPos = endsAtTail
+                                ? worldPathPoints[worldPathPoints.Count - 1]
+                                : worldPathPoints[0];
+                            JudgementVisualizer.Instance.ShowTailMiss(
+                                transform.TransformPoint(endLocalPos)
+                            );
                         }
                     }
-
 
                     if (gameManager != null && gameManager.scoreManager != null)
                     {
                         // 精准扣分：Tick 漏打加 10，Repeat 加 30，Tail 加 300
                         int maxScore = 300;
-                        if (nestedObject.Type == SliderEventType.Tick) maxScore = 10;
-                        else if (nestedObject.Type == SliderEventType.Repeat) maxScore = 30;
+                        if (nestedObject.Type == SliderEventType.Tick)
+                            maxScore = 10;
+                        else if (nestedObject.Type == SliderEventType.Repeat)
+                            maxScore = 30;
 
                         // 按物件统计：滑条内部扣分不重复计 Miss，只扣分断连
                         gameManager.scoreManager.RegisterMissScoreOnly(maxScore);
@@ -1866,14 +2100,21 @@ namespace OsuVR
                         // 滑条成功完成：Tail 音效已在 UpdateJudgement 的 Tail case 中播放
                         if (HapticManager.Instance != null)
                         {
-                            float vol = (sliderData.TimingPointVolume / 100f) * (sliderData.SampleVolume / 100f);
+                            float vol =
+                                (sliderData.TimingPointVolume / 100f)
+                                * (sliderData.SampleVolume / 100f);
                             int soundType = (int)sliderData.HitSound;
-                            if (isRightHandTracking) HapticManager.Instance.PlayHitHaptic(true, soundType, vol);
-                            if (isLeftHandTracking) HapticManager.Instance.PlayHitHaptic(false, soundType, vol);
+                            if (isRightHandTracking)
+                                HapticManager.Instance.PlayHitHaptic(true, soundType, vol);
+                            if (isLeftHandTracking)
+                                HapticManager.Instance.PlayHitHaptic(false, soundType, vol);
                         }
 
-                        // 提交给 Manager，Manager 会根据 finalAcc 决定是给 300(>0.9), 100(>0.5) 还是 50
-                        gameManager.OnNoteHit(sliderData, finalAcc);
+                        // 漏尾已在尾判断连。只有接住尾部，才按原完成度档位提交尾部得分。
+                        bool tailHit = sliderData.NestedHitObjects.Exists(nested =>
+                            nested.Type == SliderEventType.Tail && nested.IsHit
+                        );
+                        gameManager.OnSliderCompleted(sliderData, finalAcc, tailHit);
                     }
                     else
                     {
@@ -1907,7 +2148,8 @@ namespace OsuVR
         /// </summary>
         private void UpdateVisuals()
         {
-            if (tickVisuals == null || tickVisuals.Count == 0) return;
+            if (tickVisuals == null || tickVisuals.Count == 0)
+                return;
 
             // 预取数据
             double timePreempt = sliderData.TimePreempt;
@@ -1920,18 +2162,21 @@ namespace OsuVR
                 // 如果已经被击中，确保隐藏
                 if (tickInfo.data.IsHit)
                 {
-                    if (tickInfo.gameObject.activeSelf) tickInfo.gameObject.SetActive(false);
+                    if (tickInfo.gameObject.activeSelf)
+                        tickInfo.gameObject.SetActive(false);
                     continue;
                 }
 
                 // 如果已经激活了，跳过后续计算（性能优化）
-                if (tickInfo.gameObject.activeSelf) continue;
+                if (tickInfo.gameObject.activeSelf)
+                    continue;
 
                 // 贪吃蛇逻辑
                 double timeOffset = tickInfo.data.Time - sliderData.StartTime;
                 double snakeDelay = timeOffset / 3.0;
 
-                if (snakeDelay > 400) snakeDelay = 400;
+                if (snakeDelay > 400)
+                    snakeDelay = 400;
 
                 double appearTime = (sliderData.StartTime - timePreempt) + snakeDelay;
 
@@ -1942,13 +2187,8 @@ namespace OsuVR
                     tickInfo.gameObject.SetActive(true);
                 }
             }
-            if (followBallRenderer == null) return;
-
-            float minDist = float.MaxValue;
-            if (isLeftHandTracking) minDist = Mathf.Min(minDist, Vector3.Distance(leftHandPos, followBall.transform.position));
-            if (isRightHandTracking) minDist = Mathf.Min(minDist, Vector3.Distance(rightHandPos, followBall.transform.position));
-            float allowedRadius = (sliderWidth * 0.5f) * followRadiusMultiplier;
-            bool isEffectiveTracking = isTracking && (minDist <= allowedRadius);
+            if (followBallRenderer == null)
+                return;
 
             followBallRenderer.GetPropertyBlock(_propBlock);
 
@@ -1961,13 +2201,13 @@ namespace OsuVR
             followBallRenderer.SetPropertyBlock(_propBlock);
         }
 
-
         /// <summary>
         /// 跟随球的呼吸/脉冲效果 (Tick 击中反馈)
         /// </summary>
         private IEnumerator FollowBallPulse()
         {
-            if (followBall == null) yield break;
+            if (followBall == null)
+                yield break;
 
             float duration = 0.12f; // 动画时长
             float timer = 0f;
@@ -1984,7 +2224,8 @@ namespace OsuVR
                 if (followBall != null)
                 {
                     // 关键：基于 baseBallScale 计算，而不是基于当前 localScale
-                    followBall.transform.localScale = Vector3.one * (baseBallScale * scaleMultiplier);
+                    followBall.transform.localScale =
+                        Vector3.one * (baseBallScale * scaleMultiplier);
                 }
 
                 yield return null;
@@ -2038,63 +2279,13 @@ namespace OsuVR
         }
 
         /// <summary>
-        /// [调试] 创建头顶的调试标签
-        /// </summary>
-        private void CreateDebugLabel()
-        {
-            if (!showDebugLabel) return;
-
-            // 如果没有分配 Prefab，就代码动态生成一个临时的
-            GameObject labelObj = null;
-            if (debugTextPrefab != null)
-            {
-                labelObj = Instantiate(debugTextPrefab, transform);
-            }
-            else
-            {
-                labelObj = new GameObject("DebugLabel");
-                labelObj.transform.parent = transform;
-                labelObj.transform.localScale = Vector3.one * 0.05f; // 缩小一点
-
-                // 挂载 TextMesh (如果没有 TMP，这是最简单的原生方案)
-                TextMesh tm = labelObj.AddComponent<TextMesh>();
-                tm.characterSize = 0.1f;
-                tm.fontSize = 40;
-                tm.anchor = TextAnchor.LowerCenter;
-                tm.alignment = TextAlignment.Center;
-                tm.color = Color.white;
-            }
-
-            // 设置位置：在滑条头上方 0.1 米
-            labelObj.transform.localPosition = new Vector3(0, 0.1f, 0);
-            // 旋转：朝向相机 (简单起见，直接反向)
-            labelObj.transform.localRotation = Quaternion.identity;
-
-            // 设置文字内容
-            // 显示：开始时间 | 连击号
-            string info = $"{sliderData.StartTime}ms\n#{sliderData.ComboIndex}";
-
-            // 尝试获取组件 (兼容 TextMeshPro 和 TextMesh)
-            var tmp = labelObj.GetComponent<TextMeshPro>();
-            if (tmp)
-            {
-                tmp.text = info;
-                debugTextInstance = tmp;
-            }
-            else
-            {
-                var tm = labelObj.GetComponent<TextMesh>();
-                if (tm) tm.text = info;
-            }
-        }
-
-        /// <summary>
         /// 调试用：在场景视图中绘制滑条路径
         /// </summary>
         private void OnDrawGizmos()
         {
             // 只有当游戏运行时且有数据才画
-            if (!Application.isPlaying || worldPathPoints == null || worldPathPoints.Count < 2) return;
+            if (!Application.isPlaying || worldPathPoints == null || worldPathPoints.Count < 2)
+                return;
 
             // 1. 画路径线 (黄色)
             Gizmos.color = Color.yellow;
@@ -2111,104 +2302,143 @@ namespace OsuVR
             Gizmos.DrawSphere(transform.TransformPoint(worldPathPoints[0]), 0.02f);
 
             Gizmos.color = Color.red;
-            Gizmos.DrawSphere(transform.TransformPoint(worldPathPoints[worldPathPoints.Count - 1]), 0.02f);
+            Gizmos.DrawSphere(
+                transform.TransformPoint(worldPathPoints[worldPathPoints.Count - 1]),
+                0.02f
+            );
         }
 
-        /// <summary>
-        /// 彻底清理上一轮留下的所有视觉残留
-        /// </summary>
-        private void CleanUpEverything()
+        static void DestroyRuntimeObject(UnityEngine.Object value)
         {
-            // 0. 首先清理动态 Mesh 和 Material，防止显存泄漏导致物体消失
-            CleanUpMeshes();
+            if (value == null)
+                return;
+            if (Application.isPlaying)
+                Destroy(value);
+            else
+                DestroyImmediate(value);
+        }
 
-            // 1. 清理垃圾桶 (Head, Arrow)
-            // 倒序遍历，方便移除
-            for (int i = garbageList.Count - 1; i >= 0; i--)
+        Material CreateOwnedMaterial(Renderer renderer)
+        {
+            Material original = renderer.sharedMaterial;
+            if (original == null)
+                return null;
+            var clone = new Material(original);
+            originalMaterials.Add(
+                new RendererMaterialRestore { Renderer = renderer, Original = original }
+            );
+            clonedMaterials.Add(clone);
+            renderer.sharedMaterial = clone;
+            return clone;
+        }
+
+        static bool CanReturnToPool(NotePoolManager owner) =>
+            owner != null && owner.isActiveAndEnabled && !owner.IsShuttingDown;
+
+        static void ReleaseGeneratedObject(GameObject obj, bool detach)
+        {
+            if (obj == null)
+                return;
+            if (detach)
             {
-                GameObject obj = garbageList[i];
-
-                if (obj != null)
-                {
-                    DestroyImmediate(obj);
-                }
+                obj.SetActive(false);
+                // Destroy 延迟到帧尾，同帧复用不得再次扫描旧的 Halo/Border。
+                obj.transform.SetParent(null, false);
             }
-            garbageList.Clear(); // 清空列表，断开所有”尸体”引用
+            DestroyRuntimeObject(obj);
+        }
 
-            // 清空折返粒子引用（GameObject 已被 Destroy，引用变成”假非空”）
+        // 仅由 Initialize/池预清理调用可回池版本；OnDestroy 传 false 禁止层级操作。
+        private void CleanUpEverything(bool returnToPool = true)
+        {
+            // Tick 回池后可能立刻归另一条滑条所有，旧淡入组件不能再修改它们。
+            if (fadeInComponent != null)
+                fadeInComponent.ClearCache();
+            StopAllCoroutines();
+            pulseCoroutine = null;
+            GameObject oldHead = headInstance;
+            GameObject oldBall = followBall;
+            NotePoolManager oldHeadPool = headPoolOwner;
+            NotePoolManager oldBallPool = followBallPoolOwner;
+            headInstance = null;
+            followBall = null;
+            headPoolOwner = null;
+            followBallPoolOwner = null;
+            followBallRenderer = null;
+            ballCollider = null;
+
+            // Renderer.material 不会保留可自动恢复的原材质，释放副本前显式还原。
+            foreach (var entry in originalMaterials)
+                if (entry.Renderer != null)
+                {
+                    entry.Renderer.sharedMaterial = entry.Original;
+                    entry.Renderer.SetPropertyBlock(null);
+                }
+            originalMaterials.Clear();
+            foreach (var material in clonedMaterials)
+                DestroyRuntimeObject(material);
+            clonedMaterials.Clear();
+
+            CleanUpMeshes(returnToPool);
+            for (int i = garbageList.Count - 1; i >= 0; i--)
+                ReleaseGeneratedObject(garbageList[i], returnToPool);
+            garbageList.Clear();
             headReversePS = null;
             tailReversePS = null;
+            RecycleAllTicks(returnToPool);
 
-            // 2. 清理 Tick (池化)
-            if (tickVisuals != null && tickPool != null)
+            if (oldHead != null)
             {
-                // 使用 for 循环或 foreach 遍历 List
-                for (int i = 0; i < tickVisuals.Count; i++)
-                {
-                    GameObject obj = tickVisuals[i].gameObject;
-                    if (obj != null)
-                    {
-                        // 1. 隐藏物体
-                        obj.SetActive(false);
-
-                        // 2. 还给池子
-                        tickPool.Release(obj);
-                    }
-                }
-                // 3. 彻底清空列表
-                tickVisuals.Clear();
+                if (returnToPool && CanReturnToPool(oldHeadPool))
+                    oldHeadPool.ReleaseSliderHead(oldHead);
+                else
+                    ReleaseGeneratedObject(oldHead, returnToPool);
             }
-
-            // 3. 重置变量 (防止 CreateVisuals 误用)
-            headInstance = null;
-            arrowInstance = null;
+            if (oldBall != null)
+            {
+                if (returnToPool && CanReturnToPool(oldBallPool))
+                    oldBallPool.ReleaseFollowBall(oldBall);
+                else
+                    ReleaseGeneratedObject(oldBall, returnToPool);
+            }
         }
 
-        /// <summary>
-        /// 彻底清理动态生成的 Mesh 和 Material，防止显存泄漏导致物体消失！
-        /// </summary>
-        private void CleanUpMeshes()
+        private void CleanUpMeshes(bool detach = true)
         {
-            // 1. 清理本体的 Mesh 和 Material
-            if (combinedMesh != null)
-            {
-                DestroyImmediate(combinedMesh);
-                combinedMesh = null;
-            }
+            if (meshFilter != null)
+                meshFilter.sharedMesh = null;
+            if (meshCollider != null)
+                meshCollider.sharedMesh = null;
             if (meshRenderer != null)
             {
                 meshRenderer.SetPropertyBlock(null);
-
-                if (meshRenderer.sharedMaterial != null)
-                {
-                    if (meshRenderer.sharedMaterial != sharedMaterial)
-                    {
-                        DestroyImmediate(meshRenderer.sharedMaterial);
-                    }
-                    meshRenderer.sharedMaterial = null;
-                }
+                if (meshRenderer.sharedMaterial == generatedBodyMaterial)
+                    meshRenderer.sharedMaterial = sharedMaterial;
             }
-
-            // 2. 清理边框的 Mesh 和 Material
-            Transform oldBorder = transform.Find("SliderBorder");
-            if (oldBorder != null)
+            if (generatedBorderObject != null)
             {
-                MeshFilter mf = oldBorder.GetComponent<MeshFilter>();
-                if (mf != null && mf.sharedMesh != null) DestroyImmediate(mf.sharedMesh);
-
-
-                MeshRenderer mr = oldBorder.GetComponent<MeshRenderer>();
-                if (mr != null)
-                {
-                    // 清理边框材质属性
-                    mr.SetPropertyBlock(null);
-
-                    if (mr.sharedMaterial != null)
-                        DestroyImmediate(mr.sharedMaterial);
-                }
-
-                DestroyImmediate(oldBorder.gameObject);
+                var filter = generatedBorderObject.GetComponent<MeshFilter>();
+                if (filter != null)
+                    filter.sharedMesh = null;
             }
+            if (borderMeshRenderer != null)
+            {
+                borderMeshRenderer.SetPropertyBlock(null);
+                borderMeshRenderer.sharedMaterial = null;
+            }
+
+            DestroyRuntimeObject(combinedMesh);
+            DestroyRuntimeObject(generatedBorderMesh);
+            DestroyRuntimeObject(generatedBodyMaterial);
+            DestroyRuntimeObject(generatedBorderMaterial);
+            combinedMesh = null;
+            generatedBorderMesh = null;
+            generatedBodyMaterial = null;
+            generatedBorderMaterial = null;
+            GameObject border = generatedBorderObject;
+            generatedBorderObject = null;
+            borderMeshRenderer = null;
+            ReleaseGeneratedObject(border, detach);
         }
     }
 }

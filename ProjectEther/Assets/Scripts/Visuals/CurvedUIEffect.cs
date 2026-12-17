@@ -1,6 +1,6 @@
-﻿using UnityEngine;
-using UnityEngine.UI;
 using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UI;
 
 namespace OsuVR
 {
@@ -23,8 +23,9 @@ namespace OsuVR
         [Range(1, 50)]
         public int tessellationSegments = 1;
 
-        // 缓存列表，避免 GC
+        // 缓存列表与四边形数组，避免 GC
         private List<UIVertex> stream = new List<UIVertex>();
+        private readonly UIVertex[] quadBuffer = new UIVertex[4];
 
         protected override void Awake()
         {
@@ -38,7 +39,8 @@ namespace OsuVR
 
         public override void ModifyMesh(VertexHelper vh)
         {
-            if (!IsActive() || vh.currentVertCount == 0) return;
+            if (!IsActive() || vh.currentVertCount == 0)
+                return;
 
             // 安全检查：防止半径为 0 导致除零错误
             if (Mathf.Abs(curveRadius) < 0.1f)
@@ -87,7 +89,8 @@ namespace OsuVR
         {
             // 只有当是标准的 Quad (4顶点, 2三角形) 时才处理
             // TextMeshPro 的字本身就有很多顶点，不需要细分
-            if (vh.currentVertCount != 4) return;
+            if (vh.currentVertCount != 4)
+                return;
 
             UIVertex v0 = new UIVertex();
             UIVertex v1 = new UIVertex();
@@ -114,7 +117,11 @@ namespace OsuVR
                 UIVertex newV2 = LerpUIVertex(v1, v2, t2);
                 UIVertex newV3 = LerpUIVertex(v0, v3, t2);
 
-                vh.AddUIVertexQuad(new UIVertex[] { newV0, newV1, newV2, newV3 });
+                quadBuffer[0] = newV0;
+                quadBuffer[1] = newV1;
+                quadBuffer[2] = newV2;
+                quadBuffer[3] = newV3;
+                vh.AddUIVertexQuad(quadBuffer);
             }
         }
 

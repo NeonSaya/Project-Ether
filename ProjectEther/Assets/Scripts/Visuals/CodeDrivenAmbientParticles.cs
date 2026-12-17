@@ -1,10 +1,10 @@
 using System;
-using UnityEngine;
-using UnityEngine.Rendering;
-using Unity.Jobs;
 using Unity.Burst;
 using Unity.Collections;
+using Unity.Jobs;
 using Unity.Mathematics;
+using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace OsuVR
 {
@@ -38,91 +38,119 @@ namespace OsuVR
 
         [Header("粒子基础参数")]
         [Tooltip("最大粒子数量")]
-        [SerializeField] private int maxParticles = 12000;
+        [SerializeField]
+        private int maxParticles = 12000;
 
         [Tooltip("发射速率")]
-        [SerializeField] private int emissionRate = 120;
+        [SerializeField]
+        private int emissionRate = 120;
 
         [Tooltip("外层包裹半径（越大粒子场越广）")]
-        [SerializeField] private float outerRadius = 50f;
+        [SerializeField]
+        private float outerRadius = 50f;
 
         [Tooltip("内层排除半径（避免干扰读谱）")]
-        [SerializeField] private float innerRadius = 4.0f;
+        [SerializeField]
+        private float innerRadius = 4.0f;
 
         [Tooltip("内层区域最大粒子数（限制干扰）")]
-        [SerializeField] private int innerMaxParticles = 1500;
+        [SerializeField]
+        private int innerMaxParticles = 1500;
 
         [Tooltip("基础粒子大小")]
-        [SerializeField] private float baseParticleSize = 0.4f;
+        [SerializeField]
+        private float baseParticleSize = 0.4f;
 
         [Header("音频响应参数")]
         [Tooltip("Bass 对湍流的最大影响值")]
-        [SerializeField] private float maxNoiseStrength = 1.2f;
+        [SerializeField]
+        private float maxNoiseStrength = 1.2f;
 
         [Tooltip("基础湍流强度")]
-        [SerializeField] private float baseNoiseStrength = 0.2f;
+        [SerializeField]
+        private float baseNoiseStrength = 0.2f;
 
         [Tooltip("Bass 对亮度脉冲的最大乘数")]
-        [SerializeField] private float maxBassBrightness = 2.0f;
+        [SerializeField]
+        private float maxBassBrightness = 2.0f;
 
         [Tooltip("Bass 对 Size 脉冲的最大乘数")]
-        [SerializeField] private float maxBassSizePulse = 0.4f;
+        [SerializeField]
+        private float maxBassSizePulse = 0.4f;
 
         [Tooltip("Bass 脉冲速度")]
-        [SerializeField] private float bassPulseSpeed = 2f;
+        [SerializeField]
+        private float bassPulseSpeed = 2f;
 
         [Tooltip("Treble 对色相偏移速度")]
-        [SerializeField] private float trebleHueSpeed = 0.4f;
+        [SerializeField]
+        private float trebleHueSpeed = 0.4f;
 
         [Tooltip("Mid 对旋转加成")]
-        [SerializeField] private float maxMidRotationSpeed = 0.5f;
+        [SerializeField]
+        private float maxMidRotationSpeed = 0.5f;
 
         [Tooltip("响应平滑速度")]
-        [SerializeField] private float responseSmoothSpeed = 12f;
+        [SerializeField]
+        private float responseSmoothSpeed = 12f;
 
         [Header("节拍驱动参数")]
         [Tooltip("节拍闪烁亮度峰值")]
-        [SerializeField] private float beatFlashPeak = 3.5f;
+        [SerializeField]
+        private float beatFlashPeak = 3.5f;
 
         [Tooltip("节拍 size 脉冲峰值")]
-        [SerializeField] private float beatSizePeak = 1.8f;
+        [SerializeField]
+        private float beatSizePeak = 1.8f;
 
         [Tooltip("节拍闪烁衰减速度")]
-        [SerializeField] private float beatFlashDecay = 8f;
+        [SerializeField]
+        private float beatFlashDecay = 8f;
 
         [Tooltip("节拍 size 脉冲衰减速度")]
-        [SerializeField] private float beatSizeDecay = 6f;
+        [SerializeField]
+        private float beatSizeDecay = 6f;
 
         [Tooltip("节拍提前量（秒），让视觉提前于音频一点到达")]
-        [SerializeField] private float beatAnticipation = 0.02f;
+        [SerializeField]
+        private float beatAnticipation = 0.02f;
 
         [Tooltip("无谱面时的默认 BPM")]
-        [SerializeField] private float fallbackBPM = 120f;
+        [SerializeField]
+        private float fallbackBPM = 120f;
 
         [Header("Kiai 段参数")]
         [Tooltip("Kiai 期间粒子上升速度")]
-        [SerializeField] private float kiaiRiseSpeed = 3.0f;
+        [SerializeField]
+        private float kiaiRiseSpeed = 3.0f;
 
         [Tooltip("Kiai 期间 Mid 对上升速度的加成")]
-        [SerializeField] private float kiaiMidSpeedBonus = 1.2f;
+        [SerializeField]
+        private float kiaiMidSpeedBonus = 1.2f;
 
         [Tooltip("Kiai 亮度增强倍数")]
-        [SerializeField] private float kiaiBrightnessMultiplier = 1.5f;
+        [SerializeField]
+        private float kiaiBrightnessMultiplier = 1.5f;
 
         [Tooltip("Kiai 期间螺旋角速度")]
-        [SerializeField] private float kiaiAngularVelocity = 0.8f;
+        [SerializeField]
+        private float kiaiAngularVelocity = 0.8f;
 
         [Tooltip("Kiai burst 间隔（秒）")]
-        [SerializeField] private float kiaiBurstInterval = 0.5f;
+        [SerializeField]
+        private float kiaiBurstInterval = 0.5f;
 
         [Tooltip("Kiai burst 粒子数")]
-        [SerializeField] private int kiaiBurstCount = 30;
+        [SerializeField]
+        private int kiaiBurstCount = 30;
 
         [Tooltip("Kiai 节拍同步闪烁强度倍率")]
-        [SerializeField] private float kiaiBeatFlashMultiplier = 1.8f;
+        [SerializeField]
+        private float kiaiBeatFlashMultiplier = 1.8f;
 
         [Tooltip("Kiai 节拍 color burst 大小")]
-        [SerializeField] private int kiaiBeatBurstCount = 50;
+        [SerializeField]
+        private int kiaiBeatBurstCount = 50;
 
         // =========================================================
         // 内部状态
@@ -137,15 +165,12 @@ namespace OsuVR
         private ParticleSystem.SizeOverLifetimeModule sizeOverLifetimeModule;
         private ParticleSystem.VelocityOverLifetimeModule velocityModule;
         private ParticleSystem.RotationOverLifetimeModule rotationModule;
-        private ParticleSystem.Particle[] particleBuffer;
-        private int bufferCapacity = 0;
 
         // Job System: Persistent NativeArray 粒子缓冲区
         private NativeArray<ParticleSystem.Particle> _particleNative;
         private bool _nativeInitialized = false;
         private SphereCollider triggerCollider;
-
-        private MaterialPropertyBlock mpb;
+        private Material _runtimeMaterial; // 运行时创建的粒子材质（OnDestroy 释放）
         private ParticleSystemRenderer psRenderer;
         private Texture2D glowTexture;
 
@@ -158,7 +183,6 @@ namespace OsuVR
         private float kiaiBurstTimer = 0f;
 
         private bool isKiaiActive = false;
-        private bool wasKiaiActive = false;
         private RhythmGameManager rhythmGameManager;
 
         // 缓存 Gradient 避免 GC
@@ -166,17 +190,15 @@ namespace OsuVR
         private GradientAlphaKey[] cachedAlphaKeys;
         private GradientColorKey[] cachedColorKeys;
 
-        // 缓存当前 velocity y 值，用于 Lerp
-        private float currentVelocityY = 0.1f;
-
         // --- BPM 精准节拍驱动 ---
-        private double nextBeatTimeMs = -1;         // 下一拍的音乐时间（毫秒）
-        private double currentMsPerBeat = 500;       // 当前每拍毫秒数（默认 120BPM）
-        private int currentTimingPointIndex = -1;    // 当前红线索引，用于检测 BPM 变化
-        private float beatFlashIntensity = 0f;       // 当前闪烁强度
-        private float beatSizePulseIntensity = 0f;   // 当前 size 脉冲强度
-        private bool isBeatFrame = false;            // 本帧是否检测到节拍
-        private Beatmap cachedBeatmap;               // 缓存当前谱面引用
+        private double nextBeatTimeMs = -1; // 下一拍的音乐时间（毫秒）
+        private double currentMsPerBeat = 500; // 当前每拍毫秒数（默认 120BPM）
+        private int currentTimingPointIndex = -1; // 当前红线索引，用于检测 BPM 变化
+        private double previousBeatTimeMs = double.NaN;
+        private float beatFlashIntensity = 0f; // 当前闪烁强度
+        private float beatSizePulseIntensity = 0f; // 当前 size 脉冲强度
+        private bool isBeatFrame = false; // 本帧是否检测到节拍
+        private Beatmap cachedBeatmap; // 缓存当前谱面引用
 
         // =========================================================
         // 生命周期
@@ -194,10 +216,12 @@ namespace OsuVR
 
             InitializeParticleSystem();
             InitializeGradientCache();
-            InitializeMaterialPropertyBlock();
 
             // 预分配 Persistent NativeArray (约束: 绝对禁止每帧 New/Dispose)
-            _particleNative = new NativeArray<ParticleSystem.Particle>(maxParticles, Allocator.Persistent);
+            _particleNative = new NativeArray<ParticleSystem.Particle>(
+                maxParticles,
+                Allocator.Persistent
+            );
             _nativeInitialized = true;
         }
 
@@ -213,7 +237,9 @@ namespace OsuVR
             rhythmGameManager = FindFirstObjectByType<RhythmGameManager>();
             if (rhythmGameManager == null)
             {
-                Debug.LogWarning("[CodeDrivenAmbientParticles] RhythmGameManager 未找到，Kiai/节拍检测将禁用");
+                Debug.LogWarning(
+                    "[CodeDrivenAmbientParticles] RhythmGameManager 未找到，Kiai/节拍检测将禁用"
+                );
             }
         }
 
@@ -251,76 +277,88 @@ namespace OsuVR
         private void UpdateBeatTiming()
         {
             isBeatFrame = false;
-
+            if (rhythmGameManager != null && rhythmGameManager.IsPaused)
+                return;
             if (rhythmGameManager == null || !rhythmGameManager.isPlaying)
             {
-                // 非游玩状态：用 AudioVisualizationManager 的 Bass 做粗略检测
+                previousBeatTimeMs = double.NaN;
+                currentTimingPointIndex = -1;
                 DetectFallbackBeat();
                 return;
             }
 
             double currentTimeMs = rhythmGameManager.currentMusicTimeMs;
             Beatmap beatmap = rhythmGameManager.GetCurrentBeatmap();
-
-            if (beatmap == null || beatmap.ControlPoints == null || beatmap.ControlPoints.Timing.Count == 0)
+            if (
+                beatmap?.ControlPoints == null
+                || beatmap.ControlPoints.Timing.Count == 0
+                || !double.IsFinite(currentTimeMs)
+            )
             {
+                previousBeatTimeMs = double.NaN;
                 DetectFallbackBeat();
                 return;
             }
 
-            // 谱面引用变化时重置节拍状态
-            if (beatmap != cachedBeatmap)
+            bool rewound =
+                double.IsFinite(previousBeatTimeMs) && currentTimeMs < previousBeatTimeMs;
+            if (beatmap != cachedBeatmap || rewound)
             {
                 cachedBeatmap = beatmap;
-                nextBeatTimeMs = -1;
                 currentTimingPointIndex = -1;
+                beatFlashIntensity = 0f;
+                beatSizePulseIntensity = 0f;
             }
+            previousBeatTimeMs = currentTimeMs;
 
             var timingPoints = beatmap.ControlPoints.Timing;
-
-            // 找到当前时间的红线（二分搜索）
             int tpIndex = FindTimingPointIndex(timingPoints, currentTimeMs);
+            var point = timingPoints[tpIndex];
+            currentMsPerBeat = point.MsPerBeat;
+            if (!double.IsFinite(currentMsPerBeat) || currentMsPerBeat <= 0)
+                return;
 
-            // 红线变化 → 重新同步节拍
-            if (tpIndex != currentTimingPointIndex)
+            if (currentTimingPointIndex != tpIndex)
             {
                 currentTimingPointIndex = tpIndex;
-                var tp = timingPoints[tpIndex];
-                currentMsPerBeat = tp.MsPerBeat;
-
-                // 从当前红线起始时间开始，计算下一个拍点
-                double tpStart = tp.Time;
-                double msPerBeat = tp.MsPerBeat;
-                double beatsFromStart = (currentTimeMs - tpStart) / msPerBeat;
-                int beatNumber = (int)Math.Ceiling(beatsFromStart);
-                nextBeatTimeMs = tpStart + beatNumber * msPerBeat;
+                // 首根红线以前不补出并不存在的负编号拍点。
+                // 跨过红线的帧保留刚到达的首拍，避免 Ceiling 把它推迟到下一拍。
+                double ordinal = Math.Max(
+                    0d,
+                    Math.Floor((currentTimeMs - point.Time) / currentMsPerBeat)
+                );
+                nextBeatTimeMs = point.Time + ordinal * currentMsPerBeat;
             }
 
-            // 检查是否到达拍点
             double anticipatedTime = currentTimeMs + beatAnticipation * 1000.0;
-            if (nextBeatTimeMs >= 0 && anticipatedTime >= nextBeatTimeMs)
-            {
-                TriggerBeat();
+            // 后续红线交给实际到达该时间的帧处理，不把新红线提前按旧 BPM 触发。
+            if (
+                tpIndex + 1 < timingPoints.Count
+                && nextBeatTimeMs >= timingPoints[tpIndex + 1].Time
+            )
+                return;
+            if (anticipatedTime < nextBeatTimeMs)
+                return;
 
-                // 推进到下一拍
-                // 检查是否接近下一个红线（避免跨红线时错过切换）
-                nextBeatTimeMs += currentMsPerBeat;
-
-                // 如果下一拍超出了当前红线范围且存在后续红线，让下一帧的红线检测来重新同步
-                if (tpIndex + 1 < timingPoints.Count && nextBeatTimeMs >= timingPoints[tpIndex + 1].Time)
-                {
-                    // 标记需要重新同步
-                    currentTimingPointIndex = -1;
-                }
-            }
+            TriggerBeat();
+            // 前跳或掉帧只触发最新的一拍，不能随后逐帧补历史拍。
+            double latestOrdinal = Math.Max(
+                0d,
+                Math.Floor((anticipatedTime - point.Time) / currentMsPerBeat)
+            );
+            nextBeatTimeMs = point.Time + (latestOrdinal + 1d) * currentMsPerBeat;
         }
 
         /// <summary>
         /// 二分查找：找到 time 所属的 TimingPoint 索引（最后一个 Time <= time 的）
         /// </summary>
-        private static int FindTimingPointIndex(System.Collections.Generic.List<TimingPoint> timingPoints, double time)
+        private static int FindTimingPointIndex(
+            System.Collections.Generic.List<TimingPoint> timingPoints,
+            double time
+        )
         {
-            int lo = 0, hi = timingPoints.Count - 1;
+            int lo = 0,
+                hi = timingPoints.Count - 1;
             int result = 0;
             while (lo <= hi)
             {
@@ -347,10 +385,12 @@ namespace OsuVR
         private void DetectFallbackBeat()
         {
             var audioManager = AudioVisualizationManager.Instance;
-            if (audioManager == null) return;
+            if (audioManager == null)
+                return;
 
             beatCooldownTimer -= Time.deltaTime;
-            if (beatCooldownTimer < 0f) beatCooldownTimer = 0f;
+            if (beatCooldownTimer < 0f)
+                beatCooldownTimer = 0f;
 
             // fallback 的最短拍间距 = 60/200BPM = 0.3s
             float minBeatInterval = 0.3f;
@@ -392,7 +432,6 @@ namespace OsuVR
 
         private void UpdateKiaiState()
         {
-            wasKiaiActive = isKiaiActive;
             isKiaiActive = false;
 
             if (rhythmGameManager == null || !rhythmGameManager.isPlaying)
@@ -438,12 +477,14 @@ namespace OsuVR
                 }
 
                 float currentSpeed = kiaiRiseSpeed + (mid * kiaiMidSpeedBonus);
-                currentVelocityY = currentSpeed;
 
                 velocityModule.enabled = true;
                 velocityModule.space = ParticleSystemSimulationSpace.World;
                 velocityModule.x = new ParticleSystem.MinMaxCurve(-0.15f, 0.15f);
-                velocityModule.y = new ParticleSystem.MinMaxCurve(currentSpeed * 0.9f, currentSpeed * 1.1f);
+                velocityModule.y = new ParticleSystem.MinMaxCurve(
+                    currentSpeed * 0.9f,
+                    currentSpeed * 1.1f
+                );
                 velocityModule.z = new ParticleSystem.MinMaxCurve(-0.15f, 0.15f);
 
                 // Kiai: 螺旋上升效果
@@ -455,7 +496,7 @@ namespace OsuVR
                 noiseModule.strength = baseNoiseStrength * 0.3f;
                 noiseModule.frequency = 0.5f;
 
-                // Kiai burst
+                // Kiai 段爆发
                 kiaiBurstTimer += Time.deltaTime;
                 if (kiaiBurstTimer >= kiaiBurstInterval)
                 {
@@ -465,8 +506,6 @@ namespace OsuVR
             }
             else
             {
-                currentVelocityY = 0.1f;
-
                 velocityModule.space = ParticleSystemSimulationSpace.World;
                 velocityModule.x = new ParticleSystem.MinMaxCurve(-0.15f, 0.15f);
                 velocityModule.y = new ParticleSystem.MinMaxCurve(-0.05f, 0.2f);
@@ -488,6 +527,8 @@ namespace OsuVR
 
         private void UpdateBeatFlash()
         {
+            if (rhythmGameManager != null && rhythmGameManager.IsPaused)
+                return;
             if (beatFlashIntensity > 0.01f)
             {
                 beatFlashIntensity *= Mathf.Exp(-beatFlashDecay * Time.deltaTime);
@@ -513,10 +554,12 @@ namespace OsuVR
         /// </summary>
         private void UpdateParticles()
         {
-            if (ps == null || !_nativeInitialized) return;
+            if (ps == null || !_nativeInitialized)
+                return;
 
             int particleCount = ps.particleCount;
-            if (particleCount == 0) return;
+            if (particleCount == 0)
+                return;
 
             // 1. 主线程: GetParticles → NativeArray (约束: 绝不在 Job 内调用 Unity API)
             int count = ps.GetParticles(_particleNative);
@@ -530,7 +573,7 @@ namespace OsuVR
                 InnerRadiusSq = innerRadius * innerRadius,
                 InnerMaxParticles = innerMaxParticles,
                 IsKiai = isKiaiActive ? (byte)1 : (byte)0,
-                Count = count
+                Count = count,
             };
 
             var handle = job.Schedule(count, 256);
@@ -538,27 +581,6 @@ namespace OsuVR
 
             // 3. 主线程: SetParticles 回写 (极其迅速)
             ps.SetParticles(_particleNative, count);
-        }
-
-        /// <summary>
-        /// 快速确定性哈希：将 uint 种子映射到 [0,1) 浮点数
-        /// </summary>
-        private static float HashToFloat(uint seed)
-        {
-            uint x = seed;
-            x ^= x << 13;
-            x ^= x >> 17;
-            x ^= x << 5;
-            return (float)(x & 0x7FFFFFFF) / (float)0x7FFFFFFF;
-        }
-
-        private void EnsureParticleBuffer(int particleCount)
-        {
-            if (particleBuffer == null || particleBuffer.Length < particleCount)
-            {
-                bufferCapacity = Mathf.Max(particleCount + 64, 256);
-                particleBuffer = new ParticleSystem.Particle[bufferCapacity];
-            }
         }
 
         // =========================================================
@@ -578,7 +600,8 @@ namespace OsuVR
 
             public void Execute(int i)
             {
-                if (i >= Count) return;
+                if (i >= Count)
+                    return;
 
                 var p = Particles[i];
 
@@ -586,11 +609,16 @@ namespace OsuVR
                 uint seed = p.randomSeed;
                 float hue = HashToFloatBurst(seed);
                 hue = math.fmod(hue + HueOffset, 1f);
-                if (hue < 0f) hue += 1f;
+                if (hue < 0f)
+                    hue += 1f;
 
                 if (IsKiai != 0)
                 {
-                    float warmHue = math.lerp(hue, 0.08f + HashToFloatBurst(seed + 3u) * 0.1f, 0.4f);
+                    float warmHue = math.lerp(
+                        hue,
+                        0.08f + HashToFloatBurst(seed + 3u) * 0.1f,
+                        0.4f
+                    );
                     hue = warmHue;
                 }
 
@@ -599,13 +627,13 @@ namespace OsuVR
 
                 // HSV → RGB (纯 Burst 数学)
                 float4 rgbColor = HsvToRgb(hue, saturation, value);
-                rgbColor.w = p.startColor.a;
+                // Color32 的 Alpha 是字节值，回写 Color 前归一化；保留每粒子的基础透明度。
+                rgbColor.w = p.startColor.a / 255f;
 
                 // 节拍闪烁叠加
                 if (BeatFlashIntensity > 0.1f)
                 {
-                    float flashFactor = 1f + BeatFlashIntensity * 0.3f;
-                    rgbColor.w = math.saturate(rgbColor.w * flashFactor);
+                    // 闪光只改变本帧 RGB，透明度包络由 ColorOverLifetime 统一负责。
                     rgbColor.x = math.saturate(rgbColor.x + BeatFlashIntensity * 0.05f);
                     rgbColor.y = math.saturate(rgbColor.y + BeatFlashIntensity * 0.05f);
                     rgbColor.z = math.saturate(rgbColor.z + BeatFlashIntensity * 0.05f);
@@ -645,18 +673,44 @@ namespace OsuVR
                 float x = c * (1f - math.abs(math.fmod(h * 6f, 2f) - 1f));
                 float m = v - c;
 
-                float r, g, b;
+                float r,
+                    g,
+                    b;
                 float hf = h * 6f;
                 int sector = (int)hf;
 
                 switch (sector)
                 {
-                    case 0: r = c; g = x; b = 0f; break;
-                    case 1: r = x; g = c; b = 0f; break;
-                    case 2: r = 0f; g = c; b = x; break;
-                    case 3: r = 0f; g = x; b = c; break;
-                    case 4: r = x; g = 0f; b = c; break;
-                    default: r = c; g = 0f; b = x; break;
+                    case 0:
+                        r = c;
+                        g = x;
+                        b = 0f;
+                        break;
+                    case 1:
+                        r = x;
+                        g = c;
+                        b = 0f;
+                        break;
+                    case 2:
+                        r = 0f;
+                        g = c;
+                        b = x;
+                        break;
+                    case 3:
+                        r = 0f;
+                        g = x;
+                        b = c;
+                        break;
+                    case 4:
+                        r = x;
+                        g = 0f;
+                        b = c;
+                        break;
+                    default:
+                        r = c;
+                        g = 0f;
+                        b = x;
+                        break;
                 }
 
                 return new float4(r + m, g + m, b + m, 1f);
@@ -669,6 +723,18 @@ namespace OsuVR
             {
                 _particleNative.Dispose();
                 _nativeInitialized = false;
+            }
+
+            // 释放运行时创建的材质与贴图
+            if (_runtimeMaterial != null)
+            {
+                Destroy(_runtimeMaterial);
+                _runtimeMaterial = null;
+            }
+            if (glowTexture != null)
+            {
+                Destroy(glowTexture);
+                glowTexture = null;
             }
         }
 
@@ -729,22 +795,22 @@ namespace OsuVR
             noiseModule.octaveMultiplier = 0.5f;
             noiseModule.octaveScale = 2f;
 
-            // Color Over Lifetime
+            // 颜色随生命周期模块（ColorOverLifetime）
             colorOverLifetimeModule = ps.colorOverLifetime;
             colorOverLifetimeModule.enabled = true;
 
-            // Cache modules
+            // 缓存模块引用
             velocityModule = ps.velocityOverLifetime;
             rotationModule = ps.rotationOverLifetime;
 
-            // Velocity Over Lifetime
+            // 速度随生命周期模块（VelocityOverLifetime）
             velocityModule.enabled = true;
             velocityModule.space = ParticleSystemSimulationSpace.World;
             velocityModule.x = new ParticleSystem.MinMaxCurve(-0.15f, 0.15f);
             velocityModule.y = new ParticleSystem.MinMaxCurve(-0.05f, 0.2f);
             velocityModule.z = new ParticleSystem.MinMaxCurve(-0.15f, 0.15f);
 
-            // Size Over Lifetime
+            // 大小随生命周期模块（SizeOverLifetime）
             sizeOverLifetimeModule = ps.sizeOverLifetime;
             sizeOverLifetimeModule.enabled = true;
             AnimationCurve sizeCurve = new AnimationCurve();
@@ -779,6 +845,7 @@ namespace OsuVR
             }
 
             Material particleMat = new Material(particleShader);
+            _runtimeMaterial = particleMat;
             particleMat.enableInstancing = true;
 
             if (glowTexture != null)
@@ -877,23 +944,17 @@ namespace OsuVR
             cachedColorKeys = new GradientColorKey[]
             {
                 new GradientColorKey(Color.white, 0f),
-                new GradientColorKey(Color.white, 1f)
+                new GradientColorKey(Color.white, 1f),
             };
             cachedAlphaKeys = new GradientAlphaKey[]
             {
                 new GradientAlphaKey(0f, 0f),
                 new GradientAlphaKey(0.25f, 0.08f),
                 new GradientAlphaKey(0.18f, 0.8f),
-                new GradientAlphaKey(0f, 1f)
+                new GradientAlphaKey(0f, 1f),
             };
             cachedFadeGradient = new Gradient();
             cachedFadeGradient.SetKeys(cachedColorKeys, cachedAlphaKeys);
-        }
-
-        private void InitializeMaterialPropertyBlock()
-        {
-            mpb = new MaterialPropertyBlock();
-            psRenderer.GetPropertyBlock(mpb);
         }
 
         // =========================================================
@@ -904,7 +965,9 @@ namespace OsuVR
         {
             if (AudioVisualizationManager.Instance == null)
             {
-                Debug.LogWarning("[CodeDrivenAmbientParticles] AudioVisualizationManager 未找到，粒子将使用静态参数");
+                Debug.LogWarning(
+                    "[CodeDrivenAmbientParticles] AudioVisualizationManager 未找到，粒子将使用静态参数"
+                );
             }
         }
 
@@ -914,7 +977,9 @@ namespace OsuVR
             float dt = Time.deltaTime;
             float lerpFactor = 1f - Mathf.Exp(-responseSmoothSpeed * dt);
 
-            float bass = 0f, mid = 0f, treble = 0f;
+            float bass = 0f,
+                mid = 0f,
+                treble = 0f;
             if (audioManager != null)
             {
                 bass = audioManager.Bass;
@@ -926,7 +991,11 @@ namespace OsuVR
             if (!isKiaiActive)
             {
                 float targetNoiseStrength = baseNoiseStrength + bass * maxNoiseStrength;
-                currentNoiseStrength = Mathf.Lerp(currentNoiseStrength, targetNoiseStrength, lerpFactor);
+                currentNoiseStrength = Mathf.Lerp(
+                    currentNoiseStrength,
+                    targetNoiseStrength,
+                    lerpFactor
+                );
                 noiseModule.strength = currentNoiseStrength;
             }
 
@@ -948,7 +1017,8 @@ namespace OsuVR
 
             // Bass → Size 脉冲 + 节拍 size 脉冲叠加
             float targetSizePulse = 1f + bass * maxBassSizePulse;
-            if (isKiaiActive) targetSizePulse += bass * 0.2f;
+            if (isKiaiActive)
+                targetSizePulse += bass * 0.2f;
 
             // 叠加 BPM 节拍 size 脉冲
             targetSizePulse += beatSizePulseIntensity * 0.3f;
@@ -956,16 +1026,26 @@ namespace OsuVR
             currentSizeMultiplier = Mathf.Lerp(currentSizeMultiplier, targetSizePulse, lerpFactor);
 
             var sizeCurve = sizeOverLifetimeModule.size;
-            sizeOverLifetimeModule.size = new ParticleSystem.MinMaxCurve(currentSizeMultiplier, sizeCurve.curve);
+            sizeOverLifetimeModule.size = new ParticleSystem.MinMaxCurve(
+                currentSizeMultiplier,
+                sizeCurve.curve
+            );
 
             // Mid → 旋转速度
             if (!isKiaiActive)
             {
-                currentRotationSpeed = Mathf.Lerp(currentRotationSpeed, mid * maxMidRotationSpeed, lerpFactor);
+                currentRotationSpeed = Mathf.Lerp(
+                    currentRotationSpeed,
+                    mid * maxMidRotationSpeed,
+                    lerpFactor
+                );
                 if (currentRotationSpeed > 0.02f)
                 {
                     rotationModule.enabled = true;
-                    rotationModule.z = new ParticleSystem.MinMaxCurve(-currentRotationSpeed * 0.5f, currentRotationSpeed);
+                    rotationModule.z = new ParticleSystem.MinMaxCurve(
+                        -currentRotationSpeed * 0.5f,
+                        currentRotationSpeed
+                    );
                 }
                 else
                 {
@@ -975,7 +1055,8 @@ namespace OsuVR
 
             // Treble → 色相偏移
             currentHueOffset += treble * trebleHueSpeed * dt;
-            if (currentHueOffset > 1f) currentHueOffset -= 1f;
+            if (currentHueOffset > 1f)
+                currentHueOffset -= 1f;
 
             // Bass → 发射率脉动 + 节拍发射
             float currentRate = emissionModule.rateOverTime.constant;
@@ -988,7 +1069,9 @@ namespace OsuVR
             {
                 targetRate *= 2.5f;
             }
-            emissionModule.rateOverTime = new ParticleSystem.MinMaxCurve(Mathf.Lerp(currentRate, targetRate, lerpFactor));
+            emissionModule.rateOverTime = new ParticleSystem.MinMaxCurve(
+                Mathf.Lerp(currentRate, targetRate, lerpFactor)
+            );
         }
 
         private void UpdateBrightness(float brightness)

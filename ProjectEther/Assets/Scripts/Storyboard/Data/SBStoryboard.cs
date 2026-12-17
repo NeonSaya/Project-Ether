@@ -12,6 +12,10 @@ namespace OsuVR.Storyboard.Data
         /// </summary>
         public List<SBElement>[] Layers = new List<SBElement>[5];
 
+        // Project Ether 没有 HP/失败状态。保持 lazer 的状态选择显式，
+        // 使 Fail 与 Pass 永远不会被同时合成。
+        public bool IsFailState { get; set; }
+
         public SBStoryboard()
         {
             for (int i = 0; i < 5; i++)
@@ -27,24 +31,16 @@ namespace OsuVR.Storyboard.Data
         }
 
         /// <summary>
-        /// 评估所有元素在指定时间点的状态
-        /// </summary>
-        public void Evaluate(double currentTime)
-        {
-            for (int i = 0; i < 5; i++)
-            {
-                foreach (var element in Layers[i])
-                    element.Evaluate(currentTime);
-            }
-        }
-
-        /// <summary>
         /// 按渲染顺序 (Background → Foreground → Overlay) 获取所有元素
         /// </summary>
         public IEnumerable<SBElement> GetAllElementsInRenderOrder()
         {
             for (int i = 0; i < 5; i++)
             {
+                if (i == (int)SBLayer.Fail && !IsFailState)
+                    continue;
+                if (i == (int)SBLayer.Pass && IsFailState)
+                    continue;
                 foreach (var element in Layers[i])
                     yield return element;
             }

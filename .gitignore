@@ -1,0 +1,65 @@
+# --- 密钥与签名 ---
+*.keystore
+*.jks
+user.keystore
+
+# Local credentials and signing material
+*.p12
+*.pfx
+.env
+.env.*
+!.env.example
+!.env.sample
+
+# Local editor and agent state (at any project depth)
+.claude/
+.codex/
+.doge/
+.trae/
+.cursor/
+.vscode/
+.idea/
+.vs/
+.mcp.json
+AGENTS.local.md
+CLAUDE.local.md
+
+# 本机 AI 交接说明（含本机 MCP 端点与绝对路径），仅留本地；共享版另议
+/AGENTS.md
+
+# Personal notes, chat exports, and generated validation artifacts
+.local/
+local-notes/
+dsh-tui-export-*
+*.laspguard_backup
+*.bak
+*.bak.meta
+*.orig
+/ProjectEther/Docs/StoryboardAuditReport.md
+/ProjectEther/Docs/StoryboardParityReport.md
+/ProjectEther/Assets/Editor/ForceReimport.cs
+/ProjectEther/Assets/Editor/ForceReimport.cs.meta
+/ProjectEther/Assets/TextMesh Pro/Resources/Fonts & Materials/SystemJapanese.ttf
+/ProjectEther/Assets/TextMesh Pro/Resources/Fonts & Materials/SystemJapanese.ttf.meta
+*.log
+ProjectEther_CrashLog.txt
+/Build/
+/Builds/
+/Logs/
+/Temp/
+
+# Local profiling captures and one-off investigation output (never part of the game)
+/per.data
+/*.data
+/*.nprof
+/*.raw
+/ProjectEther/Docs/Performance/
+
+# Local-only verification scaffolding kept out of the published project
+/ProjectEther/Assets/Tests/
+/ProjectEther/Assets/Tests.meta
+
+# OS metadata
+.DS_Store
+Thumbs.db
+Desktop.ini

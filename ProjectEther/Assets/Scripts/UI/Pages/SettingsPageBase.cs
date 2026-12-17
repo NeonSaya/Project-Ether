@@ -1,6 +1,6 @@
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
-using TMPro;
 
 namespace OsuVR
 {
@@ -10,32 +10,29 @@ namespace OsuVR
     /// 每个设置页面负责：
     /// 1. BuildContent: 在给定的父容器中创建控件
     /// 2. RefreshUI: 从 tempSettings 刷新所有控件值（不触发回调）
-    /// 3. TabLocalizationKey: 提供标签页本地化 Key
     /// </summary>
     public abstract class SettingsPageBase
     {
         protected GameObject atomicSliderPrefab;
         protected GameObject atomicTogglePrefab;
         protected GameObject atomicDropdownPrefab;
-        protected AudioSource audioSource;
         protected AudioClip hoverSound;
         protected AudioClip clickSound;
 
         /// <summary>
-        /// 标签页本地化 Key
-        /// </summary>
-        public abstract string TabLocalizationKey { get; }
-
-        /// <summary>
         /// 初始化页面，注入预制体引用和音频资源
         /// </summary>
-        public void Initialize(GameObject sliderPrefab, GameObject togglePrefab,
-            GameObject dropdownPrefab, AudioSource source, AudioClip hover, AudioClip click)
+        public void Initialize(
+            GameObject sliderPrefab,
+            GameObject togglePrefab,
+            GameObject dropdownPrefab,
+            AudioClip hover,
+            AudioClip click
+        )
         {
             atomicSliderPrefab = sliderPrefab;
             atomicTogglePrefab = togglePrefab;
             atomicDropdownPrefab = dropdownPrefab;
-            audioSource = source;
             hoverSound = hover;
             clickSound = click;
         }
@@ -46,7 +43,11 @@ namespace OsuVR
         /// <param name="parent">内容区域的 RectTransform</param>
         /// <param name="tempSettings">当前工作设置副本</param>
         /// <param name="contentWidth">内容区域宽度</param>
-        public abstract void BuildContent(RectTransform parent, GameSettings tempSettings, float contentWidth);
+        public abstract void BuildContent(
+            RectTransform parent,
+            GameSettings tempSettings,
+            float contentWidth
+        );
 
         /// <summary>
         /// 从 tempSettings 刷新所有 UI 控件值（不触发 onValueChanged 回调）
@@ -69,15 +70,36 @@ namespace OsuVR
         /// <param name="valueFormat">值显示格式（如 "{0:F0} ms"）</param>
         /// <param name="onValueChanged">值变化回调</param>
         /// <returns>Slider 组件引用</returns>
-        protected Slider CreateSlider(Transform parent, string label, string localizationKey,
-            float minVal, float maxVal, float currentVal, string valueFormat,
-            UnityEngine.Events.UnityAction<float> onValueChanged, float valueScale = 1f)
+        protected Slider CreateSlider(
+            Transform parent,
+            string label,
+            string localizationKey,
+            float minVal,
+            float maxVal,
+            float currentVal,
+            string valueFormat,
+            UnityEngine.Events.UnityAction<float> onValueChanged,
+            float valueScale = 1f
+        )
         {
-            var slider = UILayoutHelper.InstantiateSliderPrefab(atomicSliderPrefab, parent,
-                label, localizationKey, minVal, maxVal, currentVal, valueFormat, onValueChanged, valueScale);
+            var slider = UILayoutHelper.InstantiateSliderPrefab(
+                atomicSliderPrefab,
+                parent,
+                label,
+                localizationKey,
+                minVal,
+                maxVal,
+                currentVal,
+                valueFormat,
+                onValueChanged,
+                valueScale
+            );
 
             if (slider != null)
-                AddControlSounds(slider.gameObject, true);
+            {
+                MenuPageStyle.Slider(slider);
+                MenuControlSound.Watch(slider, localizationKey, hoverSound);
+            }
 
             return slider;
         }
@@ -90,12 +112,19 @@ namespace OsuVR
         /// 创建 AudioOffsetRow（Header + Slider + FineTune 按钮行，高度 95px）
         /// 精确复刻 VRSettingsMenu.prefab 中的 AudioOffsetRow 结构
         /// </summary>
-        protected Slider CreateAudioOffsetRow(Transform parent, string label, string localizationKey,
-            float minVal, float maxVal, float currentVal, string valueFormat,
+        protected Slider CreateAudioOffsetRow(
+            Transform parent,
+            string label,
+            string localizationKey,
+            float minVal,
+            float maxVal,
+            float currentVal,
+            string valueFormat,
             UnityEngine.Events.UnityAction<float> onValueChanged,
-            UnityEngine.Events.UnityAction<int> onFineTune)
+            UnityEngine.Events.UnityAction<int> onFineTune
+        )
         {
-            // Row root: VLG 垂直排列 Header / Slider / FineTune
+            // 行根物体：VLG 垂直排列 Header / Slider / FineTune
             var rowGo = new GameObject("Audio OffsetRow");
             rowGo.transform.SetParent(parent, false);
 
@@ -103,7 +132,7 @@ namespace OsuVR
             rowRt.anchorMin = new Vector2(0f, 0.5f);
             rowRt.anchorMax = new Vector2(1f, 0.5f);
             rowRt.pivot = new Vector2(0.5f, 0.5f);
-            rowRt.sizeDelta = new Vector2(0f, 95f);
+            rowRt.sizeDelta = new Vector2(0f, 104f);
 
             var rowVlg = rowGo.AddComponent<VerticalLayoutGroup>();
             rowVlg.spacing = 2f;
@@ -113,7 +142,7 @@ namespace OsuVR
             rowVlg.childForceExpandWidth = true;
             rowVlg.childForceExpandHeight = false;
 
-            // ---- Header (Label + Value) ----
+            // ---- Header 行（Label 标签 + Value 数值）----
             var headerGo = new GameObject("Header");
             headerGo.transform.SetParent(rowGo.transform, false);
             var headerRt = headerGo.AddComponent<RectTransform>();
@@ -129,7 +158,7 @@ namespace OsuVR
             headerHlg.childForceExpandWidth = true;
             headerHlg.childForceExpandHeight = true;
 
-            // Header/Label
+            // Header 下的 Label（标签文本）
             var headerLabelGo = new GameObject("Label");
             headerLabelGo.transform.SetParent(headerGo.transform, false);
             var headerLabelRt = headerLabelGo.AddComponent<RectTransform>();
@@ -151,7 +180,7 @@ namespace OsuVR
             var headerLabelLe = headerLabelGo.AddComponent<LayoutElement>();
             headerLabelLe.flexibleWidth = 1f;
 
-            // Header/Value
+            // Header 下的 Value（数值文本）
             var headerValueGo = new GameObject("Value");
             headerValueGo.transform.SetParent(headerGo.transform, false);
             var headerValueRt = headerValueGo.AddComponent<RectTransform>();
@@ -159,17 +188,21 @@ namespace OsuVR
             headerValueRt.anchorMax = new Vector2(0.5f, 0.5f);
             headerValueRt.sizeDelta = new Vector2(0f, 24f);
             var headerValueTmp = headerValueGo.AddComponent<TextMeshProUGUI>();
-            headerValueTmp.text = string.Format(valueFormat, currentVal);
+            headerValueTmp.text = string.Format(
+                System.Globalization.CultureInfo.InvariantCulture,
+                valueFormat,
+                currentVal
+            );
             headerValueTmp.fontSize = 16f;
             headerValueTmp.fontStyle = FontStyles.Bold;
             headerValueTmp.color = Color.white;
-            headerValueTmp.alignment = TextAlignmentOptions.Center;
+            headerValueTmp.alignment = TextAlignmentOptions.MidlineRight;
             headerValueTmp.enableAutoSizing = false;
             headerValueTmp.raycastTarget = false;
             var headerValueLe = headerValueGo.AddComponent<LayoutElement>();
             headerValueLe.preferredWidth = 100f;
 
-            // ---- Slider ----
+            // ---- Slider 滑条 ----
             var sliderGo = new GameObject("Slider");
             sliderGo.transform.SetParent(rowGo.transform, false);
             var sliderRt = sliderGo.AddComponent<RectTransform>();
@@ -216,7 +249,7 @@ namespace OsuVR
             var handleImg = handleGo.AddComponent<Image>();
             handleImg.color = new Color(0.8f, 0.85f, 0.95f, 1f);
 
-            var slider = sliderGo.AddComponent<Slider>();
+            var slider = sliderGo.AddComponent<AudioOffsetSlider>();
             slider.fillRect = fillRt;
             slider.handleRect = handleRt;
             slider.targetGraphic = handleImg;
@@ -233,10 +266,14 @@ namespace OsuVR
             var capturedTmp = headerValueTmp;
             slider.onValueChanged.AddListener(v =>
             {
-                capturedTmp.text = string.Format(capturedFormat, v);
+                capturedTmp.text = string.Format(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    capturedFormat,
+                    v
+                );
             });
 
-            AddControlSounds(sliderGo, true);
+            MenuControlSound.Watch(slider, localizationKey, hoverSound);
 
             // ---- FineTune 按钮行 ----
             var fineTuneGo = new GameObject("FineTune");
@@ -244,7 +281,7 @@ namespace OsuVR
             var fineTuneRt = fineTuneGo.AddComponent<RectTransform>();
             fineTuneRt.anchorMin = new Vector2(0.5f, 0.5f);
             fineTuneRt.anchorMax = new Vector2(0.5f, 0.5f);
-            fineTuneRt.sizeDelta = new Vector2(0f, 28f);
+            fineTuneRt.sizeDelta = new Vector2(0f, 32f);
 
             var fineTuneHlg = fineTuneGo.AddComponent<HorizontalLayoutGroup>();
             fineTuneHlg.spacing = 6f;
@@ -254,7 +291,7 @@ namespace OsuVR
             fineTuneHlg.childForceExpandWidth = false;
             fineTuneHlg.childForceExpandHeight = false;
 
-            // SpacerLeft (flexible)
+            // 左侧 Spacer（弹性宽度）
             CreateFineTuneSpacer(fineTuneGo.transform);
 
             // 按钮: -10, -5, -1, +1, +5, +10
@@ -262,9 +299,12 @@ namespace OsuVR
             foreach (int val in fineTuneValues)
                 CreateFineTuneButton(fineTuneGo.transform, val, onFineTune);
 
-            // SpacerRight (flexible)
+            // 右侧 Spacer（弹性宽度）
             CreateFineTuneSpacer(fineTuneGo.transform);
 
+            MenuPageStyle.Slider(slider, true);
+            headerLabelTmp.font = headerValueTmp.font = MenuPageStyle.Font;
+            headerLabelTmp.color = headerValueTmp.color = MainMenuStyle.Foreground;
             return slider;
         }
 
@@ -278,14 +318,17 @@ namespace OsuVR
             le.flexibleWidth = 1f;
         }
 
-        private void CreateFineTuneButton(Transform parent, int value,
-            UnityEngine.Events.UnityAction<int> onFineTune)
+        private void CreateFineTuneButton(
+            Transform parent,
+            int value,
+            UnityEngine.Events.UnityAction<int> onFineTune
+        )
         {
             string text = value > 0 ? $"+{value}" : $"{value}";
             var go = new GameObject(text);
             go.transform.SetParent(parent, false);
             var rt = go.AddComponent<RectTransform>();
-            rt.sizeDelta = new Vector2(42f, 24f);
+            rt.sizeDelta = new Vector2(48f, 32f);
 
             var img = go.AddComponent<Image>();
             img.color = UILayoutHelper.ButtonNormalColor;
@@ -298,12 +341,8 @@ namespace OsuVR
             button.colors = colors;
             button.targetGraphic = img;
 
-            int capturedValue = value;
-            button.onClick.AddListener(() =>
-            {
-                PlayClickSound();
-                onFineTune?.Invoke(capturedValue);
-            });
+            MenuControlSound.Button(button, MenuCue.Step, text, hoverSound, clickSound);
+            button.onClick.AddListener(() => onFineTune?.Invoke(value));
 
             // 按钮文字
             var textGo = new GameObject("Text");
@@ -321,9 +360,7 @@ namespace OsuVR
             tmp.enableAutoSizing = false;
             tmp.raycastTarget = false;
 
-            UILayoutHelper.AddColorHoverEffect(go, img,
-                UILayoutHelper.ButtonNormalColor, UILayoutHelper.ButtonHoverColor);
-            UILayoutHelper.AddHoverSoundEffect(go, audioSource, hoverSound, 0.5f);
+            MenuPageStyle.ButtonStyle(button, MainMenuStyle.Control, 13, MainMenuStyle.DimRule);
         }
 
         // ============================================================
@@ -333,14 +370,28 @@ namespace OsuVR
         /// <summary>
         /// 创建一个原子化 Toggle 控件
         /// </summary>
-        protected Toggle CreateToggle(Transform parent, string label, string localizationKey,
-            bool isOn, UnityEngine.Events.UnityAction<bool> onValueChanged)
+        protected Toggle CreateToggle(
+            Transform parent,
+            string label,
+            string localizationKey,
+            bool isOn,
+            UnityEngine.Events.UnityAction<bool> onValueChanged
+        )
         {
-            var toggle = UILayoutHelper.InstantiateTogglePrefab(atomicTogglePrefab, parent,
-                label, localizationKey, isOn, onValueChanged);
+            var toggle = UILayoutHelper.InstantiateTogglePrefab(
+                atomicTogglePrefab,
+                parent,
+                label,
+                localizationKey,
+                isOn,
+                onValueChanged
+            );
 
             if (toggle != null)
-                AddControlSounds(toggle.gameObject, false);
+            {
+                MenuPageStyle.Toggle(toggle);
+                MenuControlSound.Toggle(toggle, localizationKey, hoverSound, clickSound);
+            }
 
             return toggle;
         }
@@ -352,49 +403,32 @@ namespace OsuVR
         /// <summary>
         /// 创建一个原子化 Dropdown 控件
         /// </summary>
-        protected TMP_Dropdown CreateDropdown(Transform parent, string label, string localizationKey,
-            System.Collections.Generic.List<string> options, int currentIndex,
-            UnityEngine.Events.UnityAction<int> onValueChanged)
+        protected TMP_Dropdown CreateDropdown(
+            Transform parent,
+            string label,
+            string localizationKey,
+            System.Collections.Generic.List<string> options,
+            int currentIndex,
+            UnityEngine.Events.UnityAction<int> onValueChanged
+        )
         {
-            var dropdown = UILayoutHelper.InstantiateDropdownPrefab(atomicDropdownPrefab, parent,
-                label, localizationKey, options, currentIndex, onValueChanged);
+            var dropdown = UILayoutHelper.InstantiateDropdownPrefab(
+                atomicDropdownPrefab,
+                parent,
+                label,
+                localizationKey,
+                options,
+                currentIndex,
+                onValueChanged
+            );
 
             if (dropdown != null)
-                AddControlSounds(dropdown.gameObject, false);
+            {
+                MenuPageStyle.Dropdown(dropdown);
+                MenuControlSound.Dropdown(dropdown, localizationKey, hoverSound, clickSound);
+            }
 
             return dropdown;
-        }
-
-        // ============================================================
-        //  Helper: 音频反馈
-        // ============================================================
-
-        /// <summary>
-        /// 为控件添加悬停音效和点击音效
-        /// </summary>
-        /// <param name="go">控件 GameObject</param>
-        /// <param name="playSoundOnValueChanged">是否在值变化时播放音效（Slider 用 true）</param>
-        protected void AddControlSounds(GameObject go, bool playSoundOnValueChanged)
-        {
-            UILayoutHelper.AddHoverSoundEffect(go, audioSource, hoverSound, 0.5f);
-        }
-
-        /// <summary>
-        /// 播放点击音效
-        /// </summary>
-        protected void PlayClickSound()
-        {
-            if (audioSource != null && clickSound != null)
-                audioSource.PlayOneShot(clickSound, 0.8f);
-        }
-
-        /// <summary>
-        /// 播放悬停音效
-        /// </summary>
-        protected void PlayHoverSound()
-        {
-            if (audioSource != null && hoverSound != null)
-                audioSource.PlayOneShot(hoverSound, 0.5f);
         }
 
         // ============================================================
@@ -402,21 +436,17 @@ namespace OsuVR
         // ============================================================
 
         /// <summary>
-        /// 安全设置 Slider 值（临时移除监听器避免触发回调）
-        /// </summary>
-        protected void SetSliderValueWithoutNotify(Slider slider, float value)
-        {
-            if (slider == null) return;
-            slider.SetValueWithoutNotify(value);
-            UILayoutHelper.UpdateSliderValueText(slider, GetFormatForSlider(slider));
-        }
-
-        /// <summary>
         /// 安全设置 Slider 值并使用指定格式更新文本
         /// </summary>
-        protected void SetSliderValueWithoutNotify(Slider slider, float value, string format, float valueScale = 1f)
+        protected void SetSliderValueWithoutNotify(
+            Slider slider,
+            float value,
+            string format,
+            float valueScale = 1f
+        )
         {
-            if (slider == null) return;
+            if (slider == null)
+                return;
             slider.SetValueWithoutNotify(value);
             UILayoutHelper.UpdateSliderValueText(slider, format, valueScale);
         }
@@ -426,8 +456,10 @@ namespace OsuVR
         /// </summary>
         protected void SetToggleValueWithoutNotify(Toggle toggle, bool value)
         {
-            if (toggle == null) return;
+            if (toggle == null)
+                return;
             toggle.SetIsOnWithoutNotify(value);
+            toggle.GetComponent<ToggleCheckboxAnimation>()?.RefreshState();
         }
 
         /// <summary>
@@ -435,17 +467,10 @@ namespace OsuVR
         /// </summary>
         protected void SetDropdownValueWithoutNotify(TMP_Dropdown dropdown, int value)
         {
-            if (dropdown == null) return;
+            if (dropdown == null)
+                return;
             dropdown.SetValueWithoutNotify(value);
             dropdown.RefreshShownValue();
-        }
-
-        /// <summary>
-        /// 获取 Slider 对应的格式字符串（子类可重写）
-        /// </summary>
-        protected virtual string GetFormatForSlider(Slider slider)
-        {
-            return "{0:F2}";
         }
     }
 }

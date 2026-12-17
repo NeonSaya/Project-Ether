@@ -7,9 +7,18 @@ namespace OsuVR
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void InitializeGame()
         {
+            CreateSettingsManager();
             CreateGameContext();
-            CreateSceneFlowManager();
             CreateUnicodeFontLoader();
+        }
+
+        static void CreateSettingsManager()
+        {
+            if (SettingsManager.Instance == null)
+            {
+                var go = new GameObject("[SettingsManager]");
+                go.AddComponent<SettingsManager>();
+            }
         }
 
         static void CreateGameContext()
@@ -19,16 +28,6 @@ namespace OsuVR
                 var go = new GameObject("[GameContext]");
                 go.AddComponent<GameContext>();
                 Debug.Log("[GameInitializer] GameContext 已创建");
-            }
-        }
-
-        static void CreateSceneFlowManager()
-        {
-            if (SceneFlowManager.Instance == null)
-            {
-                var go = new GameObject("[SceneFlowManager]");
-                go.AddComponent<SceneFlowManager>();
-                Debug.Log("[GameInitializer] SceneFlowManager 已创建");
             }
         }
 

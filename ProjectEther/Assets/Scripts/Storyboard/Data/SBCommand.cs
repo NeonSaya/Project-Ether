@@ -7,14 +7,14 @@ namespace OsuVR.Storyboard.Data
     /// </summary>
     public enum SBCommandType
     {
-        F,      // Fade (透明度)
-        M,      // Move (位置)
-        MX,     // MoveX (X轴移动)
-        MY,     // MoveY (Y轴移动)
-        S,      // Scale (缩放)
-        R,      // Rotate (旋转)
-        C,      // Color (颜色)
-        P,      // Parameter (特殊参数: H=水平翻转, V=垂直翻转, A=加法混合)
+        F, // Fade (透明度)
+        M, // Move (位置)
+        MX, // MoveX (X轴移动)
+        MY, // MoveY (Y轴移动)
+        S, // Scale (缩放)
+        R, // Rotate (旋转)
+        C, // Color (颜色)
+        P, // Parameter (特殊参数: H=水平翻转, V=垂直翻转, A=加法混合)
     }
 
     /// <summary>
@@ -22,6 +22,7 @@ namespace OsuVR.Storyboard.Data
     /// </summary>
     public class SBCommand
     {
+        public int Sequence; // 同一时刻命令的声明顺序
         public SBCommandType Type;
         public SBEasing Easing;
         public double StartTime;
@@ -33,24 +34,6 @@ namespace OsuVR.Storyboard.Data
             Easing = easing;
             StartTime = startTime;
             EndTime = endTime;
-        }
-
-        /// <summary>
-        /// 计算当前时间在本命令中的归一化进度 [0,1]
-        /// </summary>
-        public float GetProgress(double currentTime)
-        {
-            if (EndTime <= StartTime) return 1f;
-            float t = (float)((currentTime - StartTime) / (EndTime - StartTime));
-            return Mathf.Clamp01(t);
-        }
-
-        /// <summary>
-        /// 计算经过缓动后的插值进度
-        /// </summary>
-        public float GetEasedProgress(double currentTime)
-        {
-            return EasingMath.Interpolate(Easing, GetProgress(currentTime));
         }
     }
 
@@ -66,17 +49,17 @@ namespace OsuVR.Storyboard.Data
         public float StartValue;
         public float EndValue;
 
-        public SBFadeCommand(SBEasing easing, double start, double end, float startVal, float endVal)
+        public SBFadeCommand(
+            SBEasing easing,
+            double start,
+            double end,
+            float startVal,
+            float endVal
+        )
             : base(SBCommandType.F, easing, start, end)
         {
             StartValue = startVal;
             EndValue = endVal;
-        }
-
-        public float Evaluate(double time)
-        {
-            float p = GetEasedProgress(time);
-            return Mathf.Lerp(StartValue, EndValue, p);
         }
     }
 
@@ -88,17 +71,17 @@ namespace OsuVR.Storyboard.Data
         public Vector2 StartPos;
         public Vector2 EndPos;
 
-        public SBMoveCommand(SBEasing easing, double start, double end, Vector2 startPos, Vector2 endPos)
+        public SBMoveCommand(
+            SBEasing easing,
+            double start,
+            double end,
+            Vector2 startPos,
+            Vector2 endPos
+        )
             : base(SBCommandType.M, easing, start, end)
         {
             StartPos = startPos;
             EndPos = endPos;
-        }
-
-        public Vector2 Evaluate(double time)
-        {
-            float p = GetEasedProgress(time);
-            return Vector2.Lerp(StartPos, EndPos, p);
         }
     }
 
@@ -110,17 +93,18 @@ namespace OsuVR.Storyboard.Data
         public float StartValue;
         public float EndValue;
 
-        public SBMoveAxisCommand(SBCommandType type, SBEasing easing, double start, double end, float startVal, float endVal)
+        public SBMoveAxisCommand(
+            SBCommandType type,
+            SBEasing easing,
+            double start,
+            double end,
+            float startVal,
+            float endVal
+        )
             : base(type, easing, start, end)
         {
             StartValue = startVal;
             EndValue = endVal;
-        }
-
-        public float Evaluate(double time)
-        {
-            float p = GetEasedProgress(time);
-            return Mathf.Lerp(StartValue, EndValue, p);
         }
     }
 
@@ -132,17 +116,17 @@ namespace OsuVR.Storyboard.Data
         public float StartValue;
         public float EndValue;
 
-        public SBScaleCommand(SBEasing easing, double start, double end, float startVal, float endVal)
+        public SBScaleCommand(
+            SBEasing easing,
+            double start,
+            double end,
+            float startVal,
+            float endVal
+        )
             : base(SBCommandType.S, easing, start, end)
         {
             StartValue = startVal;
             EndValue = endVal;
-        }
-
-        public float Evaluate(double time)
-        {
-            float p = GetEasedProgress(time);
-            return Mathf.Lerp(StartValue, EndValue, p);
         }
     }
 
@@ -151,15 +135,26 @@ namespace OsuVR.Storyboard.Data
     /// </summary>
     public class SBScaleVectorCommand : SBCommand
     {
-        public float StartValueX, StartValueY;
-        public float EndValueX, EndValueY;
+        public float StartValueX,
+            StartValueY;
+        public float EndValueX,
+            EndValueY;
 
-        public SBScaleVectorCommand(SBEasing easing, double start, double end,
-            float startX, float startY, float endX, float endY)
+        public SBScaleVectorCommand(
+            SBEasing easing,
+            double start,
+            double end,
+            float startX,
+            float startY,
+            float endX,
+            float endY
+        )
             : base(SBCommandType.S, easing, start, end)
         {
-            StartValueX = startX; StartValueY = startY;
-            EndValueX = endX; EndValueY = endY;
+            StartValueX = startX;
+            StartValueY = startY;
+            EndValueX = endX;
+            EndValueY = endY;
         }
     }
 
@@ -171,17 +166,17 @@ namespace OsuVR.Storyboard.Data
         public float StartValue;
         public float EndValue;
 
-        public SBRotateCommand(SBEasing easing, double start, double end, float startVal, float endVal)
+        public SBRotateCommand(
+            SBEasing easing,
+            double start,
+            double end,
+            float startVal,
+            float endVal
+        )
             : base(SBCommandType.R, easing, start, end)
         {
             StartValue = startVal;
             EndValue = endVal;
-        }
-
-        public float Evaluate(double time)
-        {
-            float p = GetEasedProgress(time);
-            return Mathf.Lerp(StartValue, EndValue, p);
         }
     }
 
@@ -190,23 +185,20 @@ namespace OsuVR.Storyboard.Data
     /// </summary>
     public class SBColorCommand : SBCommand
     {
-        public Color32 StartColor;
-        public Color32 EndColor;
+        public Color StartColor;
+        public Color EndColor;
 
-        public SBColorCommand(SBEasing easing, double start, double end, Color32 startColor, Color32 endColor)
+        public SBColorCommand(
+            SBEasing easing,
+            double start,
+            double end,
+            Color startColor,
+            Color endColor
+        )
             : base(SBCommandType.C, easing, start, end)
         {
             StartColor = startColor;
             EndColor = endColor;
-        }
-
-        public Color32 Evaluate(double time)
-        {
-            float p = GetEasedProgress(time);
-            byte r = (byte)Mathf.Lerp(StartColor.r, EndColor.r, p);
-            byte g = (byte)Mathf.Lerp(StartColor.g, EndColor.g, p);
-            byte b = (byte)Mathf.Lerp(StartColor.b, EndColor.b, p);
-            return new Color32(r, g, b, 255);
         }
     }
 

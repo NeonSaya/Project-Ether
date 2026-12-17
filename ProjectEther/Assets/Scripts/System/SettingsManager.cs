@@ -1,6 +1,9 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Audio;
+using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.SceneManagement;
 
 namespace OsuVR
 {
@@ -18,12 +21,19 @@ namespace OsuVR
 
         public GameSettings Settings => settings;
 
+        // 高与超高共享 High Fidelity 管线，AA、渲染比例和粒子密度仍由四档预设决定。
+        private static readonly int[] UNITY_QUALITY_LEVELS = { 0, 1, 2, 2 };
+        private readonly Dictionary<int, RenderPipelineAsset> originalPipelines = new();
+        private readonly Dictionary<int, UniversalRenderPipelineAsset> runtimePipelines = new();
+        private int initialQualityLevel;
+
         private const string PREF_KEY_AUDIO_OFFSET = "Settings_AudioOffset";
         private const string PREF_KEY_MASTER_VOLUME = "Settings_MasterVolume";
         private const string PREF_KEY_MUSIC_VOLUME = "Settings_MusicVolume";
         private const string PREF_KEY_SFX_VOLUME = "Settings_SFXVolume";
         private const string PREF_KEY_QUALITY_LEVEL = "Settings_QualityLevel";
         private const string PREF_KEY_VSYNC = "Settings_VSync";
+        private const string PREF_KEY_SHOW_FPS = "Settings_ShowFps";
         private const string PREF_KEY_AA = "Settings_AA";
         private const string PREF_KEY_PARTICLE_DENSITY = "Settings_ParticleDensity";
         private const string PREF_KEY_RENDER_SCALE = "Settings_RenderScale";
@@ -42,8 +52,6 @@ namespace OsuVR
         private const string PREF_KEY_SB_SCREEN_DISTANCE = "Settings_SBScreenDistance";
         private const string PREF_KEY_SB_SCREEN_ALPHA = "Settings_SBScreenAlpha";
 
-        private const int DEFAULT_TARGET_FPS = -1; // -1 = 不限制 (PC), 由 FrameRateUnlocker 处理 Android
-
         // =========================================================
         // 跨平台画质预设
         // =========================================================
@@ -54,15 +62,13 @@ namespace OsuVR
             public int aa;
             public float renderScale;
             public float particleDensity;
-            public int targetFPS; // 仅用于 Android，PC 始终为 -1（无限制）
 
-            public GraphicsPreset(int quality, int aa, float renderScale, float particleDensity, int targetFPS = -1)
+            public GraphicsPreset(int quality, int aa, float renderScale, float particleDensity)
             {
                 this.quality = quality;
                 this.aa = aa;
                 this.renderScale = renderScale;
                 this.particleDensity = particleDensity;
-                this.targetFPS = targetFPS;
             }
         }
 
@@ -71,22 +77,22 @@ namespace OsuVR
         /// </summary>
         private static readonly GraphicsPreset[] PC_PRESETS =
         {
-            new GraphicsPreset(0, 0, 0.80f, 0.50f),   // Low
-            new GraphicsPreset(1, 4, 0.90f, 0.80f),   // Medium
-            new GraphicsPreset(2, 4, 1.00f, 1.00f),   // High (默认)
-            new GraphicsPreset(3, 8, 1.00f, 1.00f),   // Ultra
+            new GraphicsPreset(0, 0, 0.80f, 0.50f), // 低画质
+            new GraphicsPreset(1, 4, 0.90f, 0.80f), // 中画质
+            new GraphicsPreset(2, 4, 1.00f, 1.00f), // 高画质 (默认)
+            new GraphicsPreset(3, 8, 1.00f, 1.00f), // 超高画质
         };
 
         /// <summary>
         /// Standalone VR 预设：不锁帧，跑满设备最高刷新率
-        /// Medium+ 至少 2x AA，Ultra 用 100% RenderScale
+        /// 中画质及以上至少 2x AA，超高画质用 100% RenderScale
         /// </summary>
         private static readonly GraphicsPreset[] STANDALONE_PRESETS =
         {
-            new GraphicsPreset(0, 0, 0.55f, 0.45f),  // Low
-            new GraphicsPreset(1, 2, 0.70f, 0.55f),  // Medium (2x AA)
-            new GraphicsPreset(2, 2, 0.85f, 0.65f),  // High (默认, 2x AA)
-            new GraphicsPreset(3, 4, 1.00f, 0.75f),  // Ultra (4x AA, RS=1.0)
+            new GraphicsPreset(0, 0, 0.55f, 0.45f), // 低画质
+            new GraphicsPreset(1, 2, 0.70f, 0.55f), // 中画质 (2x AA)
+            new GraphicsPreset(2, 2, 0.85f, 0.65f), // 高画质 (默认, 2x AA)
+            new GraphicsPreset(3, 4, 1.00f, 0.75f), // 超高画质 (4x AA, RS=1.0)
         };
 
         /// <summary>
@@ -105,6 +111,8 @@ namespace OsuVR
             {
                 Instance = this;
                 DontDestroyOnLoad(gameObject);
+                initialQualityLevel = QualitySettings.GetQualityLevel();
+                SceneManager.sceneLoaded += OnSceneLoaded;
                 InitializeSettings();
             }
             else
@@ -115,13 +123,46 @@ namespace OsuVR
 
         private void InitializeSettings()
         {
-            if (settings == null)
-            {
-                settings = ScriptableObject.CreateInstance<GameSettings>();
-            }
+            // 运行时设置不直接写回 Inspector 引用的源资产。
+            settings =
+                settings != null
+                    ? settings.Clone()
+                    : ScriptableObject.CreateInstance<GameSettings>();
 
             LoadSettings();
             ApplyAllSettings();
+        }
+
+        private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+        {
+            // 场景内消费者已完成 Awake，补上启动时尚未存在的音频、震动与环境组件。
+            ApplyAllSettings();
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance != this)
+                return;
+
+            SceneManager.sceneLoaded -= OnSceneLoaded;
+            int currentQuality = QualitySettings.GetQualityLevel();
+            foreach (var pair in runtimePipelines)
+            {
+                if (QualitySettings.GetRenderPipelineAssetAt(pair.Key) == pair.Value)
+                {
+                    QualitySettings.SetQualityLevel(pair.Key, false);
+                    QualitySettings.renderPipeline = originalPipelines[pair.Key];
+                }
+                Destroy(pair.Value);
+            }
+            QualitySettings.SetQualityLevel(
+                runtimePipelines.Count > 0 ? initialQualityLevel : currentQuality,
+                false
+            );
+            runtimePipelines.Clear();
+            originalPipelines.Clear();
+            Destroy(settings);
+            Instance = null;
         }
 
         #region Load/Save
@@ -136,17 +177,20 @@ namespace OsuVR
             settings.musicVolume = PlayerPrefs.GetFloat(PREF_KEY_MUSIC_VOLUME, 0.8f);
             settings.sfxVolume = PlayerPrefs.GetFloat(PREF_KEY_SFX_VOLUME, 1.0f);
             settings.enableVSync = PlayerPrefs.GetInt(PREF_KEY_VSYNC, 0) == 1;
+            settings.showFps = PlayerPrefs.GetInt(PREF_KEY_SHOW_FPS, 0) == 1;
 
             if (isFirstRun)
             {
-                // 首次运行：应用平台 High 预设作为默认值
+                // 首次运行：取平台预设中的中画质档作为默认值（见下行 presets[1]）
                 var presets = GetPlatformPresets();
-                var defaultPreset = presets[1]; // Medium = index 1，新玩家默认中画质，防止卡顿
+                var defaultPreset = presets[1]; // 中画质 = index 1，新玩家默认中画质，防止卡顿
                 settings.qualityLevel = defaultPreset.quality;
                 settings.antiAliasing = defaultPreset.aa;
                 settings.renderScale = defaultPreset.renderScale;
                 settings.particleDensity = defaultPreset.particleDensity;
-                Debug.Log($"[SettingsManager] First run: applied platform defaults (Quality={defaultPreset.quality}, AA={defaultPreset.aa}, RS={defaultPreset.renderScale:F2}, PD={defaultPreset.particleDensity:F2})");
+                Debug.Log(
+                    $"[SettingsManager] First run: applied platform defaults (Quality={defaultPreset.quality}, AA={defaultPreset.aa}, RS={defaultPreset.renderScale:F2}, PD={defaultPreset.particleDensity:F2})"
+                );
             }
             else
             {
@@ -164,10 +208,15 @@ namespace OsuVR
             settings.rightControllerYOffset = PlayerPrefs.GetFloat(PREF_KEY_RIGHT_CTRL_Y, 0f);
             settings.controllerRotationOffset = PlayerPrefs.GetFloat(PREF_KEY_CTRL_ROT, 0f);
             settings.showAccuracy = PlayerPrefs.GetInt(PREF_KEY_SHOW_ACCURACY, 1) == 1;
-            settings.displayOriginalLanguage = PlayerPrefs.GetInt(PREF_KEY_DISPLAY_ORIGINAL_LANG, 0) == 1;
+            settings.displayOriginalLanguage =
+                PlayerPrefs.GetInt(PREF_KEY_DISPLAY_ORIGINAL_LANG, 0) == 1;
             settings.enableStoryboard = PlayerPrefs.GetInt(PREF_KEY_ENABLE_STORYBOARD, 1) == 1;
-            settings.enableStoryboardPlayback = PlayerPrefs.GetInt(PREF_KEY_ENABLE_SB_PLAYBACK, 1) == 1;
-            settings.storyboardScreenDistance = PlayerPrefs.GetFloat(PREF_KEY_SB_SCREEN_DISTANCE, 12.5f);
+            settings.enableStoryboardPlayback =
+                PlayerPrefs.GetInt(PREF_KEY_ENABLE_SB_PLAYBACK, 1) == 1;
+            settings.storyboardScreenDistance = PlayerPrefs.GetFloat(
+                PREF_KEY_SB_SCREEN_DISTANCE,
+                12.5f
+            );
             settings.storyboardScreenAlpha = PlayerPrefs.GetFloat(PREF_KEY_SB_SCREEN_ALPHA, 0.5f);
 
             Debug.Log("[SettingsManager] Settings loaded from PlayerPrefs");
@@ -181,6 +230,7 @@ namespace OsuVR
             PlayerPrefs.SetFloat(PREF_KEY_SFX_VOLUME, settings.sfxVolume);
             PlayerPrefs.SetInt(PREF_KEY_QUALITY_LEVEL, settings.qualityLevel);
             PlayerPrefs.SetInt(PREF_KEY_VSYNC, settings.enableVSync ? 1 : 0);
+            PlayerPrefs.SetInt(PREF_KEY_SHOW_FPS, settings.showFps ? 1 : 0);
             PlayerPrefs.SetInt(PREF_KEY_AA, settings.antiAliasing);
             PlayerPrefs.SetFloat(PREF_KEY_PARTICLE_DENSITY, settings.particleDensity);
             PlayerPrefs.SetFloat(PREF_KEY_RENDER_SCALE, settings.renderScale);
@@ -193,9 +243,15 @@ namespace OsuVR
             PlayerPrefs.SetFloat(PREF_KEY_RIGHT_CTRL_Y, settings.rightControllerYOffset);
             PlayerPrefs.SetFloat(PREF_KEY_CTRL_ROT, settings.controllerRotationOffset);
             PlayerPrefs.SetInt(PREF_KEY_SHOW_ACCURACY, settings.showAccuracy ? 1 : 0);
-            PlayerPrefs.SetInt(PREF_KEY_DISPLAY_ORIGINAL_LANG, settings.displayOriginalLanguage ? 1 : 0);
+            PlayerPrefs.SetInt(
+                PREF_KEY_DISPLAY_ORIGINAL_LANG,
+                settings.displayOriginalLanguage ? 1 : 0
+            );
             PlayerPrefs.SetInt(PREF_KEY_ENABLE_STORYBOARD, settings.enableStoryboard ? 1 : 0);
-            PlayerPrefs.SetInt(PREF_KEY_ENABLE_SB_PLAYBACK, settings.enableStoryboardPlayback ? 1 : 0);
+            PlayerPrefs.SetInt(
+                PREF_KEY_ENABLE_SB_PLAYBACK,
+                settings.enableStoryboardPlayback ? 1 : 0
+            );
             PlayerPrefs.SetFloat(PREF_KEY_SB_SCREEN_DISTANCE, settings.storyboardScreenDistance);
             PlayerPrefs.SetFloat(PREF_KEY_SB_SCREEN_ALPHA, settings.storyboardScreenAlpha);
 
@@ -242,39 +298,90 @@ namespace OsuVR
                 AudioManager.Instance.SetMasterVolume(settings.masterVolume);
                 AudioManager.Instance.SetSFXVolume(settings.sfxVolume);
             }
+
+            foreach (var game in FindObjectsByType<RhythmGameManager>(FindObjectsSortMode.None))
+                ApplyMusicVolume(game.musicSource);
+            if (MusicManager.Instance != null)
+                ApplyMusicVolume(MusicManager.Instance.GetAudioSource());
+        }
+
+        /// <summary>没有路由到当前 Mixer 的主音乐音源，直接应用主音量和音乐音量。</summary>
+        public void ApplyMusicVolume(AudioSource source)
+        {
+            if (source == null || settings == null)
+                return;
+            bool routed =
+                audioMixer != null
+                && source.outputAudioMixerGroup != null
+                && source.outputAudioMixerGroup.audioMixer == audioMixer;
+            source.volume = routed
+                ? 1f
+                : Mathf.Clamp01(settings.masterVolume) * Mathf.Clamp01(settings.musicVolume);
         }
 
         public void ApplyGraphicsSettings()
         {
-            QualitySettings.SetQualityLevel(settings.qualityLevel, true);
+            settings.qualityLevel = Mathf.Clamp(
+                settings.qualityLevel,
+                0,
+                UNITY_QUALITY_LEVELS.Length - 1
+            );
+            int unityQuality = Mathf.Clamp(
+                UNITY_QUALITY_LEVELS[settings.qualityLevel],
+                0,
+                QualitySettings.names.Length - 1
+            );
+            QualitySettings.SetQualityLevel(unityQuality, true);
             // 不锁帧：PC 由 VR SDK 控制，Android 由 FrameRateUnlocker 跑满设备刷新率
             Application.targetFrameRate = -1;
             QualitySettings.vSyncCount = settings.enableVSync ? 1 : 0;
 
-            int aaValue = settings.antiAliasing;
-            if (aaValue == 0) aaValue = 1;
-            else if (aaValue > 0 && (aaValue & (aaValue - 1)) != 0)
-            {
-                if (aaValue < 2) aaValue = 2;
-                else if (aaValue < 4) aaValue = 2;
-                else if (aaValue < 8) aaValue = 4;
-                else aaValue = 8;
-            }
-            QualitySettings.antiAliasing = aaValue;
+            int aaValue =
+                settings.antiAliasing >= 8 ? 8
+                : settings.antiAliasing >= 4 ? 4
+                : settings.antiAliasing >= 2 ? 2
+                : 1;
+            QualitySettings.antiAliasing = aaValue == 1 ? 0 : aaValue;
 
-            // 应用 URP Render Scale
-            var urpAsset = QualitySettings.renderPipeline as UniversalRenderPipelineAsset;
+            var urpAsset = GetRuntimePipeline(unityQuality);
             if (urpAsset != null)
             {
+                urpAsset.msaaSampleCount = aaValue;
                 urpAsset.renderScale = Mathf.Clamp(settings.renderScale, 0.5f, 1.0f);
             }
 
             if (EtherealEnvironment.Instance != null)
             {
                 EtherealEnvironment.Instance.SetParticleDensity(settings.particleDensity);
+                EtherealEnvironment.Instance.SetFpsVisible(settings.showFps);
             }
 
-            Debug.Log($"[SettingsManager] Graphics: Q={settings.qualityLevel}, AA={settings.antiAliasing}, RS={settings.renderScale:F2}, PD={settings.particleDensity:F2}, FPS={Application.targetFrameRate}");
+            Debug.Log(
+                $"[SettingsManager] Graphics: Q={settings.qualityLevel}, AA={settings.antiAliasing}, RS={settings.renderScale:F2}, PD={settings.particleDensity:F2}, FPS={Application.targetFrameRate}"
+            );
+        }
+
+        private UniversalRenderPipelineAsset GetRuntimePipeline(int unityQuality)
+        {
+            if (!Application.isPlaying)
+                return null;
+            if (runtimePipelines.TryGetValue(unityQuality, out var runtime))
+                return runtime;
+
+            var original = QualitySettings.renderPipeline;
+            var source =
+                (original != null ? original : GraphicsSettings.defaultRenderPipeline)
+                as UniversalRenderPipelineAsset;
+            if (source == null)
+                return null;
+
+            runtime = Instantiate(source);
+            runtime.name = source.name + " (Runtime)";
+            runtime.hideFlags = HideFlags.DontSave;
+            originalPipelines.Add(unityQuality, original);
+            runtimePipelines.Add(unityQuality, runtime);
+            QualitySettings.renderPipeline = runtime;
+            return runtime;
         }
 
         public void ApplyVRSettings()
@@ -290,19 +397,36 @@ namespace OsuVR
 
         public void ApplyControllerOffsets()
         {
+            // AutoPlay 模式下跳过被 AI 控制的 controller，避免覆盖零偏移 Direct1to1 模式
+            var rgm = FindFirstObjectByType<RhythmGameManager>();
+            var autoPlay = rgm != null ? rgm.autoPlayManager : null;
+
             var rayControllers = FindObjectsOfType<RayController>();
             foreach (var rc in rayControllers)
             {
+                if (autoPlay != null && autoPlay.IsControlling(rc))
+                    continue;
+
                 if (rc.isRightHand)
                 {
-                    rc.directOffset = new Vector3(settings.controllerRotationOffset, settings.rightControllerYOffset, settings.rightControllerZOffset);
+                    rc.directOffset = new Vector3(
+                        settings.controllerRotationOffset,
+                        settings.rightControllerYOffset,
+                        settings.rightControllerZOffset
+                    );
                 }
                 else
                 {
-                    rc.directOffset = new Vector3(settings.controllerRotationOffset, settings.leftControllerYOffset, settings.leftControllerZOffset);
+                    rc.directOffset = new Vector3(
+                        settings.controllerRotationOffset,
+                        settings.leftControllerYOffset,
+                        settings.leftControllerZOffset
+                    );
                 }
             }
-            Debug.Log($"[SettingsManager] Controller offsets applied: Rot={settings.controllerRotationOffset}°, L_Z={settings.leftControllerZOffset}, L_Y={settings.leftControllerYOffset}, R_Z={settings.rightControllerZOffset}, R_Y={settings.rightControllerYOffset}");
+            Debug.Log(
+                $"[SettingsManager] Controller offsets applied: Rot={settings.controllerRotationOffset}°, L_Z={settings.leftControllerZOffset}, L_Y={settings.leftControllerYOffset}, R_Z={settings.rightControllerZOffset}, R_Y={settings.rightControllerYOffset}"
+            );
         }
 
         public void ApplyStoryboardSettings()
@@ -311,7 +435,9 @@ namespace OsuVR
             {
                 OsuVR.Storyboard.HolographicScreenManager.Instance.OnSettingsChanged();
             }
-            Debug.Log($"[SettingsManager] Storyboard applied: Enable={settings.enableStoryboard}, Playback={settings.enableStoryboardPlayback}, Distance={settings.storyboardScreenDistance:F1}m, Alpha={settings.storyboardScreenAlpha:F2}");
+            Debug.Log(
+                $"[SettingsManager] Storyboard applied: Enable={settings.enableStoryboard}, Playback={settings.enableStoryboardPlayback}, Distance={settings.storyboardScreenDistance:F1}m, Alpha={settings.storyboardScreenAlpha:F2}"
+            );
         }
 
         #endregion
@@ -323,11 +449,6 @@ namespace OsuVR
             if (linear <= 0.0001f)
                 return -80f;
             return 20f * Mathf.Log10(linear);
-        }
-
-        private float DecibelToLinear(float db)
-        {
-            return Mathf.Pow(10f, db / 20f);
         }
 
         #endregion
@@ -367,6 +488,13 @@ namespace OsuVR
             var presets = GetPlatformPresets();
             int idx = Mathf.Clamp(level, 0, presets.Length - 1);
             ApplyPreset(presets[idx]);
+        }
+
+        public void SetShowFps(bool visible)
+        {
+            settings.showFps = visible;
+            EtherealEnvironment.Instance?.SetFpsVisible(visible);
+            SaveSettings();
         }
 
         public void SetAntiAliasing(int aa)
@@ -420,7 +548,13 @@ namespace OsuVR
             SaveSettings();
         }
 
-        public void SetControllerOffsets(float leftZ, float rightZ, float leftY, float rightY, float rotation)
+        public void SetControllerOffsets(
+            float leftZ,
+            float rightZ,
+            float leftY,
+            float rightY,
+            float rotation
+        )
         {
             settings.leftControllerZOffset = leftZ;
             settings.rightControllerZOffset = rightZ;
@@ -428,34 +562,6 @@ namespace OsuVR
             settings.rightControllerYOffset = rightY;
             settings.controllerRotationOffset = rotation;
             ApplyControllerOffsets();
-            SaveSettings();
-        }
-
-        public void SetStoryboardEnabled(bool enabled)
-        {
-            settings.enableStoryboard = enabled;
-            ApplyStoryboardSettings();
-            SaveSettings();
-        }
-
-        public void SetStoryboardPlaybackEnabled(bool enabled)
-        {
-            settings.enableStoryboardPlayback = enabled;
-            ApplyStoryboardSettings();
-            SaveSettings();
-        }
-
-        public void SetStoryboardScreenDistance(float distance)
-        {
-            settings.storyboardScreenDistance = Mathf.Clamp(distance, 7.5f, 15f);
-            ApplyStoryboardSettings();
-            SaveSettings();
-        }
-
-        public void SetStoryboardScreenAlpha(float alpha)
-        {
-            settings.storyboardScreenAlpha = Mathf.Clamp01(alpha);
-            ApplyStoryboardSettings();
             SaveSettings();
         }
 

@@ -1,8 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
-using UnityEngine;
-using UnityEngine.SceneManagement;
 using TMPro;
+using UnityEngine;
 using UnityEngine.UI;
 
 namespace OsuVR
@@ -19,85 +18,87 @@ namespace OsuVR
         // UI 引用
         // =========================================================
         [Header("UI 引用")]
-        public GameObject resultPanel;          // 结算面板根对象
-        public CanvasGroup canvasGroup;         // 用于淡入淡出
+        public GameObject resultPanel; // 结算面板根对象
+        public CanvasGroup canvasGroup; // 用于淡入淡出
 
         [Header("歌曲信息")]
-        public TextMeshProUGUI textTitle;       // 曲名
-        public TextMeshProUGUI textArtist;      // 艺术家
-        public TextMeshProUGUI textDifficulty;  // 难度名称
-        public TextMeshProUGUI textMapper;      // 谱师
+        public TextMeshProUGUI textTitle; // 曲名
+        public TextMeshProUGUI textArtist; // 艺术家
+        public TextMeshProUGUI textDifficulty; // 难度名称
+        public TextMeshProUGUI textMapper; // 谱师
 
         [Header("分数显示")]
-        public TextMeshProUGUI textScore;       // 最终分数
-        public TextMeshProUGUI textAccuracy;    // 准确率
-        public TextMeshProUGUI textMaxCombo;    // 最大连击
-        public TextMeshProUGUI textRank;        // 评级 (SS/S/A/B/C/D/F)
+        public TextMeshProUGUI textScore; // 最终分数
+        public TextMeshProUGUI textAccuracy; // 准确率
+        public TextMeshProUGUI textMaxCombo; // 最大连击
+        public TextMeshProUGUI textRank; // 评级 (SS/S/A/B/C/D/F)
 
         [Header("判定统计")]
-        public TextMeshProUGUI textHit300;      // 300 判定数
-        public TextMeshProUGUI textHit100;      // 100 判定数
-        public TextMeshProUGUI textHit50;       // 50 判定数
-        public TextMeshProUGUI textMiss;        // Miss 判定数
+        public TextMeshProUGUI textHit300; // 300 判定数
+        public TextMeshProUGUI textHit100; // 100 判定数
+        public TextMeshProUGUI textHit50; // 50 判定数
+        public TextMeshProUGUI textMiss; // Miss 判定数
 
         [Header("滑条统计")]
-        public TextMeshProUGUI textSliderInfo;  // 滑条完成情况
+        public TextMeshProUGUI textSliderInfo; // 滑条完成情况
 
         [Header("奖励")]
         public TextMeshProUGUI textSpinnerBonus; // 转盘奖励分
 
         [Header("Mod 显示")]
-        public TextMeshProUGUI textMods;        // 使用的 Mod
+        public TextMeshProUGUI textMods; // 使用的 Mod
 
         [Header("按钮")]
-        public Button buttonRetry;              // 重试按钮
-        public Button buttonBackToMenu;         // 返回菜单按钮
-        public Button buttonWatchReplay;        // 观看回放按钮 (未实现)
+        public Button buttonRetry; // 重试按钮
+        public Button buttonBackToMenu; // 返回菜单按钮
+        public Button buttonWatchReplay; // 观看回放按钮 (未实现)
 
         // =========================================================
         // 动画设置
         // =========================================================
         [Header("动画设置")]
         [Tooltip("分数滚动时长 (秒)")]
-        public float scoreAnimDuration = 0.8f;
+        public float scoreAnimDuration = 0.52f;
+
         [Tooltip("评级出现延迟 (秒)")]
-        public float rankAppearDelay = 0.5f;
-        [Tooltip("淡入淡出时长 (秒)")]
-        public float fadeDuration = 0.3f;
-        [Tooltip("缩放动画曲线")]
-        public AnimationCurve scaleCurve;
+        public float rankAppearDelay = 0.05f;
+
+        [Tooltip("整张结算卡片淡入时长（秒）")]
+        public float fadeDuration = 0.32f;
+
         [Tooltip("单项判定统计滚动时长 (秒)")]
-        public float statAnimDuration = 0.15f;
+        public float statAnimDuration = 0.12f;
+
         [Tooltip("判定统计间隔 (秒)")]
-        public float statDelay = 0.05f;
+        public float statDelay = 0.035f;
 
         [Header("评级动画")]
-        [Tooltip("评级弹出放大倍数")]
-        public float rankPunchScale = 1.2f;
-        [Tooltip("评级动画时长 (秒)")]
-        public float rankPunchDuration = 0.2f;
-        [Tooltip("评级发光颜色")]
-        public Color rankGlowColor = Color.yellow;
+        [Tooltip("评级显现时长 (秒)")]
+        public float rankRevealDuration = 0.24f;
 
         [Header("全连特效")]
-        public GameObject fullComboEffect;      // 全连特效对象
+        public GameObject fullComboEffect; // 全连特效对象
         public ParticleSystem fullComboParticles; // 全连粒子效果
 
         [Header("音效")]
-        public AudioClip resultAppearSound;     // 结算出现音效
-        public AudioClip rankAppearSound;       // 评级出现音效
-        public AudioClip fullComboSound;        // 全连音效
-        public AudioSource audioSource;         // 音源
+        public AudioClip resultAppearSound; // 结算出现音效
+        public AudioClip rankAppearSound; // 评级出现音效
+        public AudioClip fullComboSound; // 全连音效
+        public AudioSource audioSource; // 音源
 
         // =========================================================
         // 内部状态
         // =========================================================
-        private ResultData currentResult;       // 当前结算数据
-        private long displayScore = 0;          // 当前显示的分数 (用于动画)
-        private double displayAccuracy = 0;     // 当前显示的准确率 (用于动画)
-        private bool isAnimating = false;       // 是否正在播放动画
+        private const float ReadoutsAt = 0.11f;
+        private const float BackButtonAt = 0.19f;
+        private const float ButtonRevealDuration = 0.19f;
+        private const float RankTraceLead = 0.1f;
+        private const float RankTraceDuration = 0.2f;
 
-        private Vector3 originalPanelScale;     // 面板原始缩放
+        private ResultData currentResult; // 当前结算数据
+        private Coroutine animationRoutine;
+        private ResultScreenView resultView;
+        private Vector3 rankRestScale = Vector3.one;
 
         // =========================================================
         // 生命周期
@@ -116,15 +117,10 @@ namespace OsuVR
                 return;
             }
 
+            resultView = ResultScreenView.Build(this);
+            if (textRank != null)
+                rankRestScale = textRank.rectTransform.localScale;
             AutoAttachLocalizedTexts();
-
-            // 默认动画曲线
-            if (scaleCurve == null || scaleCurve.length == 0)
-            {
-                scaleCurve = AnimationCurve.EaseInOut(0, 0, 1, 1);
-            }
-
-            originalPanelScale = resultPanel != null ? resultPanel.transform.localScale : Vector3.one;
         }
 
         void OnEnable()
@@ -135,6 +131,12 @@ namespace OsuVR
         void OnDisable()
         {
             LocalizationManager.OnLanguageChanged -= OnLanguageChanged;
+            if (animationRoutine == null)
+                return;
+
+            StopCoroutine(animationRoutine);
+            animationRoutine = null;
+            CompletePresentation(currentResult);
         }
 
         private void AutoAttachLocalizedTexts()
@@ -148,8 +150,8 @@ namespace OsuVR
                 { "Max Combo", "ui_max_combo" },
                 { "Rank", "ui_rank" },
                 { "RETRY", "ui_retry" },
-                { "Back to Menu", "ui_main_menu" },
-                { "Mapper", "ui_mapper" }
+                { "Back to Menu", "ui_song_select" }, // 实际跳选歌场景（:701），与 VRPauseMenu 同一映射
+                { "Mapper", "ui_mapper" },
             };
 
             foreach (var text in allTexts)
@@ -167,29 +169,30 @@ namespace OsuVR
 
         private void OnLanguageChanged()
         {
-            if (currentResult != null && !isAnimating)
+            if (currentResult != null)
             {
                 SetSongInfo(currentResult);
                 SetModDisplay(currentResult);
-                UpdateStatisticsTexts(currentResult);
+                if (animationRoutine == null)
+                    UpdateStatisticsTexts(currentResult);
             }
         }
 
         private void UpdateStatisticsTexts(ResultData result)
         {
-            if (textHit300 != null && textHit300.text.Contains(":"))
-                textHit300.text = $"{LocalizationManager.GetText("ui_hit300")}: {result.hit300}";
-            if (textHit100 != null && textHit100.text.Contains(":"))
-                textHit100.text = $"{LocalizationManager.GetText("ui_hit100")}: {result.hit100}";
-            if (textHit50 != null && textHit50.text.Contains(":"))
-                textHit50.text = $"{LocalizationManager.GetText("ui_hit50")}: {result.hit50}";
-            if (textMiss != null && textMiss.text.Contains(":"))
-                textMiss.text = $"{LocalizationManager.GetText("ui_miss")}: {result.hitMiss}";
+            SetStatistic(textHit300, result.hit300, "ui_hit300");
+            SetStatistic(textHit100, result.hit100, "ui_hit100");
+            SetStatistic(textHit50, result.hit50, "ui_hit50");
+            SetStatistic(textMiss, result.hitMiss, "ui_miss");
 
             if (textSliderInfo != null && result.totalSliders > 0)
             {
                 string sliderTemplate = LocalizationManager.GetText("ui_sliders_info");
-                textSliderInfo.text = string.Format(sliderTemplate, result.slidersPerfect, result.totalSliders);
+                textSliderInfo.text = string.Format(
+                    sliderTemplate,
+                    result.slidersPerfect,
+                    result.totalSliders
+                );
             }
 
             if (textSpinnerBonus != null && result.spinnerBonus > 0)
@@ -199,14 +202,39 @@ namespace OsuVR
             }
         }
 
+        private void SetStatistic(TextMeshProUGUI text, int value, string key, float alpha = 1f)
+        {
+            if (text == null)
+                return;
+
+            text.text =
+                resultView != null
+                    ? value.ToString()
+                    : $"{LocalizationManager.GetText(key)}: {value}";
+            text.alpha = alpha;
+        }
+
         void Start()
         {
             if (buttonRetry != null)
+            {
+                MenuControlSound.Watch(buttonRetry, "Result/Retry");
                 buttonRetry.onClick.AddListener(OnRetryClicked);
+            }
             if (buttonBackToMenu != null)
+            {
+                MenuControlSound.Watch(buttonBackToMenu, "Result/Back");
                 buttonBackToMenu.onClick.AddListener(OnBackToMenuClicked);
+            }
             if (buttonWatchReplay != null)
+            {
+                MenuControlSound.Button(buttonWatchReplay, MenuCue.Tap, "Result/Replay");
                 buttonWatchReplay.onClick.AddListener(OnWatchReplayClicked);
+            }
+
+            // 外部可能在 Start 前已经送来正式成绩。
+            if (currentResult != null)
+                return;
 
             if (resultPanel != null)
                 resultPanel.SetActive(false);
@@ -234,8 +262,12 @@ namespace OsuVR
         /// <param name="result">结算数据</param>
         public void ShowResult(ResultData result)
         {
+            if (result == null || !isActiveAndEnabled)
+                return;
+            if (animationRoutine != null)
+                StopCoroutine(animationRoutine);
             currentResult = result;
-            StartCoroutine(ShowResultCoroutine(result));
+            animationRoutine = StartCoroutine(ShowResultCoroutine(result));
         }
 
         // =========================================================
@@ -247,76 +279,167 @@ namespace OsuVR
         /// </summary>
         private IEnumerator ShowResultCoroutine(ResultData result)
         {
-            isAnimating = true;
-
-            // 1. 先清空占位符，再显示面板
             ResetPlaceholders();
-
-            // 2. 初始化面板状态
-            if (resultPanel != null)
-            {
-                resultPanel.SetActive(true);
-                resultPanel.transform.localScale = Vector3.zero;
-            }
-
-            if (canvasGroup != null)
-            {
-                canvasGroup.alpha = 0;
-            }
-
-            // 3. 在动画开始前设置歌曲信息，确保 fade-in 时歌名已可见
             SetSongInfo(result);
             SetModDisplay(result);
 
-            PlaySound(resultAppearSound);
-
-            // 4. 面板淡入 + 缩放动画
-            float elapsed = 0f;
-            while (elapsed < fadeDuration)
+            if (fullComboEffect != null)
             {
-                elapsed += Time.deltaTime;
-                float t = elapsed / fadeDuration;
+                if (fullComboParticles != null)
+                    fullComboParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                fullComboEffect.SetActive(false);
+            }
 
-                if (canvasGroup != null)
-                    canvasGroup.alpha = t;
+            SetCombo(result);
+            SetMissColor(result.hitMiss);
+            SetOpeningPose(0f);
+            SetRankPose(0f);
+            for (int i = 0; i < 4; i++)
+                resultView?.SetJudgementEntrance(i, 0f);
+            if (resultPanel != null)
+                resultPanel.SetActive(true);
 
-                if (resultPanel != null)
-                    resultPanel.transform.localScale = Vector3.Lerp(Vector3.zero, originalPanelScale, scaleCurve.Evaluate(t));
+            // 舞台先随黑幕显露，黑幕退去后整张卡片和内容按同一条时间轴入场。
+            yield return null;
+            float scoreDuration = Mathf.Max(0f, scoreAnimDuration);
+            float statsAt = ReadoutsAt + scoreDuration * 0.55f;
+            float interval = Mathf.Max(0f, statDelay);
+            float statDuration = Mathf.Max(0f, statAnimDuration);
+            float statsEnd = statsAt + 3f * interval + statDuration;
+            float rankAt =
+                Mathf.Max(ReadoutsAt + scoreDuration, statsEnd) + Mathf.Max(0f, rankAppearDelay);
+            float rankDuration = Mathf.Max(0f, rankRevealDuration);
+            float endAt = Mathf.Max(
+                rankAt + Mathf.Max(rankDuration, RankTraceDuration - RankTraceLead),
+                BackButtonAt + ButtonRevealDuration,
+                fadeDuration
+            );
+            var values = new[] { result.hit300, result.hit100, result.hit50, result.hitMiss };
+            var texts = new[] { textHit300, textHit100, textHit50, textMiss };
+            string[] keys = { "ui_hit300", "ui_hit100", "ui_hit50", "ui_miss" };
+            double start = -1d;
+            bool scoreSettled = false;
+            bool rankStarted = false;
+            bool completed = false;
+            int settledStats = 0;
+            while (resultPanel == null || resultPanel.activeInHierarchy)
+            {
+                if (start < 0d)
+                {
+                    if (IsSceneTransitioning())
+                    {
+                        yield return null;
+                        continue;
+                    }
+                    start = Time.unscaledTimeAsDouble;
+                    PlaySound(resultAppearSound);
+                }
 
+                float elapsed = (float)(Time.unscaledTimeAsDouble - start);
+                SetOpeningPose(elapsed);
+                if (!scoreSettled && elapsed >= ReadoutsAt)
+                {
+                    float progress = MenuReveal.EaseOut(Phase(elapsed, ReadoutsAt, scoreDuration));
+                    // 末值直接写 long，避免 double 把 long.MaxValue 舍入为 2^63。
+                    scoreSettled = progress >= 1f;
+                    SetReadouts(
+                        scoreSettled
+                            ? result.finalScore
+                            : (long)(result.finalScore * (double)progress),
+                        result.accuracy * progress
+                    );
+                }
+
+                // 判定列依次抬起，在分数减速时接续，避免轮到下一组前停顿。
+                for (int i = settledStats; i < texts.Length; i++)
+                {
+                    float at = statsAt + i * interval;
+                    if (elapsed < at)
+                        break;
+                    float progress = MenuReveal.EaseOut(Phase(elapsed, at, statDuration));
+                    resultView?.SetJudgementEntrance(i, progress);
+                    SetStatistic(
+                        texts[i],
+                        progress >= 1f ? values[i] : (int)(values[i] * (double)progress),
+                        keys[i],
+                        resultView != null ? 1f : progress
+                    );
+                    if (progress >= 1f)
+                        settledStats++;
+                }
+
+                resultView?.SetRankTrace(
+                    MenuReveal.EaseOut(Phase(elapsed, rankAt - RankTraceLead, RankTraceDuration))
+                );
+                if (elapsed >= rankAt && textRank != null)
+                {
+                    if (!rankStarted)
+                    {
+                        rankStarted = true;
+                        SetRank(result.rank);
+                        PlaySound(rankAppearSound);
+                    }
+                    SetRankPose(MenuReveal.EaseOut(Phase(elapsed, rankAt, rankDuration)));
+                }
+
+                if (elapsed >= endAt)
+                {
+                    completed = true;
+                    break;
+                }
                 yield return null;
             }
 
-            if (canvasGroup != null)
-                canvasGroup.alpha = 1f;
-            if (resultPanel != null)
-                resultPanel.transform.localScale = originalPanelScale;
-
-            // 5. 分数滚动动画
-            yield return StartCoroutine(AnimateScore(result));
-
-            // 6. 判定统计动画
-            yield return StartCoroutine(AnimateStatistics(result));
-
-            // 7. 等待后显示评级
-            yield return new WaitForSeconds(rankAppearDelay);
-
-            yield return StartCoroutine(ShowRank(result));
-
-            // 8. 全连特效
-            if (result.isFullCombo && fullComboEffect != null)
+            CompletePresentation(result);
+            animationRoutine = null;
+            if (completed && result.isFullCombo && fullComboEffect != null)
             {
                 fullComboEffect.SetActive(true);
                 if (fullComboParticles != null)
                     fullComboParticles.Play();
                 PlaySound(fullComboSound);
             }
+        }
 
-            isAnimating = false;
+        private static bool IsSceneTransitioning() =>
+            VRSceneTransitionManager.Instance != null
+            && VRSceneTransitionManager.Instance.IsTransitioning;
+
+        private static float Phase(float elapsed, float at, float duration) =>
+            elapsed < at ? 0f
+            : duration > 0f ? Mathf.Clamp01((elapsed - at) / duration)
+            : 1f;
+
+        private void SetOpeningPose(float elapsed)
+        {
+            if (canvasGroup != null)
+                canvasGroup.alpha = Mathf.SmoothStep(0f, 1f, Phase(elapsed, 0f, fadeDuration));
+
+            resultView?.SetOpening(
+                Mathf.SmoothStep(0f, 1f, Phase(elapsed, 0f, 0.24f)),
+                MenuReveal.EaseOut(Phase(elapsed, 0.035f, 0.26f)),
+                MenuReveal.EaseOut(Phase(elapsed, ReadoutsAt, 0.24f)),
+                Mathf.SmoothStep(0f, 1f, Phase(elapsed, 0.15f, ButtonRevealDuration)),
+                Mathf.SmoothStep(0f, 1f, Phase(elapsed, BackButtonAt, ButtonRevealDuration))
+            );
+        }
+
+        private void CompletePresentation(ResultData result)
+        {
+            if (canvasGroup != null)
+                canvasGroup.alpha = 1f;
+            resultView?.CompleteEntrance();
+            SetReadouts(result.finalScore, result.accuracy);
+            SetCombo(result);
+            SetRank(result.rank);
+            SetRankPose(1f);
+            SetMissColor(result.hitMiss);
+            // 入场时可能切换语言，额外统计用当前语言在收尾时更新。
+            UpdateStatisticsTexts(result);
         }
 
         /// <summary>
-        /// 清空占位符：分数、准确率、连击、评级显示为空白
-        /// 动画开始前先清空，然后数据逐渐填充
+        /// 清空上一局的滚动读数，等待各列入场。
         /// </summary>
         private void ResetPlaceholders()
         {
@@ -327,188 +450,78 @@ namespace OsuVR
             if (textAccuracy != null)
                 textAccuracy.text = "";
 
-            if (textMaxCombo != null)
-            {
-                textMaxCombo.text = "";
-                textMaxCombo.color = Color.white;
-            }
-
-            // 清空评级
             if (textRank != null)
-            {
                 textRank.text = "";
-                textRank.color = Color.gray;
-                textRank.transform.localScale = Vector3.one;
-            }
 
             // 清空判定统计
-            if (textHit300 != null) textHit300.text = "";
-            if (textHit100 != null) textHit100.text = "";
-            if (textHit50 != null) textHit50.text = "";
-            if (textMiss != null) textMiss.text = "";
+            if (textHit300 != null)
+                textHit300.text = "";
+            if (textHit100 != null)
+                textHit100.text = "";
+            if (textHit50 != null)
+                textHit50.text = "";
+            if (textMiss != null)
+                textMiss.text = "";
 
             // 清空滑条和转盘信息
-            if (textSliderInfo != null) textSliderInfo.text = "";
-            if (textSpinnerBonus != null) textSpinnerBonus.text = "";
+            if (textSliderInfo != null)
+                textSliderInfo.text = "";
+            if (textSpinnerBonus != null)
+                textSpinnerBonus.text = "";
         }
 
-        /// <summary>
-        /// 隐藏结算界面的动画
-        /// </summary>
-        private IEnumerator HideResultCoroutine()
+        private void SetCombo(ResultData result)
         {
-            float elapsed = 0f;
-            while (elapsed < fadeDuration)
-            {
-                elapsed += Time.deltaTime;
-                float t = 1f - (elapsed / fadeDuration);
+            if (textMaxCombo == null)
+                return;
 
-                if (canvasGroup != null)
-                    canvasGroup.alpha = t;
-                if (resultPanel != null)
-                    resultPanel.transform.localScale = originalPanelScale * t;
-
-                yield return null;
-            }
-
-            if (resultPanel != null)
-                resultPanel.SetActive(false);
+            textMaxCombo.text = $"{result.maxCombo}x";
+            textMaxCombo.color = result.isFullCombo
+                ? MainMenuStyle.Amber
+                : MainMenuStyle.Foreground;
         }
 
-        /// <summary>
-        /// 分数滚动动画
-        /// </summary>
-        private IEnumerator AnimateScore(ResultData result)
+        private void SetReadouts(long score, double accuracy)
         {
-            displayScore = 0;
-            displayAccuracy = 0;
-
-            float scoreDuration = scoreAnimDuration;
-            float elapsed = 0f;
-
-            while (elapsed < scoreDuration)
-            {
-                elapsed += Time.deltaTime;
-                float t = Mathf.Clamp01(elapsed / scoreDuration);
-                // 缓出动画：开始快，结束慢
-                float easedT = 1f - Mathf.Pow(1f - t, 3);
-
-                displayScore = (long)(result.finalScore * easedT);
-                displayAccuracy = result.accuracy * easedT;
-
-                if (textScore != null)
-                    textScore.text = displayScore.ToString("D7");
-                if (textAccuracy != null)
-                    textAccuracy.text = $"{displayAccuracy * 100:F2}%";
-                if (textMaxCombo != null)
-                    textMaxCombo.text = $"{result.maxCombo}x";
-
-                yield return null;
-            }
-
-            // 确保最终值精确
-            displayScore = result.finalScore;
-            displayAccuracy = result.accuracy;
-
             if (textScore != null)
-                textScore.text = result.finalScore.ToString("D7");
+                textScore.text = score.ToString(
+                    "D7",
+                    System.Globalization.CultureInfo.InvariantCulture
+                );
             if (textAccuracy != null)
-                textAccuracy.text = $"{result.accuracy * 100:F2}%";
-            if (textMaxCombo != null)
-            {
-                textMaxCombo.text = $"{result.maxCombo}x";
-                // 全连时高亮显示
-                if (result.isFullCombo)
-                {
-                    textMaxCombo.color = Color.yellow;
-                }
-            }
+                textAccuracy.text =
+                    (accuracy * 100).ToString(
+                        "F2",
+                        System.Globalization.CultureInfo.InvariantCulture
+                    ) + "%";
         }
 
-        /// <summary>
-        /// 判定统计动画 (依次显示)
-        /// </summary>
-        private IEnumerator AnimateStatistics(ResultData result)
+        private void SetMissColor(int count)
         {
-            yield return StartCoroutine(AnimateNumber(textHit300, result.hit300, LocalizationManager.GetText("ui_hit300")));
-            yield return new WaitForSeconds(statDelay);
-            yield return StartCoroutine(AnimateNumber(textHit100, result.hit100, LocalizationManager.GetText("ui_hit100")));
-            yield return new WaitForSeconds(statDelay);
-            yield return StartCoroutine(AnimateNumber(textHit50, result.hit50, LocalizationManager.GetText("ui_hit50")));
-            yield return new WaitForSeconds(statDelay);
-            yield return StartCoroutine(AnimateNumber(textMiss, result.hitMiss, LocalizationManager.GetText("ui_miss"), Color.red));
-
-            // 滑条信息
-            if (textSliderInfo != null && result.totalSliders > 0)
-            {
-                string sliderTemplate = LocalizationManager.GetText("ui_sliders_info");
-                textSliderInfo.text = string.Format(sliderTemplate, result.slidersPerfect, result.totalSliders);
-            }
-
-            // 转盘奖励
-            if (textSpinnerBonus != null && result.spinnerBonus > 0)
-            {
-                string spinnerTemplate = LocalizationManager.GetText("ui_spinner_bonus_text");
-                textSpinnerBonus.text = string.Format(spinnerTemplate, result.spinnerBonus);
-            }
+            if (textMiss != null)
+                textMiss.color = count > 0 ? ResultScreenView.MissColor : MainMenuStyle.Foreground;
         }
 
-        /// <summary>
-        /// 单个数字滚动动画
-        /// </summary>
-        private IEnumerator AnimateNumber(TextMeshProUGUI text, int target, string label, Color? color = null)
+        private void SetRankPose(float progress)
         {
-            if (text == null) yield break;
+            if (textRank == null)
+                return;
 
-            int current = 0;
-            float duration = statAnimDuration;
-            float elapsed = 0f;
-
-            while (elapsed < duration)
-            {
-                elapsed += Time.deltaTime;
-                current = (int)(target * (elapsed / duration));
-                text.text = $"{label}: {current}";
-                yield return null;
-            }
-
-            text.text = $"{label}: {target}";
-            if (color.HasValue)
-                text.color = color.Value;
+            textRank.alpha = progress;
+            textRank.rectTransform.localScale = rankRestScale * Mathf.Lerp(0.95f, 1f, progress);
         }
 
-        /// <summary>
-        /// 评级弹出动画
-        /// </summary>
-        private IEnumerator ShowRank(ResultData result)
+        private void SetRank(string rank)
         {
-            if (textRank == null) yield break;
+            if (textRank == null)
+                return;
 
-            textRank.text = result.rank;
-            textRank.color = ResultData.GetRankColor(result.rank);
-            textRank.transform.localScale = Vector3.zero;
-
-            PlaySound(rankAppearSound);
-
-            float elapsed = 0f;
-            while (elapsed < rankPunchDuration)
-            {
-                elapsed += Time.deltaTime;
-                float t = elapsed / rankPunchDuration;
-                float scale = Mathf.Lerp(0, rankPunchScale, t);
-
-                // 后半段回弹
-                if (t > 0.5f)
-                {
-                    float bounceT = (t - 0.5f) * 2f;
-                    scale = Mathf.Lerp(rankPunchScale, 1f, bounceT);
-                }
-
-                textRank.transform.localScale = Vector3.one * scale;
-                yield return null;
-            }
-
-            textRank.transform.localScale = Vector3.one;
+            textRank.text = rank;
+            textRank.color = Color.Lerp(
+                ResultData.GetRankColor(rank),
+                MainMenuStyle.Foreground,
+                0.25f
+            );
         }
 
         // =========================================================
@@ -525,10 +538,14 @@ namespace OsuVR
                 useOriginalLanguage = SettingsManager.Instance.Settings.displayOriginalLanguage;
 
             // Inspector 未绑定时自动查找子对象
-            if (textTitle == null) textTitle = FindChildText("Title", "SongTitle");
-            if (textArtist == null) textArtist = FindChildText("Artist", "SongArtist");
-            if (textDifficulty == null) textDifficulty = FindChildText("Difficulty", "Version");
-            if (textMapper == null) textMapper = FindChildText("Mapper", "Creator");
+            if (textTitle == null)
+                textTitle = FindChildText("Title", "SongTitle");
+            if (textArtist == null)
+                textArtist = FindChildText("Artist", "SongArtist");
+            if (textDifficulty == null)
+                textDifficulty = FindChildText("Difficulty", "Version");
+            if (textMapper == null)
+                textMapper = FindChildText("Mapper", "Creator");
 
             string title = result.GetDisplayTitle(useOriginalLanguage);
             string artist = result.GetDisplayArtist(useOriginalLanguage);
@@ -538,43 +555,83 @@ namespace OsuVR
                 ApplyCJKFont(textTitle);
                 // 应用 Quote 样式 (TMP 样式表定义: <i><size=75%><margin=10%>)
                 string titleText = title ?? LocalizationManager.GetText("ui_unknown_title");
-                textTitle.text = $"<i><size=75%><margin=10%>{titleText}</i></size></margin>";
-                textTitle.enableWordWrapping = true;
-                textTitle.overflowMode = TextOverflowModes.Ellipsis;
-                textTitle.raycastTarget = false;
-                textTitle.ForceMeshUpdate();
-                var titleRt = textTitle.rectTransform;
-                titleRt.sizeDelta = new Vector2(800f, titleRt.sizeDelta.y);
+                textTitle.text =
+                    resultView != null
+                        ? titleText
+                        : $"<i><size=75%><margin=10%>{titleText}</i></size></margin>";
+                ApplySingleLineStyle(textTitle);
             }
-            else Debug.LogWarning("[Result] textTitle 未绑定且未找到子对象, 歌名无法显示");
+            else
+                Debug.LogWarning("[Result] textTitle 未绑定且未找到子对象, 歌名无法显示");
 
             if (textArtist != null)
             {
                 ApplyCJKFont(textArtist);
                 string artistText = artist ?? LocalizationManager.GetText("ui_unknown_artist");
-                textArtist.text = $"<i><size=75%><margin=10%>{artistText}</i></size></margin>";
-                textArtist.enableWordWrapping = true;
-                textArtist.overflowMode = TextOverflowModes.Ellipsis;
-                textArtist.raycastTarget = false;
-                textArtist.ForceMeshUpdate();
-                var artistRt = textArtist.rectTransform;
-                artistRt.sizeDelta = new Vector2(800f, artistRt.sizeDelta.y);
+                textArtist.text =
+                    resultView != null
+                        ? artistText
+                        : $"<i><size=75%><margin=10%>{artistText}</i></size></margin>";
+                ApplySingleLineStyle(textArtist);
             }
 
             if (textDifficulty != null)
             {
-                string diffName = string.IsNullOrEmpty(result.difficultyName) ? LocalizationManager.GetText("ui_normal") : result.difficultyName;
+                ApplyCJKFont(textDifficulty);
+                string diffName = string.IsNullOrEmpty(result.difficultyName)
+                    ? LocalizationManager.GetText("ui_normal")
+                    : result.difficultyName;
                 textDifficulty.text = $"[{diffName}]";
+                ApplySingleLineStyle(textDifficulty);
             }
 
             if (textMapper != null)
             {
-                string mapperName = string.IsNullOrEmpty(result.mapperName) ? LocalizationManager.GetText("ui_unknown_mapper") : result.mapperName;
+                ApplyCJKFont(textMapper);
+                string mapperName = string.IsNullOrEmpty(result.mapperName)
+                    ? LocalizationManager.GetText("ui_unknown_mapper")
+                    : result.mapperName;
                 string mappedByTemplate = LocalizationManager.GetText("ui_mapped_by");
                 textMapper.text = string.Format(mappedByTemplate, mapperName);
+                ApplySingleLineStyle(textMapper);
             }
 
-            Debug.Log($"[Result] 歌曲信息: title={title}, artist={artist}, diff={result.difficultyName}");
+            Debug.Log(
+                $"[Result] 歌曲信息: title={title}, artist={artist}, diff={result.difficultyName}"
+            );
+        }
+
+        /// <summary>
+        /// 歌曲信息行统一单行样式：禁用换行（长文本不再折行）、超宽省略号截断、宽度铺满结算面板（左右留边）
+        /// </summary>
+        void ApplySingleLineStyle(TextMeshProUGUI tmp)
+        {
+            tmp.enableWordWrapping = false;
+            tmp.overflowMode = TextOverflowModes.Ellipsis;
+            tmp.raycastTarget = false;
+
+            var rt = tmp.rectTransform;
+            if (resultView != null)
+            {
+                // 新布局有各自的列宽，语言刷新不得重新铺成旧版全宽。
+                rt.sizeDelta = new Vector2(
+                    rt.sizeDelta.x,
+                    Mathf.Max(rt.sizeDelta.y, tmp.fontSize * 1.6f + 4)
+                );
+                return;
+            }
+            var panelRt = rt.parent as RectTransform;
+            // 面板为全拉伸矩形，宽度 = 画布宽；留 80 边距，布局异常时兜底 1120
+            float width = panelRt != null ? panelRt.rect.width - 80f : 1120f;
+            if (width < 200f)
+                width = 1120f;
+
+            // TMP 省略号模式要求"单行行高"能放进矩形（CJK 字体行高约 1.55×字号），
+            // 行高不足时 TMP 判定整行放不下会直接不渲染（实测 22 号字在 30 高矩形下为空）。
+            // 保证最小高度；文本垂直居中，加高不改变视觉位置。
+            float minH = tmp.fontSize * 1.6f + 4f;
+            float h = Mathf.Max(rt.sizeDelta.y, minH);
+            rt.sizeDelta = new Vector2(width, h);
         }
 
         TextMeshProUGUI FindChildText(params string[] names)
@@ -585,7 +642,8 @@ namespace OsuVR
                 string goName = text.gameObject.name;
                 foreach (var name in names)
                 {
-                    if (goName.Contains(name)) return text;
+                    if (goName.Contains(name))
+                        return text;
                 }
             }
             return null;
@@ -599,18 +657,25 @@ namespace OsuVR
 
         void ApplyCJKFont(TMP_Text tmpText)
         {
-            if (tmpText == null) return;
+            if (tmpText == null)
+                return;
 
             if (_cjkFont == null)
             {
-                _cjkFont = Resources.Load<TMP_FontAsset>("Fonts & Materials/SourceHanSansSC-Regular SDF");
+                _cjkFont = Resources.Load<TMP_FontAsset>(
+                    "Fonts & Materials/SourceHanSansSC-Regular SDF"
+                );
                 if (_cjkFont == null)
                     _cjkFont = Resources.Load<TMP_FontAsset>("SourceHanSansSC-Regular SDF");
                 if (_cjkFont == null)
                 {
                     foreach (var font in Resources.LoadAll<TMP_FontAsset>(""))
                     {
-                        if (font.HasCharacter('\u65E5')) { _cjkFont = font; break; }
+                        if (font.HasCharacter('\u65E5'))
+                        {
+                            _cjkFont = font;
+                            break;
+                        }
                     }
                 }
                 if (_cjkFont != null)
@@ -663,6 +728,9 @@ namespace OsuVR
         /// </summary>
         private void OnRetryClicked()
         {
+            if (IsSceneTransitioning())
+                return;
+
             // 停止跨场景音乐
             if (MusicManager.Instance != null)
             {
@@ -671,12 +739,15 @@ namespace OsuVR
 
             if (GameContext.Instance != null)
             {
+                MenuSounds.Play(MenuCue.Confirm, "Result/Retry");
                 // 恢复谱面路径，标记为重试
                 GameContext.Instance.SelectedBeatmapPath = GameContext.Instance.CurrentBeatmapPath;
                 GameContext.Instance.ShouldRetry = true;
 
                 // 跳转到游戏场景
-                VRSceneTransitionManager.Instance.TransitionToScene(GameContext.Instance.GameSceneName);
+                VRSceneTransitionManager.Instance.TransitionToScene(
+                    GameContext.Instance.GameSceneName
+                );
             }
         }
 
@@ -685,6 +756,10 @@ namespace OsuVR
         /// </summary>
         private void OnBackToMenuClicked()
         {
+            if (IsSceneTransitioning())
+                return;
+
+            MenuSounds.Play(MenuCue.Back, "Result/Back");
             // 停止跨场景音乐
             if (MusicManager.Instance != null)
             {
@@ -698,7 +773,9 @@ namespace OsuVR
                 GameContext.Instance.ShouldRetry = false;
 
                 // 跳转到菜单场景
-                VRSceneTransitionManager.Instance.TransitionToScene(GameContext.Instance.SongSelectSceneName);
+                VRSceneTransitionManager.Instance.TransitionToScene(
+                    GameContext.Instance.SongSelectSceneName
+                );
             }
             else
             {

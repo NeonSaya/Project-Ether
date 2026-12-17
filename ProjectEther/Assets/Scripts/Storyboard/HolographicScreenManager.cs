@@ -1,4 +1,3 @@
-using System.IO;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -9,10 +8,11 @@ namespace OsuVR.Storyboard
     /// 纯代码驱动，不依赖 Prefab。遵循 EtherealEnvironment 的 Singleton 模式。
     /// 支持通过设置面板调整距离、透明度和开关。
     ///
-    /// 两层互斥 + 顶层独立架构:
+    /// 背景/视频保留独立加载与回退；播放 SB 时先合成完整画面，再统一应用视频式透明度。
+    /// 场景对象:
     ///   - 底层: 静态背景图 (screenMaterial) — 仅在无视频且有背景图时显示
     ///   - 中层: 视频 (videoOverlayMaterial) — 有视频时覆盖背景, 与背景互斥
-    ///   - 顶层: SB Overlay (overlayMaterial) — 始终独立叠加在最上方
+    ///   - 顶层: SB Overlay (overlayMaterial) — 显示背景/视频/SB 合成后的完整画面
     /// </summary>
     public class HolographicScreenManager : MonoBehaviour
     {
@@ -26,8 +26,8 @@ namespace OsuVR.Storyboard
         const float EdgeFadeWidth = 0.15f;
 
         // --- 层间 Z 偏移 (避免共面, 配合分层 renderQueue 保证绘制顺序) ---
-        const float VideoZOffset = -0.01f;  // 视频层在背景层前方
-        const float SBZOffset = -0.02f;     // SB 层在视频层前方
+        const float VideoZOffset = -0.01f; // 视频层在背景层前方
+        const float SBZOffset = -0.02f; // SB 层在视频层前方
 
         // --- 弯曲参数 ---
         const float CurveRadius = 50f;
@@ -54,11 +54,10 @@ namespace OsuVR.Storyboard
         bool _hasContent;
         bool _hasVideo;
         bool _hideBackgroundForSB;
-
-        public bool IsActive => screenObject != null && screenObject.activeSelf;
+        bool _hasStoryboardTexture;
 
         // =========================================================
-        //  Lifecycle
+        //  生命周期
         // =========================================================
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -73,7 +72,11 @@ namespace OsuVR.Storyboard
 
         void Awake()
         {
-            if (Instance != null) { Destroy(gameObject); return; }
+            if (Instance != null)
+            {
+                Destroy(gameObject);
+                return;
+            }
             Instance = this;
             DontDestroyOnLoad(gameObject);
         }
@@ -85,16 +88,18 @@ namespace OsuVR.Storyboard
         /// <summary>
         /// 搭建幕布: 加载静态背景图到底层
         /// </summary>
-        public void Setup(MediaAssetScanner.ScanResult scan, string beatmapFolder)
+        public void Setup(MediaAssetScanner.ScanResult scan)
         {
-            if (!IsStoryboardEnabled())
-            {
-                Hide();
-                return;
-            }
-
-            // 重置 SB 背景覆盖标志 (新谱面)
+            // 只重置内容绑定; 保留幕布的全部几何参数与设置。
             _hideBackgroundForSB = false;
+            _hasStoryboardTexture = false;
+            if (overlayObject != null)
+                overlayObject.SetActive(false);
+            if (backgroundTexture != null)
+            {
+                Destroy(backgroundTexture);
+                backgroundTexture = null;
+            }
 
             // 始终加载背景图 (即使有视频): 作为视频加载失败的回退, 避免纯黑屏
             // ApplyVisibility 仍保证 视频/背景 互斥显示, 不影响正确情况下的渲染
@@ -105,21 +110,28 @@ namespace OsuVR.Storyboard
             }
 
             _hasVideo = scan.HasVideo;
-            _hasContent = scan.HasVideo || scan.HasStoryboard || !string.IsNullOrEmpty(scan.BackgroundPath);
+            _hasContent =
+                scan.HasVideo || scan.HasStoryboard || !string.IsNullOrEmpty(scan.BackgroundPath);
             ApplySettings();
             ApplyVisibility();
 
-            Debug.Log($"[HolographicScreen] 已搭建 (Video={scan.HasVideo}, SB={scan.HasStoryboard}, BG={!string.IsNullOrEmpty(scan.BackgroundPath)})");
+            Debug.Log(
+                $"[HolographicScreen] 已搭建 (Video={scan.HasVideo}, SB={scan.HasStoryboard}, BG={!string.IsNullOrEmpty(scan.BackgroundPath)})"
+            );
         }
 
         public void Hide()
         {
             _hasContent = false;
+            _hasStoryboardTexture = false;
             _hasVideo = false;
             _hideBackgroundForSB = false;
-            if (screenObject != null) screenObject.SetActive(false);
-            if (videoOverlayObject != null) videoOverlayObject.SetActive(false);
-            if (overlayObject != null) overlayObject.SetActive(false);
+            if (screenObject != null)
+                screenObject.SetActive(false);
+            if (videoOverlayObject != null)
+                videoOverlayObject.SetActive(false);
+            if (overlayObject != null)
+                overlayObject.SetActive(false);
         }
 
         /// <summary>
@@ -127,10 +139,10 @@ namespace OsuVR.Storyboard
         /// </summary>
         public void OnVideoLoadFailed()
         {
-            Debug.LogWarning("[HolographicScreen] 视频加载失败, 回退显示背景图");
             _hasVideo = false;
-            if (videoOverlayObject != null) videoOverlayObject.SetActive(false);
-            ApplyVisibility();  // _hasVideo=false → 走正常 bg 显示分支
+            if (videoOverlayObject != null)
+                videoOverlayObject.SetActive(false);
+            ApplyVisibility(); // _hasVideo=false → 走正常 bg 显示分支
         }
 
         /// <summary>
@@ -140,7 +152,8 @@ namespace OsuVR.Storyboard
         public void HideBackgroundForSB()
         {
             _hideBackgroundForSB = true;
-            if (screenObject != null) screenObject.SetActive(false);
+            if (screenObject != null)
+                screenObject.SetActive(false);
         }
 
         /// <summary>
@@ -149,10 +162,14 @@ namespace OsuVR.Storyboard
         public void SetRenderTexture(RenderTexture rt)
         {
             EnsureEdgeFadeTexture();
-            if (rt == null) return;
+            if (rt == null)
+                return;
+
+            // 背景板/故事板播放任一关闭时，不显示 SB Overlay（防止绕过 Setup/ApplyVisibility 的隐藏）
 
             // 确保 Overlay 层存在
             EnsureOverlayCreated();
+            _hasStoryboardTexture = true;
 
             if (overlayMaterial != null)
             {
@@ -173,17 +190,6 @@ namespace OsuVR.Storyboard
             ApplyVisibility();
         }
 
-        /// <summary>
-        /// 隐藏 Overlay, 恢复只显示静态背景图
-        /// </summary>
-        public void RestoreBackgroundTexture()
-        {
-            if (videoOverlayObject != null)
-                videoOverlayObject.SetActive(false);
-            if (overlayObject != null)
-                overlayObject.SetActive(false);
-        }
-
         public void SetVideoTexture(Texture videoTexture)
         {
             if (videoTexture == null)
@@ -192,13 +198,17 @@ namespace OsuVR.Storyboard
                 return;
             }
 
+            // 背景板/故事板播放任一关闭时，不注入视频层（否则取消勾选后视频仍会显示）
+
             EnsureEdgeFadeTexture();
             EnsureVideoOverlayCreated();
 
             if (videoOverlayMaterial != null)
             {
                 videoOverlayMaterial.mainTexture = videoTexture;
-                Debug.Log($"[HolographicScreen] 视频纹理已注入: {videoTexture.name}, size={videoTexture.width}x{videoTexture.height}");
+                Debug.Log(
+                    $"[HolographicScreen] 视频纹理已注入: {videoTexture.name}, size={videoTexture.width}x{videoTexture.height}"
+                );
 
                 // 同步距离 (保留视频层 Z 偏移)
                 float z = GetScreenDistance() + VideoZOffset;
@@ -218,12 +228,6 @@ namespace OsuVR.Storyboard
 
         public void OnSettingsChanged()
         {
-            if (!IsStoryboardEnabled())
-            {
-                Hide();
-                return;
-            }
-
             if (_hasContent)
             {
                 ApplySettings();
@@ -239,6 +243,13 @@ namespace OsuVR.Storyboard
         {
             if (SettingsManager.Instance != null && SettingsManager.Instance.Settings != null)
                 return SettingsManager.Instance.Settings.enableStoryboard;
+            return true;
+        }
+
+        bool IsStoryboardPlaybackEnabled()
+        {
+            if (SettingsManager.Instance != null && SettingsManager.Instance.Settings != null)
+                return SettingsManager.Instance.Settings.enableStoryboardPlayback;
             return true;
         }
 
@@ -262,22 +273,68 @@ namespace OsuVR.Storyboard
 
         void ApplyVisibility()
         {
+            // 背景板关闭：幕布整体隐藏（背景/视频/SB Overlay 全灭），覆盖所有显示分支
+            if (!IsStoryboardEnabled())
+            {
+                if (screenObject != null)
+                    screenObject.SetActive(false);
+                if (videoOverlayObject != null)
+                    videoOverlayObject.SetActive(false);
+                if (overlayObject != null)
+                    overlayObject.SetActive(false);
+                return;
+            }
+
+            // 故事板播放关闭：SB Overlay 与视频层隐藏，仅保留静态背景图
+            if (!IsStoryboardPlaybackEnabled())
+            {
+                if (videoOverlayObject != null)
+                    videoOverlayObject.SetActive(false);
+                if (overlayObject != null)
+                    overlayObject.SetActive(false);
+                if (screenObject != null)
+                    screenObject.SetActive(_hasContent && backgroundTexture != null);
+                return;
+            }
+
+            if (overlayObject != null)
+                overlayObject.SetActive(_hasContent && _hasStoryboardTexture);
+            if (_hasContent && _hasStoryboardTexture && overlayMaterial != null)
+            {
+                Texture underlay = _hasVideo
+                    ? videoOverlayMaterial?.mainTexture
+                    : (_hideBackgroundForSB ? null : backgroundTexture);
+                StoryboardRenderer.Instance?.SetUnderlay(underlay, !_hasVideo);
+                // 在原有的幕布调暗/边缘羽化之前, 先合成编码色。
+                if (screenObject != null)
+                    screenObject.SetActive(false);
+                if (videoOverlayObject != null)
+                    videoOverlayObject.SetActive(false);
+                return;
+            }
+
             // BG 与视频互斥: 有视频时隐藏背景, 视频覆盖背景
             if (_hasVideo)
             {
-                if (screenObject != null) screenObject.SetActive(false);
-                if (videoOverlayObject != null) videoOverlayObject.SetActive(true);
+                if (screenObject != null)
+                    screenObject.SetActive(false);
+                if (videoOverlayObject != null)
+                    videoOverlayObject.SetActive(true);
             }
             else if (_hideBackgroundForSB)
             {
                 // SB Background 层有全不透明 sprite, 背景图由 SB 替代
-                if (screenObject != null) screenObject.SetActive(false);
-                if (videoOverlayObject != null) videoOverlayObject.SetActive(false);
+                if (screenObject != null)
+                    screenObject.SetActive(false);
+                if (videoOverlayObject != null)
+                    videoOverlayObject.SetActive(false);
             }
             else
             {
-                if (screenObject != null) screenObject.SetActive(_hasContent);
-                if (videoOverlayObject != null) videoOverlayObject.SetActive(false);
+                if (screenObject != null)
+                    screenObject.SetActive(_hasContent && backgroundTexture != null);
+                if (videoOverlayObject != null)
+                    videoOverlayObject.SetActive(false);
             }
             // SB Overlay 独立, 不受 BG/视频互斥影响
         }
@@ -299,7 +356,7 @@ namespace OsuVR.Storyboard
             }
 
             // 视频 Overlay: 位置 (保留 Z 偏移) + 亮度/透明度
-            if (videoOverlayObject != null && videoOverlayObject.activeSelf)
+            if (videoOverlayObject != null)
             {
                 var vpos = videoOverlayObject.transform.localPosition;
                 vpos.z = baseZ + VideoZOffset;
@@ -310,7 +367,7 @@ namespace OsuVR.Storyboard
             }
 
             // SB Overlay: 位置 (保留 Z 偏移) + 屏幕透明度 (通过 shader 参数, 不污染 sprite alpha)
-            if (overlayObject != null && overlayObject.activeSelf)
+            if (overlayObject != null)
             {
                 var opos = overlayObject.transform.localPosition;
                 opos.z = baseZ + SBZOffset;
@@ -326,7 +383,12 @@ namespace OsuVR.Storyboard
         Mesh GetOrCreateCurvedMesh()
         {
             if (_sharedCurvedMesh == null)
-                _sharedCurvedMesh = CreateCurvedMesh(ScreenWidth, ScreenHeight, CurveRadius, CurveSegments);
+                _sharedCurvedMesh = CreateCurvedMesh(
+                    ScreenWidth,
+                    ScreenHeight,
+                    CurveRadius,
+                    CurveSegments
+                );
             return _sharedCurvedMesh;
         }
 
@@ -338,7 +400,8 @@ namespace OsuVR.Storyboard
 
         void EnsureScreenCreated()
         {
-            if (screenObject != null) return;
+            if (screenObject != null)
+                return;
 
             // 1. 创建底层 GameObject (静态背景图)
             screenObject = new GameObject("[HolographicScreen]");
@@ -352,17 +415,29 @@ namespace OsuVR.Storyboard
 
             // 3. 创建背景材质 (支持透明, 跟随不透明度设置)
             Shader shader = Shader.Find("OsuVR/HolographicScreen");
-            if (shader == null) shader = Shader.Find("Universal Render Pipeline/Unlit");
-            if (shader == null) shader = Shader.Find("Standard");
-            if (shader == null) { Debug.LogError("[HolographicScreen] 所有 Shader 均不可用!"); return; }
+            if (shader == null)
+                shader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (shader == null)
+                shader = Shader.Find("Standard");
+            if (shader == null)
+            {
+                Debug.LogError("[HolographicScreen] 所有 Shader 均不可用!");
+                return;
+            }
             screenMaterial = new Material(shader);
+            screenMaterial.renderQueue = (int)RenderQueue.Transparent - 100;
 
             // 确保材质支持透明 (自定义 shader 可能不需要, 但 fallback 必须设置)
-            if (screenMaterial.HasProperty("_Surface")) screenMaterial.SetFloat("_Surface", 1); // Transparent
-            if (screenMaterial.HasProperty("_Blend")) screenMaterial.SetFloat("_Blend", 0);     // Alpha
-            if (screenMaterial.HasProperty("_SrcBlend")) screenMaterial.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
-            if (screenMaterial.HasProperty("_DstBlend")) screenMaterial.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
-            if (screenMaterial.HasProperty("_ZWrite")) screenMaterial.SetInt("_ZWrite", 0);
+            if (screenMaterial.HasProperty("_Surface"))
+                screenMaterial.SetFloat("_Surface", 1); // Transparent（透明）
+            if (screenMaterial.HasProperty("_Blend"))
+                screenMaterial.SetFloat("_Blend", 0); // Alpha（Alpha 混合）
+            if (screenMaterial.HasProperty("_SrcBlend"))
+                screenMaterial.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+            if (screenMaterial.HasProperty("_DstBlend"))
+                screenMaterial.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+            if (screenMaterial.HasProperty("_ZWrite"))
+                screenMaterial.SetInt("_ZWrite", 0);
 
             // 背景层: 亮度和透明度同步跟随设置面板的不透明度
             float initAlpha = GetScreenAlpha();
@@ -384,22 +459,33 @@ namespace OsuVR.Storyboard
         /// </summary>
         void EnsureVideoOverlayCreated()
         {
-            if (videoOverlayObject != null) return;
+            if (videoOverlayObject != null)
+                return;
 
             videoOverlayObject = new GameObject("[HolographicScreen_VideoOverlay]");
             videoOverlayObject.transform.SetParent(transform);
-            videoOverlayObject.transform.localPosition = new Vector3(0, ScreenY, GetScreenDistance() + VideoZOffset);
+            videoOverlayObject.transform.localPosition = new Vector3(
+                0,
+                ScreenY,
+                GetScreenDistance() + VideoZOffset
+            );
             videoOverlayObject.transform.localRotation = Quaternion.identity;
 
             var filter = videoOverlayObject.AddComponent<MeshFilter>();
             filter.mesh = GetOrCreateCurvedMesh();
 
             Shader videoShader = Shader.Find("OsuVR/SBVideoOverlay");
-            if (videoShader == null) videoShader = Shader.Find("Universal Render Pipeline/Unlit");
-            if (videoShader == null) { Debug.LogError("[HolographicScreen] SBVideoOverlay Shader 不可用!"); return; }
+            if (videoShader == null)
+                videoShader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (videoShader == null)
+            {
+                Debug.LogError("[HolographicScreen] SBVideoOverlay Shader 不可用!");
+                return;
+            }
             videoOverlayMaterial = new Material(videoShader);
-            // 分层队列: 背景 2900 / 视频 3000 / SB 3001, 保证背景→视频→SB 绘制顺序
-            videoOverlayMaterial.renderQueue = (int)RenderQueue.Transparent;
+            // 幕布层统一先于默认 UI (3000) 绘制，避免远处幕布覆盖分数与性能面板。
+            // 保留内部顺序: 背景 2900 → 视频 2901 → SB 2902。
+            videoOverlayMaterial.renderQueue = (int)RenderQueue.Transparent - 99;
 
             if (edgeFadeTexture != null)
                 videoOverlayMaterial.SetTexture("_EdgeFadeTex", edgeFadeTexture);
@@ -414,7 +500,9 @@ namespace OsuVR.Storyboard
 
             videoOverlayObject.SetActive(false);
 
-            Debug.Log($"[HolographicScreen] 视频 Overlay 已创建: shader={videoShader.name}, queue={videoOverlayMaterial.renderQueue}, edgeFadeTex={edgeFadeTexture != null}");
+            Debug.Log(
+                $"[HolographicScreen] 视频 Overlay 已创建: shader={videoShader.name}, queue={videoOverlayMaterial.renderQueue}, edgeFadeTex={edgeFadeTexture != null}"
+            );
         }
 
         /// <summary>
@@ -423,12 +511,17 @@ namespace OsuVR.Storyboard
         /// </summary>
         void EnsureOverlayCreated()
         {
-            if (overlayObject != null) return;
+            if (overlayObject != null)
+                return;
 
             // 1. 创建 Overlay GameObject
             overlayObject = new GameObject("[HolographicScreen_Overlay]");
             overlayObject.transform.SetParent(transform);
-            overlayObject.transform.localPosition = new Vector3(0, ScreenY, GetScreenDistance() + SBZOffset); // 视频层前方
+            overlayObject.transform.localPosition = new Vector3(
+                0,
+                ScreenY,
+                GetScreenDistance() + SBZOffset
+            ); // 视频层前方
             overlayObject.transform.localRotation = Quaternion.identity;
 
             // 2. 共享弯曲 Mesh
@@ -437,11 +530,17 @@ namespace OsuVR.Storyboard
 
             // 3. Overlay 材质: SB RenderTexture × 边缘羽化纹理
             Shader overlayShader = Shader.Find("OsuVR/SBOverlay");
-            if (overlayShader == null) overlayShader = Shader.Find("Universal Render Pipeline/Unlit");
-            if (overlayShader == null) overlayShader = Shader.Find("Standard");
-            if (overlayShader == null) { Debug.LogError("[HolographicScreen] SBOverlay Shader 不可用!"); return; }
+            if (overlayShader == null)
+                overlayShader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (overlayShader == null)
+                overlayShader = Shader.Find("Standard");
+            if (overlayShader == null)
+            {
+                Debug.LogError("[HolographicScreen] SBOverlay Shader 不可用!");
+                return;
+            }
             overlayMaterial = new Material(overlayShader);
-            overlayMaterial.renderQueue = (int)RenderQueue.Transparent + 1;
+            overlayMaterial.renderQueue = (int)RenderQueue.Transparent - 98;
 
             // 传入边缘羽化纹理
             if (edgeFadeTexture != null)
@@ -561,36 +660,27 @@ namespace OsuVR.Storyboard
 
         void LoadBackgroundTexture(string path)
         {
-            try
-            {
-                byte[] data = File.ReadAllBytes(path);
-                var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-                if (tex.LoadImage(data))
-                {
-                    if (backgroundTexture != null) Destroy(backgroundTexture);
-                    backgroundTexture = tex;
-                    screenMaterial.mainTexture = tex;
-                }
-                else
-                {
-                    Debug.LogWarning($"[HolographicScreen] 背景图解码失败: {path}");
-                }
-            }
-            catch (System.Exception e)
-            {
-                Debug.LogWarning($"[HolographicScreen] 背景图加载异常: {e.Message}");
-            }
+            backgroundTexture = StoryboardRenderer.LoadTexture(path);
+            if (backgroundTexture != null)
+                screenMaterial.mainTexture = backgroundTexture;
         }
 
         void OnDestroy()
         {
-            if (screenMaterial != null) Destroy(screenMaterial);
-            if (videoOverlayMaterial != null) Destroy(videoOverlayMaterial);
-            if (overlayMaterial != null) Destroy(overlayMaterial);
-            if (edgeFadeTexture != null) Destroy(edgeFadeTexture);
-            if (backgroundTexture != null) Destroy(backgroundTexture);
-            if (_sharedCurvedMesh != null) Destroy(_sharedCurvedMesh);
-            if (Instance == this) Instance = null;
+            if (screenMaterial != null)
+                Destroy(screenMaterial);
+            if (videoOverlayMaterial != null)
+                Destroy(videoOverlayMaterial);
+            if (overlayMaterial != null)
+                Destroy(overlayMaterial);
+            if (edgeFadeTexture != null)
+                Destroy(edgeFadeTexture);
+            if (backgroundTexture != null)
+                Destroy(backgroundTexture);
+            if (_sharedCurvedMesh != null)
+                Destroy(_sharedCurvedMesh);
+            if (Instance == this)
+                Instance = null;
         }
     }
 }

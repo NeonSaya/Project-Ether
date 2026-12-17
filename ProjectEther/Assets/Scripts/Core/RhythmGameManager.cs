@@ -1,19 +1,13 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
-using UnityEngine;
-using UnityEngine.InputSystem;
-using UnityEngine.UI;
-using UnityEngine.EventSystems;
-using UnityEngine.Networking;
-using UnityEngine.SceneManagement;
-using Unity.Jobs;
-using Unity.Burst;
-using Unity.Collections;
-using Unity.Mathematics;
-using OsuVR;
 using OsuVR.Storyboard;
 using OsuVR.Storyboard.Data;
+using Unity.Collections;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.Networking;
+using UnityEngine.SceneManagement;
 
 namespace OsuVR
 {
@@ -22,7 +16,6 @@ namespace OsuVR
     /// </summary>
     public class RhythmGameManager : MonoBehaviour
     {
-
         [Header("全局材质补丁")]
         [Tooltip("拖入你做好的 Mat_Note_Glow，所有 Note 都会强制换成这个")]
         public Material globalGlowMaterial;
@@ -59,7 +52,6 @@ namespace OsuVR
         public float noteLifetime = 3.0f;
 
         [Header("游戏设置")]
-
         [Header("AutoPlay 设置")]
         [Tooltip("开启后，游戏将由 AI 自动游玩")]
         public bool useAutoPlay = false;
@@ -80,14 +72,14 @@ namespace OsuVR
         [Header("暂停菜单设置")]
         [Tooltip("VR暂停菜单Prefab（推荐使用）")]
         public GameObject pauseMenuPrefab;
-        
+
         [Tooltip("如果不想用Prefab，可以拖入场景中的VRPauseMenu实例")]
         public VRPauseMenu pauseMenuInstance;
 
         // 内部引用
         private InputAction cancelInputAction;
         private VRPauseMenu currentPauseMenu; // 当前激活的暂停菜单实例
-        private bool isUsingPrefab = false;   // 是否使用Prefab模式
+        private bool isUsingPrefab = false; // 是否使用Prefab模式
 
         [Header("游戏状态")]
         [Tooltip("当前音乐时间（毫秒）")]
@@ -123,6 +115,9 @@ namespace OsuVR
 
         private double pauseStartDspTime = 0; // 暂停时的 DSP 时间
 
+        // 恢复倒计时结束前仍处于暂停；不要把开局缓冲期当作暂停。
+        public bool IsPaused => pauseStartDspTime > 0;
+
         [Header("校准设置")]
         [Tooltip("全局偏移 (毫秒)：调整音画同步。正数表示Note出现得更晚，负数表示Note出现得更早")]
         public float universalOffsetMs = 0f;
@@ -137,47 +132,46 @@ namespace OsuVR
         private int nextNoteIndex = 0;
         private Beatmap currentBeatmap;
         private string currentBeatmapPath;
-        private Dictionary<HitObject, GameObject> activeNoteObjects = new Dictionary<HitObject, GameObject>();
+        private bool returningAfterLoadFailure;
+        private Dictionary<HitObject, GameObject> activeNoteObjects =
+            new Dictionary<HitObject, GameObject>();
+
+        /// <summary>音符列表只读视图（供 AutoPlayManager 等外部系统访问，替代反射私有字段）</summary>
+        public IReadOnlyList<HitObject> HitObjects => hitObjects;
+
+        /// <summary>当前活跃音符对象的只读视图（供 AutoPlayManager 使用，替代反射）</summary>
+        public IReadOnlyDictionary<HitObject, GameObject> ActiveNoteObjects => activeNoteObjects;
 
         private double bufferStartDspTime = 0;
-        /// <summary>是否处于缓冲期（音乐尚未开始但已启动游戏）</summary>
-        public bool isBufferPhase => !isPlaying && bufferStartDspTime > 0;
+
+        /// <summary>是否处于开局缓冲期，其中后半段主音乐已经开始。</summary>
+        public bool isBufferPhase => !isPlaying && !IsPaused && bufferStartDspTime > 0;
+
+        // PlayScheduled 可能在出声前就报告 isPlaying，同时检查已到播放时刻。
+        private bool CanPauseGame =>
+            isPlaying
+            || (
+                isBufferPhase
+                && musicSource != null
+                && musicSource.isPlaying
+                && AudioSettings.dspTime >= dspStartTime
+            );
+
         private int currentRenderBaseline = 0;
 
         private ModEffectsApplier modEffects;
         private float speedMultiplier = 1f;
+        internal float PlaybackSpeed => speedMultiplier;
+        private bool introSkipped;
 
         // =========================================================
-        //  Phase 3: SoA 扁平化数据 + Burst 预计算
+        //  Phase 3: SoA 扁平化数据
         // =========================================================
 
         // 音符核心数据 (SoA 设计, Allocator.Persistent)
-        NativeArray<double> _noteSpawnTimes;      // 每个音符的 spawn 时间
-        NativeArray<float3> _noteWorldPositions;   // 预计算的世界坐标 (Burst MapToWorld)
-        NativeArray<int> _noteTypes;               // 0=Circle, 1=Slider, 2=Spinner
-        NativeArray<double> _noteStartTimes;       // 每个音符的 StartTime
+        NativeArray<double> _noteSpawnTimes; // 每个音符的 spawn 时间
+        NativeArray<double> _noteStartTimes; // 每个音符的 StartTime
         bool _noteDataInitialized = false;
-
-        // Burst Job: osu! 坐标 → 世界坐标 (纯数学, 完美 Burst 兼容)
-        [BurstCompile]
-        struct MapToWorldJob : IJobParallelFor
-        {
-            [ReadOnly] public NativeArray<float2> OsuPositions;
-            [WriteOnly] public NativeArray<float3> WorldPositions;
-
-            // CoordinateMapper 常量 (运行时不可变)
-            public float OSU_W, OSU_H, TARGET_W, TARGET_H, TARGET_DIST;
-
-            public void Execute(int i)
-            {
-                float2 pos = OsuPositions[i];
-                float nx = (pos.x / OSU_W) - 0.5f;
-                float ny = (pos.y / OSU_H) - 0.5f;
-                float worldX = nx * TARGET_W;
-                float worldY = -ny * TARGET_H;
-                WorldPositions[i] = new float3(worldX, worldY + 0.5f, TARGET_DIST);
-            }
-        }
 
         // 静态计算公式
         public static double CalculateTimePreempt(float ar)
@@ -187,12 +181,12 @@ namespace OsuVR
 
             if (ar < 5)
             {
-                // AR 0 = 1800ms, AR 5 = 1200ms
+                // AR 0 时为 1800ms，AR 5 时为 1200ms
                 return 1200 + 120 * (5 - ar);
             }
             else
             {
-                // AR 5 = 1200ms, AR 10 = 450ms
+                // AR 5 时为 1200ms，AR 10 时为 450ms
                 return 1200 - 150 * (ar - 5);
             }
         }
@@ -204,9 +198,7 @@ namespace OsuVR
         {
             Debug.Log($"开始初始化节奏游戏管理器...");
 
-            int bufferLength;
-            int numBuffers;
-            AudioSettings.GetDSPBufferSize(out bufferLength, out numBuffers);
+            AudioSettings.GetDSPBufferSize(out int bufferLength, out _);
             // 单次缓冲区的长度 / 采样率 = 延迟秒数
             // 通常 Unity 默认是 Best Latency，但也可能有 20-50ms
             audioSystemLatency = (double)bufferLength / AudioSettings.outputSampleRate;
@@ -248,7 +240,9 @@ namespace OsuVR
             }
             else
             {
-                Debug.LogWarning("[Context] GameContext 为空！(你是直接运行的 GameScene 吗？请从 MenuScene 开始)");
+                Debug.LogWarning(
+                    "[Context] GameContext 为空！(你是直接运行的 GameScene 吗？请从 MenuScene 开始)"
+                );
             }
 
             // 根据选歌数据加载谱面
@@ -261,12 +255,13 @@ namespace OsuVR
             {
                 Debug.Log("[RhythmGameManager] 无选歌数据，加载默认/测试谱面...");
                 LoadBeatmap(); // 加载 Inspector 里的 osuFileName
-                if (autoStart) Invoke("StartGame", 1.0f);
+                if (autoStart)
+                    Invoke("StartGame", 1.0f);
             }
 
             // 初始化暂停菜单
             InitializePauseMenu();
-            
+
             // 初始化暂停菜单输入
             InitializePauseInput();
         }
@@ -300,6 +295,7 @@ namespace OsuVR
                 musicSource.clip = musicClip;
             }
 
+            SettingsManager.Instance?.ApplyMusicVolume(musicSource);
             Debug.Log($"AudioSource初始化完成，当前clip: {musicSource.clip?.name ?? "null"}");
         }
 
@@ -309,7 +305,7 @@ namespace OsuVR
         void Update()
         {
             // 检查空格键开始游戏（调试功能）
-            if (Input.GetKeyDown(KeyCode.Space) && !isPlaying)
+            if (Input.GetKeyDown(KeyCode.Space) && !isPlaying && !IsPaused)
             {
                 Debug.Log("空格键按下，开始游戏！");
                 StartGame();
@@ -319,20 +315,17 @@ namespace OsuVR
             UpdateCurrentTime();
 
             // 如果游戏未开始但是处于缓冲期，更新倒计时
-            if (!isPlaying && bufferStartDspTime > 0)
+            if (isBufferPhase)
             {
                 UpdateCountdown();
             }
 
             // 游戏进行中或缓冲期内都要生成音符（缓冲期生成早期音符的缩圈）
-            if (isPlaying || (bufferStartDspTime > 0))
+            if (isPlaying || isBufferPhase)
             {
                 SpawnNotes();
                 CheckGameEnd();
             }
-
-            // 更新调试信息
-            UpdateDebugInfo();
         }
 
         /// <summary>
@@ -341,8 +334,10 @@ namespace OsuVR
         /// </summary>
         private void CheckGameEnd()
         {
-            if (isGameEnded) return;
-            if (!isPlaying) return; // 缓冲期内不检查游戏结束
+            if (isGameEnded)
+                return;
+            if (!isPlaying)
+                return; // 缓冲期内不检查游戏结束
 
             // 所有音符已生成且已判定 = 游戏结束
             // 不需要等歌曲播放完毕，打完最后一个note就结算
@@ -361,7 +356,8 @@ namespace OsuVR
         /// </summary>
         private IEnumerator EndGameCoroutine()
         {
-            if (isGameEnded) yield break;
+            if (isGameEnded)
+                yield break;
 
             isGameEnded = true;
             // 隐藏全息幕布并释放 Storyboard + Video 渲染资源
@@ -404,12 +400,27 @@ namespace OsuVR
                     GameContext.Instance.CurrentBeatmapPath = currentBeatmapPath;
 
                     // 跳转到结算场景
-                    VRSceneTransitionManager.Instance.TransitionToScene(GameContext.Instance.ResultSceneName);
+                    if (VRSceneTransitionManager.Instance != null)
+                    {
+                        VRSceneTransitionManager.Instance.TransitionToScene(
+                            GameContext.Instance.ResultSceneName
+                        );
+                    }
+                    else
+                    {
+                        // 过渡管理器缺失时直接切场景，避免卡死在游戏场景
+                        Debug.LogWarning(
+                            "[RhythmGame] VRSceneTransitionManager 未找到，直接加载结算场景"
+                        );
+                        SceneManager.LoadScene(GameContext.Instance.ResultSceneName);
+                    }
                 }
                 else
                 {
                     Debug.LogWarning("[RhythmGame] GameContext 未找到，无法跳转到结算场景");
-                    Debug.Log($"[Result] 分数: {result.finalScore}, 准确率: {result.accuracy * 100:F2}%, 最大连击: {result.maxCombo}, 评级: {result.rank}");
+                    Debug.Log(
+                        $"[Result] 分数: {result.finalScore}, 准确率: {result.accuracy * 100:F2}%, 最大连击: {result.maxCombo}, 评级: {result.rank}"
+                    );
                 }
             }
         }
@@ -432,12 +443,17 @@ namespace OsuVR
                     double elapsedBufferTime = currentDspTime - bufferStartDspTime;
 
                     // 倒计时 = 缓冲总时长(2倍准备时间 + spawnOffset) - 已过时间
-                    double bufferDuration = System.Math.Max(preparationTime * 2.0, 1.0) + ((spawnOffsetMs / 1000.0) / speedMultiplier);
+                    double bufferDuration =
+                        System.Math.Max(preparationTime * 2.0, 1.0)
+                        + ((spawnOffsetMs / 1000.0) / speedMultiplier);
                     countdownTime = bufferDuration - elapsedBufferTime;
 
                     // 修复: 乘上 speedMultiplier 让游戏时间与加速的音乐匹配
                     // 同时应用固有延迟补偿和用户偏移
-                    currentMusicTimeMs = (((currentDspTime - dspStartTime) * 1000.0) * speedMultiplier) - universalOffsetMs - INHERENT_AUDIO_LATENCY_MS;
+                    currentMusicTimeMs =
+                        (((currentDspTime - dspStartTime) * 1000.0) * speedMultiplier)
+                        - universalOffsetMs
+                        - INHERENT_AUDIO_LATENCY_MS;
                 }
                 else
                 {
@@ -448,13 +464,16 @@ namespace OsuVR
             else
             {
                 // 游戏已开始，使用DSP时间计算精确的音乐时间
-                if (dspStartTime > 0)
+                if (dspStartTime > 0 || introSkipped)
                 {
                     double currentDspTime = AudioSettings.dspTime;
 
                     // 修复: 乘上 speedMultiplier 让游戏时间与加速的音乐匹配
                     // 同时应用固有延迟补偿和用户偏移
-                    currentMusicTimeMs = (((currentDspTime - dspStartTime) * 1000.0) * speedMultiplier) - universalOffsetMs - INHERENT_AUDIO_LATENCY_MS;
+                    currentMusicTimeMs =
+                        (((currentDspTime - dspStartTime) * 1000.0) * speedMultiplier)
+                        - universalOffsetMs
+                        - INHERENT_AUDIO_LATENCY_MS;
 
                     // 检查音乐是否应该开始但还未开始
                     if (!isMusicPlaying && currentMusicTimeMs >= 0)
@@ -486,6 +505,8 @@ namespace OsuVR
         /// </summary>
         public void StartGame()
         {
+            if (returningAfterLoadFailure)
+                return;
             if (hitObjects == null || hitObjects.Count == 0)
             {
                 Debug.LogError("无法开始游戏：没有加载到音符数据！");
@@ -545,12 +566,14 @@ namespace OsuVR
             gameStartDspTime = dspStartTime - (spawnOffsetMs / 1000.0);
 
             // 设置缓冲期状态（还未正式开始游戏）
-            isPlaying = false;  // 注意：这里先设置为false，等缓冲期结束再设为true
+            isPlaying = false; // 注意：这里先设置为false，等缓冲期结束再设为true
             isMusicPlaying = false;
 
             Debug.Log($"游戏计划设置完成:");
             Debug.Log($"当前DSP时间: {currentDspTime:F3}s");
-            Debug.Log($"音乐开始时间: {dspStartTime:F3}s (当前时间 + {preparationTime + spawnOffsetMs / 1000.0:F3}s)");
+            Debug.Log(
+                $"音乐开始时间: {dspStartTime:F3}s (当前时间 + {preparationTime + spawnOffsetMs / 1000.0:F3}s)"
+            );
             Debug.Log($"游戏开始时间: {gameStartDspTime:F3}s (音乐开始前 {spawnOffsetMs}ms)");
             Debug.Log($"准备时间: {preparationTime}s, 音符提前时间: {spawnOffsetMs}ms");
 
@@ -566,29 +589,105 @@ namespace OsuVR
         }
 
         /// <summary>
+        /// 前奏跳到首个物件开始出现前一秒，保留 lazer 的至少两秒准备余量。
+        /// </summary>
+        public bool TryGetIntroSkipTarget(out double targetTimeMs)
+        {
+            targetTimeMs = 0;
+            if (
+                introSkipped
+                || isGameEnded
+                || IsPaused
+                || (!isPlaying && !isBufferPhase)
+                || hitObjects == null
+                || hitObjects.Count == 0
+                || nextNoteIndex != 0
+                || activeNoteObjects.Count != 0
+                || musicSource == null
+                || musicSource.clip == null
+                || musicSource.clip.loadState != AudioDataLoadState.Loaded
+                || speedMultiplier <= 0f
+            )
+                return false;
+
+            var first = hitObjects[0];
+            double target = first.StartTime - System.Math.Max(2000.0, first.TimePreempt) - 1000.0;
+            double audioTimeMs = target + universalOffsetMs + INHERENT_AUDIO_LATENCY_MS;
+            if (
+                double.IsNaN(target)
+                || double.IsInfinity(target)
+                || target <= 0
+                || GetCurrentMusicTimeMs() >= target
+                || audioTimeMs < 0
+                || audioTimeMs >= musicSource.clip.length * 1000.0
+            )
+                return false;
+
+            targetTimeMs = target;
+            return true;
+        }
+
+        /// <summary>
+        /// 仅向前跳过尚未生成任何音符的前奏；不重置计分、物件游标或背景板资源。
+        /// </summary>
+        public bool TrySkipIntro()
+        {
+            if (!TryGetIntroSkipTarget(out double targetTimeMs))
+                return false;
+
+            var clip = musicSource.clip;
+            double audioTimeMs = targetTimeMs + universalOffsetMs + INHERENT_AUDIO_LATENCY_MS;
+            int sample = (int)System.Math.Ceiling(audioTimeMs * clip.frequency / 1000.0);
+            if (sample < 0 || sample >= clip.samples)
+                return false;
+
+            // Stop 取消尚未到时的 PlayScheduled，避免跳过后旧计划再次从头播放。
+            musicSource.Stop();
+            musicSource.pitch = speedMultiplier;
+            musicSource.timeSamples = sample;
+            musicSource.Play();
+            double now = AudioSettings.dspTime;
+            double audioSeconds = (double)sample / clip.frequency;
+            dspStartTime = now - audioSeconds / speedMultiplier;
+            gameStartDspTime = dspStartTime - spawnOffsetMs / (1000.0 * speedMultiplier);
+            currentMusicTimeMs =
+                audioSeconds * 1000.0 - universalOffsetMs - INHERENT_AUDIO_LATENCY_MS;
+            bufferStartDspTime = 0;
+            countdownTime = 0;
+            isPlaying = true;
+            isMusicPlaying = true;
+            introSkipped = true;
+            EtherealEnvironment.Instance?.ResetBeatTiming(this);
+            StoryboardRenderer.Instance?.SeekToMusicTime(currentMusicTimeMs);
+            return true;
+        }
+
+        /// <summary>
         /// 从指定绝对路径加载谱面（供 UI 选歌使用）
         /// </summary>
         /// <param name="absoluteOsuFilePath">.osu 文件的完整路径</param>
         public void LoadBeatmapFromPath(string absoluteOsuFilePath)
         {
+            if (returningAfterLoadFailure)
+                return;
             Debug.Log($"正在从路径加载谱面: {absoluteOsuFilePath}");
 
             // 0. 停止之前的游戏状态
-            CancelInvoke("StartGame");
+            CancelInvoke(nameof(StartGame));
             StopAllCoroutines();
-            if (isPlaying)
-            {
-                isPlaying = false;
-                if (musicSource.isPlaying) musicSource.Stop();
+            if (isPlaying || isBufferPhase)
                 ClearAllNotes();
-            }
+            isPlaying = false;
+            isMusicPlaying = false;
+            bufferStartDspTime = 0;
+            if (musicSource != null)
+                musicSource.Stop();
 
             // 1. 解析谱面
             if (!File.Exists(absoluteOsuFilePath))
             {
-                Debug.LogError($"[Load] 致命错误：文件不存在 -> {absoluteOsuFilePath}");
-                LoadBeatmap();
-                StartGame();
+                Debug.LogWarning($"[Load] 谱面文件不存在: {absoluteOsuFilePath}");
+                ReturnToSongSelectionWithToast("ui_beatmap_missing");
                 return;
             }
 
@@ -599,30 +698,43 @@ namespace OsuVR
 
                 hitObjects = currentBeatmap.HitObjects;
                 totalNotes = hitObjects.Count;
+                if (totalNotes == 0)
+                {
+                    Debug.LogWarning($"[Load] 谱面没有可游玩的物件: {absoluteOsuFilePath}");
+                    ReturnToSongSelectionWithToast("ui_beatmap_empty");
+                    return;
+                }
+
+                string beatmapFolder = Path.GetDirectoryName(absoluteOsuFilePath);
 
                 ApplyModEffects();
 
                 if (currentBeatmap.ComboColors == null || currentBeatmap.ComboColors.Count == 0)
                 {
-                    currentBeatmap.ComboColors = new List<Color> {
-                        new Color(1f, 0.4f, 0.4f), new Color(0.4f, 0.6f, 1f),
-                        new Color(0.4f, 1f, 0.4f), new Color(1f, 0.8f, 0.4f)
-                     };
+                    currentBeatmap.ComboColors = new List<Color>
+                    {
+                        new Color(1f, 0.4f, 0.4f),
+                        new Color(0.4f, 0.6f, 1f),
+                        new Color(0.4f, 1f, 0.4f),
+                        new Color(1f, 0.8f, 0.4f),
+                    };
                 }
 
                 if (currentBeatmap != null && currentBeatmap.Difficulty != null)
                 {
-                    float effectiveAR = modEffects != null
-                        ? modEffects.GetModifiedAR(currentBeatmap.Difficulty.ApproachRate)
-                        : currentBeatmap.Difficulty.ApproachRate;
+                    float effectiveAR =
+                        modEffects != null
+                            ? modEffects.GetModifiedAR(currentBeatmap.Difficulty.ApproachRate)
+                            : currentBeatmap.Difficulty.ApproachRate;
                     spawnOffsetMs = (float)CalculateTimePreempt(effectiveAR);
-                    Debug.Log($"[AR System] Loaded AR: {currentBeatmap.Difficulty.ApproachRate}, Modified AR: {effectiveAR}, TimePreempt: {spawnOffsetMs}ms");
+                    Debug.Log(
+                        $"[AR System] Loaded AR: {currentBeatmap.Difficulty.ApproachRate}, Modified AR: {effectiveAR}, TimePreempt: {spawnOffsetMs}ms"
+                    );
                 }
 
                 foreach (var obj in hitObjects)
                 {
                     obj.TimePreempt = spawnOffsetMs;
-                    obj.TimeFadeIn = spawnOffsetMs * (2.0 / 3.0);
                 }
 
                 // HR Mod: Y轴镜像翻转 (修复选歌界面进入时未应用HR镜像的问题)
@@ -635,15 +747,19 @@ namespace OsuVR
 
                 // --- 全息幕布：嗅探 → 解析 → 渲染 → 投影 ---
                 var mediaScan = MediaAssetScanner.Scan(currentBeatmap, absoluteOsuFilePath);
-                string beatmapFolder = Path.GetDirectoryName(absoluteOsuFilePath);
 
-                if (mediaScan.HasVideo || mediaScan.HasStoryboard || !string.IsNullOrEmpty(mediaScan.BackgroundPath))
+                if (
+                    mediaScan.HasVideo
+                    || mediaScan.HasStoryboard
+                    || !string.IsNullOrEmpty(mediaScan.BackgroundPath)
+                )
                 {
                     // 1. 搭建幕布 (始终加载背景图)
-                    HolographicScreenManager.Instance?.Setup(mediaScan, beatmapFolder);
+                    HolographicScreenManager.Instance?.Setup(mediaScan);
 
                     // 2. 故事板播放开关：开启时才解析和渲染 SB/视频
-                    bool sbPlaybackEnabled = SettingsManager.Instance == null
+                    bool sbPlaybackEnabled =
+                        SettingsManager.Instance == null
                         || SettingsManager.Instance.Settings == null
                         || SettingsManager.Instance.Settings.enableStoryboardPlayback;
 
@@ -660,24 +776,29 @@ namespace OsuVR
                         if (hasOsbFile)
                         {
                             osbData = StoryboardParser.ParseFile(mediaScan.OsbPath);
-                            SBDebugLog.Log($"[RhythmGame] .osb 解析完成: {osbData?.TotalElementCount ?? 0} 元素, inline SB 行数={currentBeatmap.Events.StoryboardLines.Count}");
+                            SBDebugLog.Log(
+                                $"[RhythmGame] .osb 解析完成: {osbData?.TotalElementCount ?? 0} 元素, inline SB 行数={currentBeatmap.Events.StoryboardLines.Count}"
+                            );
                         }
 
                         if (hasInlineSB)
                             inlineData = StoryboardParser.Parse(
                                 currentBeatmap.Events.StoryboardLines,
-                                currentBeatmap.Events.Variables);
+                                currentBeatmap.Events.Variables
+                            );
 
                         // 合并: .osb 为共享素材，.osu 为难度专属
                         if (osbData != null && inlineData != null)
                         {
-                            sbData = osbData;
+                            sbData = inlineData;
                             for (int i = 0; i < 5; i++)
                             {
-                                foreach (var elem in inlineData.Layers[i])
+                                foreach (var elem in osbData.Layers[i])
                                     sbData.Layers[i].Add(elem);
                             }
-                            SBDebugLog.Log($"[RhythmGame] 合并后: {sbData.TotalElementCount} 元素 (.osb={osbData.TotalElementCount}, inline={inlineData.TotalElementCount})");
+                            SBDebugLog.Log(
+                                $"[RhythmGame] 合并后: {sbData.TotalElementCount} 元素 (.osb={osbData.TotalElementCount}, inline={inlineData.TotalElementCount})"
+                            );
                         }
                         else
                         {
@@ -692,23 +813,44 @@ namespace OsuVR
                     if (renderer != null)
                     {
                         bool hasValidSB = sbData != null && sbData.TotalElementCount > 0;
-                        string videoPath = mediaScan.HasVideo ? mediaScan.VideoPath : null;
+                        // 故事板播放开关同时门控 SB 与视频（与本开关注释意图一致：开启时才解析和渲染 SB/视频）
+                        string videoPath =
+                            (sbPlaybackEnabled && mediaScan.HasVideo) ? mediaScan.VideoPath : null;
 
-                        if (hasValidSB && mediaScan.HasVideo)
+                        if (!sbPlaybackEnabled)
+                        {
+                            // 播放关闭：卸载上一首残留的 SB/视频，防止旧内容经 GetRenderTexture 注入幕布继续显示
+                            renderer.UnloadAll();
+                        }
+                        else if (hasValidSB && !string.IsNullOrEmpty(videoPath))
                         {
                             // 复合模式: Video + Storyboard
-                            renderer.LoadVideoAndStoryboard(videoPath, mediaScan.VideoOffset, sbData, beatmapFolder, widescreen);
+                            renderer.LoadVideoAndStoryboard(
+                                videoPath,
+                                mediaScan.VideoOffset,
+                                sbData,
+                                beatmapFolder,
+                                widescreen,
+                                currentBeatmap.Events.BackgroundFilename
+                            );
                         }
                         else if (hasValidSB)
                         {
                             // 纯 Storyboard
-                            renderer.LoadStoryboard(sbData, beatmapFolder, widescreen);
+                            renderer.LoadStoryboard(
+                                sbData,
+                                beatmapFolder,
+                                widescreen,
+                                currentBeatmap.Events.BackgroundFilename
+                            );
                         }
-                        else if (mediaScan.HasVideo)
+                        else if (!string.IsNullOrEmpty(videoPath))
                         {
-                            // 纯 Video
+                            renderer.UnloadAll();
                             renderer.LoadVideo(videoPath, mediaScan.VideoOffset);
                         }
+                        else
+                            renderer.UnloadAll();
 
                         // 4. 光纤对接：视频 RT 和 SB RT 分别注入幕布
                         var videoRT = renderer.GetVideoRenderTexture();
@@ -716,7 +858,7 @@ namespace OsuVR
                             HolographicScreenManager.Instance?.SetVideoTexture(videoRT);
 
                         var sbRT = renderer.GetRenderTexture();
-                        if (sbRT != null)
+                        if (hasValidSB && sbPlaybackEnabled && sbRT != null)
                             HolographicScreenManager.Instance?.SetRenderTexture(sbRT);
                     }
                 }
@@ -725,96 +867,156 @@ namespace OsuVR
                     HolographicScreenManager.Instance?.Hide();
                 }
 
-                string folderPath = Path.GetDirectoryName(absoluteOsuFilePath);
-                string audioFileName = currentBeatmap.General.AudioFilename.Trim();
-                string audioPath = Path.Combine(folderPath, audioFileName);
-
                 if (AudioManager.Instance != null)
                 {
-                    AudioManager.Instance.LoadBeatmapSamples(folderPath);
+                    AudioManager.Instance.LoadBeatmapSamples(beatmapFolder);
                 }
 
                 // Phase 3: SoA 扁平化 + Burst 预计算 (在所有谱面处理完成后)
                 InitializeNoteData();
 
-                StartCoroutine(LoadAudioClip(audioPath));
+                StartCoroutine(LoadAudioClip(currentBeatmap.General.AudioFilename));
             }
             catch (System.Exception e)
             {
-                Debug.LogError($"加载失败: {e.Message}\n{e.StackTrace}");
-                // 出错时回退到默认加载
-                LoadBeatmap();
-                StartGame();
+                Debug.LogWarning($"[Load] 谱面加载失败: {e.Message}\n{e.StackTrace}");
+                ReturnToSongSelectionWithToast("ui_beatmap_load_failed");
             }
+        }
+
+        /// <summary>
+        /// 等待入场转场完成后返回选歌，沿用 GameContext 中保存的浏览状态。
+        /// </summary>
+        private void ReturnToSongSelectionWithToast(string localizationKey)
+        {
+            if (returningAfterLoadFailure)
+                return;
+            returningAfterLoadFailure = true;
+            StartCoroutine(ReturnAfterSceneTransition(localizationKey));
+        }
+
+        private IEnumerator ReturnAfterSceneTransition(string localizationKey)
+        {
+            var transition = VRSceneTransitionManager.Instance;
+            while (transition != null && transition.IsTransitioning)
+                yield return null;
+
+            // 若其间已离开演奏场景，旧请求不应覆盖正在显示的页面。
+            if (SceneManager.GetActiveScene() != gameObject.scene)
+            {
+                returningAfterLoadFailure = false;
+                yield break;
+            }
+
+            VRToast.Show(LocalizationManager.GetText(localizationKey), Color.red, 5f);
+            string songSelectScene =
+                GameContext.Instance != null
+                    ? GameContext.Instance.SongSelectSceneName
+                    : "SongSelectScene";
+            if (transition != null)
+                transition.TransitionToScene(songSelectScene);
+            else
+                SceneManager.LoadScene(songSelectScene);
         }
 
         /// <summary>
         /// 协程：动态加载本地音频文件
         /// </summary>
-        private IEnumerator LoadAudioClip(string audioPath)
+        private IEnumerator LoadAudioClip(string audioFileName)
         {
-            // Windows/Android 路径需要加 file:// 前缀，且要注意转义
-            string url = "file://" + audioPath;
-            url = url.Replace("\\", "/");
-
-            Debug.Log($"开始加载音频: {url}");
-
-            using (UnityWebRequest www = UnityWebRequestMultimedia.GetAudioClip(url, AudioType.UNKNOWN))
+            string beatmapFolder = Path.GetDirectoryName(currentBeatmapPath ?? audioFileName);
+            string audioPath = null;
+            AudioClip clip = null;
+            foreach (
+                string candidate in BeatmapAssetPath.EnumerateCandidates(
+                    beatmapFolder,
+                    audioFileName
+                )
+            )
             {
-                yield return www.SendWebRequest();
-
-                if (www.result == UnityWebRequest.Result.ConnectionError || www.result == UnityWebRequest.Result.ProtocolError)
+                // 转义文件名中的 URI 保留字符，不能直接拼接 file://。
+                string url = new System.Uri(candidate).AbsoluteUri;
+                string audioError;
+                using (var request = UnityWebRequestMultimedia.GetAudioClip(url, AudioType.UNKNOWN))
                 {
-                    Debug.LogError($"音频加载错误: {www.error}");
-                    Debug.LogError($"[Audio] 尝试加载的路径是: {audioPath}");
+                    yield return request.SendWebRequest();
 
-                    // 即使音频加载失败，也要强行开始游戏 (无声游玩)，否则会卡在黑屏
-                    StartGame();
-                }
-                else
-                {
-                    AudioClip clip = DownloadHandlerAudioClip.GetContent(www);
-
-                    if (clip != null)
+                    audioError =
+                        request.result == UnityWebRequest.Result.Success
+                            ? null
+                            : request.error ?? request.result.ToString();
+                    if (audioError == null)
                     {
-                        // 必须设置 name，否则 Unity 有时会报错
-                        clip.name = Path.GetFileName(audioPath);
-                        clip.LoadAudioData();
-                        musicSource.clip = clip;
-                        musicClip = clip;
-
-                        // 注入音频可视化系统
-                        if (AudioVisualizationManager.Instance != null)
+                        try
                         {
-                            AudioVisualizationManager.Instance.SetTargetAudioSource(musicSource);
+                            clip = DownloadHandlerAudioClip.GetContent(request);
+                            if (clip == null || clip.samples == 0 || !clip.LoadAudioData())
+                                audioError = "解码后没有可用的音频数据";
                         }
-
-                        Debug.Log("[Audio] 正在预热音频引擎...");
-
-                        musicSource.pitch = speedMultiplier;
-                        Debug.Log($"[Mod] 音频速度设置为: {speedMultiplier}x");
-
-                        musicSource.volume = 0;
-                        musicSource.Play();
-
-                        yield return null;
-                        yield return null;
-
-                        musicSource.Stop();
-                        musicSource.time = 0;
-                        musicSource.volume = 1;
-
-                        Debug.Log($"[Audio] 预热完成: {clip.name} ({clip.length:F1}s)");
-
-                        StartGame();
-                    }
-                    else
-                    {
-                        Debug.LogError("下载的 AudioClip 为空！");
-                        StartGame();
+                        catch (System.Exception e)
+                        {
+                            audioError = e.Message;
+                        }
                     }
                 }
+
+                if (audioError == null)
+                {
+                    audioPath = candidate;
+                    Debug.Log($"[Audio] 已加载音频: {url}");
+                    break;
+                }
+
+                if (clip != null)
+                    Destroy(clip);
+                clip = null;
+
+                // 只有路径不存在时才查找大小写变体，保留文件存在但解码失败的提示。
+                if (!File.Exists(candidate))
+                    continue;
+
+                Debug.LogWarning($"[Audio] 无法加载 {candidate}: {audioError}");
+                ReturnToSongSelectionWithToast("ui_audio_load_failed");
+                yield break;
             }
+
+            if (clip == null)
+            {
+                Debug.LogWarning($"[Load] 找不到谱面音频: {audioFileName}");
+                ReturnToSongSelectionWithToast("ui_audio_missing");
+                yield break;
+            }
+
+            // 必须设置 name，否则 Unity 有时会报错
+            clip.name = Path.GetFileName(audioPath);
+            musicSource.clip = clip;
+            musicClip = clip;
+
+            // 注入音频可视化系统
+            if (AudioVisualizationManager.Instance != null)
+            {
+                AudioVisualizationManager.Instance.SetTargetAudioSource(musicSource);
+            }
+
+            Debug.Log("[Audio] 正在预热音频引擎...");
+
+            musicSource.pitch = speedMultiplier;
+            Debug.Log($"[Mod] 音频速度设置为: {speedMultiplier}x");
+
+            musicSource.volume = 0;
+            musicSource.Play();
+
+            yield return null;
+            yield return null;
+
+            musicSource.Stop();
+            musicSource.time = 0;
+            musicSource.volume = 1;
+            SettingsManager.Instance?.ApplyMusicVolume(musicSource);
+
+            Debug.Log($"[Audio] 预热完成: {clip.name} ({clip.length:F1}s)");
+
+            StartGame();
         }
 
         private void ApplyModEffects()
@@ -843,7 +1045,9 @@ namespace OsuVR
                 }
 
                 Debug.Log($"[Mod] 已应用 Mod 效果: {modEffects.GetModString()}");
-                Debug.Log($"[Mod] 速度倍率: {speedMultiplier}x, 分数倍率: {modEffects.ScoreMultiplier}x");
+                Debug.Log(
+                    $"[Mod] 速度倍率: {speedMultiplier}x, 分数倍率: {modEffects.ScoreMultiplier}x"
+                );
                 Debug.Log($"[Mod] AutoPlay: {useAutoPlay}");
             }
             else
@@ -872,7 +1076,8 @@ namespace OsuVR
         /// </summary>
         private void ApplyHardRockMirror()
         {
-            if (hitObjects == null) return;
+            if (hitObjects == null)
+                return;
 
             const float OSU_HEIGHT = 384f;
             const float CENTER_Y = OSU_HEIGHT / 2f;
@@ -890,17 +1095,19 @@ namespace OsuVR
                     for (int i = 0; i < slider.ControlPoints.Count; i++)
                     {
                         Vector2 cp = slider.ControlPoints[i];
-                        
+
                         // 【核心修复】：因为控制点是相对坐标（偏移量）
                         // 往下偏移变成往上偏移，只需要对 Y 取反，不需要减去 384
                         cp.y = -cp.y;
-                        
+
                         slider.ControlPoints[i] = cp;
                     }
                 }
             }
 
-            Debug.Log($"[Mod] HR Y轴镜像翻转完成，共处理 {hitObjects.Count} 个物件，已修复滑条相对坐标翻转");
+            Debug.Log(
+                $"[Mod] HR Y轴镜像翻转完成，共处理 {hitObjects.Count} 个物件，已修复滑条相对坐标翻转"
+            );
         }
 
         /// <summary>
@@ -916,20 +1123,30 @@ namespace OsuVR
         }
 
         /// <summary>
-        /// 获取固定判定窗口 (250ms)
+        /// OD 绑定的判定窗口（毫秒）：350 - 12.5 × OD（OD Clamp 在 0~10）。
+        /// 同时用作「悬停命中注册窗口」（晚击上限）与「计分宽度」（|timeDiff| → accuracy01 的分母）。
+        /// 基准 OD8 = 250ms（与历史固定窗口一致）；OD10 = 225ms（收紧但保持宽松不过难）；OD0 = 350ms（放宽但计分 300 档 ±70ms 不至于无挑战）。
+        /// 对应档位：300 = ±0.2W，100 = ±0.4W，50 ≈ ±W（见 CalculateScoreFromAccuracy）。
+        /// 提前窗固定 -13ms（AutoPlay -16ms）不随 OD 变化；速度 Mod（DT/HT）不影响判定窗口。
+        /// 公式实现见 JudgementConfig（独立程序集，带单元测试）。
         /// </summary>
-        public static double GetFixedHitWindow()
-        {
-            // OD 固定为 250ms 判定窗口
-            return 250.0;
-        }
+        public static double GetJudgementWindowMs(float od) => JudgementConfig.GetWindowMs(od);
+
+        /// <summary>
+        /// 当前谱面的判定窗口（随 OD 变化）；未加载谱面时回退 250ms（与历史固定窗口行为一致）。
+        /// </summary>
+        public double JudgementWindowMs =>
+            (currentBeatmap != null && currentBeatmap.Difficulty != null)
+                ? GetJudgementWindowMs(currentBeatmap.Difficulty.OverallDifficulty)
+                : 250.0;
 
         /// <summary>
         /// 缓冲期结束，正式开始游戏
         /// </summary>
         private void StartGamePlay()
         {
-            if (isPlaying) return; // 防止重复调用
+            if (isPlaying || IsPaused)
+                return;
 
             Debug.Log("缓冲期结束，正式开始游戏！");
 
@@ -959,16 +1176,20 @@ namespace OsuVR
             isMusicPlaying = false;
             isGameEnded = false;
             pauseStartDspTime = 0;
+            introSkipped = false;
+            EtherealEnvironment.Instance?.ResetBeatTiming(this);
 
             // 倒计时 = 缓冲总时长(2倍准备时间 + spawnOffset)
-            countdownTime = System.Math.Max(preparationTime * 2.0, 1.0) + ((spawnOffsetMs / 1000.0) / speedMultiplier);
+            countdownTime =
+                System.Math.Max(preparationTime * 2.0, 1.0)
+                + ((spawnOffsetMs / 1000.0) / speedMultiplier);
 
             spawnedNotes = 0;
             activeNotes = 0;
         }
 
         // =========================================================
-        //  Phase 3: SoA 扁平化 + Burst MapToWorld 预计算
+        //  Phase 3: SoA 扁平化
         // =========================================================
 
         void InitializeNoteData()
@@ -976,54 +1197,33 @@ namespace OsuVR
             // 先释放旧数据
             DisposeNoteData();
 
-            if (hitObjects == null || hitObjects.Count == 0) return;
+            if (hitObjects == null || hitObjects.Count == 0)
+                return;
 
             int count = hitObjects.Count;
 
             // 1. 创建 SoA NativeArray (Allocator.Persistent)
             _noteSpawnTimes = new NativeArray<double>(count, Allocator.Persistent);
-            _noteWorldPositions = new NativeArray<float3>(count, Allocator.Persistent);
-            _noteTypes = new NativeArray<int>(count, Allocator.Persistent);
             _noteStartTimes = new NativeArray<double>(count, Allocator.Persistent);
 
-            // 2. 填充 spawn times + types (主线程: 访问 OOP 数据)
-            var osuPositions = new NativeArray<float2>(count, Allocator.TempJob);
+            // 2. 填充生成时间与开始时间（主线程访问 OOP 数据）
             for (int i = 0; i < count; i++)
             {
                 var obj = hitObjects[i];
                 _noteSpawnTimes[i] = obj.StartTime - obj.TimePreempt;
                 _noteStartTimes[i] = obj.StartTime;
-                osuPositions[i] = new float2(obj.Position.x, obj.Position.y);
-
-                if (obj is SpinnerObject) _noteTypes[i] = 2;
-                else if (obj is SliderObject) _noteTypes[i] = 1;
-                else _noteTypes[i] = 0;
             }
 
-            // 3. Burst Job: 批量 osu! → 世界坐标 (约束: 加载期全量预计算, 运行时零计算)
-            var mapJob = new MapToWorldJob
-            {
-                OsuPositions = osuPositions,
-                WorldPositions = _noteWorldPositions,
-                OSU_W = 512f,
-                OSU_H = 384f,
-                TARGET_W = 1.5f,
-                TARGET_H = 1.1f,
-                TARGET_DIST = 2.0f
-            };
-            mapJob.Schedule(count, 64).Complete();
-            osuPositions.Dispose();
-
             _noteDataInitialized = true;
-            Debug.Log($"[Phase3] NoteData 初始化完成: {count} 音符, 世界坐标已预计算");
+            Debug.Log($"[Phase3] NoteData 初始化完成: {count} 音符");
         }
 
         void DisposeNoteData()
         {
-            if (_noteSpawnTimes.IsCreated) _noteSpawnTimes.Dispose();
-            if (_noteWorldPositions.IsCreated) _noteWorldPositions.Dispose();
-            if (_noteTypes.IsCreated) _noteTypes.Dispose();
-            if (_noteStartTimes.IsCreated) _noteStartTimes.Dispose();
+            if (_noteSpawnTimes.IsCreated)
+                _noteSpawnTimes.Dispose();
+            if (_noteStartTimes.IsCreated)
+                _noteStartTimes.Dispose();
             _noteDataInitialized = false;
         }
 
@@ -1032,15 +1232,32 @@ namespace OsuVR
         /// </summary>
         public void PauseGame()
         {
-            if (!isPlaying) return;
+            if (!CanPauseGame)
+                return;
 
-            isPlaying = false;
+            // 输入可能先于 Update 到达，先采样本次暂停所用的谱面时钟。
+            UpdateCurrentTime();
             pauseStartDspTime = AudioSettings.dspTime;
+            isPlaying = false;
 
-            if (musicSource.isPlaying)
+            if (musicSource != null && musicSource.isPlaying)
             {
                 musicSource.Pause();
             }
+
+            // 同步清掉旧射线状态，快速暂停/恢复也不能跨暂停累计判定。
+            foreach (var noteObject in activeNoteObjects.Values)
+            {
+                if (noteObject == null)
+                    continue;
+                noteObject.GetComponent<NoteController>()?.OnRayExit();
+                noteObject.GetComponent<SliderController>()?.OnGamePaused();
+                noteObject.GetComponent<SpinnerController>()?.OnGamePaused();
+            }
+            AudioManager.Instance?.StopAllSliderLoops();
+            AudioManager.Instance?.UpdateSpinnerLoop(false, 0f);
+            HapticManager.Instance?.PlayContinuous(true, 0f);
+            HapticManager.Instance?.PlayContinuous(false, 0f);
 
             // Auto 模式暂停时：把手柄还给玩家，让玩家能操作暂停菜单
             if (useAutoPlay && autoPlayManager != null)
@@ -1050,21 +1267,23 @@ namespace OsuVR
 
             Debug.Log("游戏已暂停");
         }
+
         /// <summary>
         /// 恢复游戏
         /// </summary>
         public void ResumeGame()
         {
-            if (isPlaying) return;
+            if (!IsPaused)
+                return;
 
-            // 偏移 dspStartTime，扣除暂停时长，防止时间跳转
-            if (pauseStartDspTime > 0)
-            {
-                double pauseDuration = AudioSettings.dspTime - pauseStartDspTime;
-                dspStartTime += pauseDuration;
-                gameStartDspTime += pauseDuration;
-                pauseStartDspTime = 0;
-            }
+            // 谱面和开局缓冲使用同一个暂停时长，恢复后各自从原位置继续。
+            double pauseDuration = AudioSettings.dspTime - pauseStartDspTime;
+            dspStartTime += pauseDuration;
+            gameStartDspTime += pauseDuration;
+            if (bufferStartDspTime > 0)
+                bufferStartDspTime += pauseDuration;
+            pauseStartDspTime = 0;
+            isPlaying = bufferStartDspTime <= 0;
 
             // Auto 模式恢复时：重新接管手柄
             if (useAutoPlay && autoPlayManager != null)
@@ -1072,12 +1291,8 @@ namespace OsuVR
                 autoPlayManager.OnGameResumed();
             }
 
-            isPlaying = true;
-
-            if (!musicSource.isPlaying && musicSource.time > 0)
-            {
+            if (musicSource != null)
                 musicSource.UnPause();
-            }
 
             Debug.Log("游戏已恢复");
         }
@@ -1088,6 +1303,7 @@ namespace OsuVR
         public void RestartGame()
         {
             StopGame();
+            StoryboardRenderer.Instance?.ResetForRetry();
 
             // Auto 模式重试：重置 AutoPlayManager 状态
             if (useAutoPlay && autoPlayManager != null)
@@ -1131,26 +1347,27 @@ namespace OsuVR
                 return;
             }
 
-            Debug.LogWarning("[RhythmGameManager] 未设置暂停菜单Prefab或实例，暂停功能将降级为基本暂停/恢复");
+            Debug.LogWarning(
+                "[RhythmGameManager] 未设置暂停菜单Prefab或实例，暂停功能将降级为基本暂停/恢复"
+            );
         }
-
-
 
         /// <summary>
         /// 初始化暂停菜单输入
         /// </summary>
         private void InitializePauseInput()
         {
-            // 创建暂停输入动作：绑定左手Y键(primaryButton)和右手B键(primaryButton)
-            cancelInputAction = new InputAction("Pause");
-            cancelInputAction.AddBinding("<XRController>{LeftHand}/primaryButton");
-            cancelInputAction.AddBinding("<XRController>{RightHand}/primaryButton");
-            // 兜底：键盘 Escape
+            // README 约定左手 Menu 或右手 Options。按 OpenXR 的 MenuButton 语义匹配各控制器布局。
+            cancelInputAction = new InputAction("Pause", InputActionType.Button);
+            cancelInputAction.AddBinding("<XRController>{LeftHand}/{MenuButton}");
+            cancelInputAction.AddBinding("<XRController>{RightHand}/{MenuButton}");
+            cancelInputAction.AddBinding("<XRController>{RightHand}/optionsButton");
+            // Oculus XR 将左手 Menu 暴露为 start；键盘仍可用 Escape。
+            cancelInputAction.AddBinding("<XRController>{LeftHand}/start");
             cancelInputAction.AddBinding("<Keyboard>/escape");
-            cancelInputAction.Enable();
-
             cancelInputAction.performed += OnCancelAction;
-            Debug.Log("[RhythmGameManager] 已绑定暂停输入 (Y/B键 + Escape)");
+            cancelInputAction.Enable();
+            Debug.Log("[RhythmGameManager] 已绑定暂停输入 (Menu/Options + Escape)");
         }
 
         /// <summary>
@@ -1169,8 +1386,7 @@ namespace OsuVR
         /// </summary>
         private void HandlePauseToggle()
         {
-            // 检查是否可以暂停（游戏正在进行且未结束）
-            if (!isPlaying || isGameEnded)
+            if (isGameEnded || returningAfterLoadFailure || (!CanPauseGame && !IsPaused))
                 return;
 
             // 使用Prefab模式
@@ -1178,17 +1394,18 @@ namespace OsuVR
             {
                 if (currentPauseMenu != null && currentPauseMenu.IsPaused())
                 {
-                    // 如果已经在暂停状态，继续游戏
-                    currentPauseMenu.HidePauseMenu();
-                    // 回收到对象池（这里简单Destroy，实际项目建议用对象池）
-                    Destroy(currentPauseMenu.gameObject);
-                    currentPauseMenu = null;
-                    ResumeGame();
+                    // 已在暂停状态：按键等价于点击“继续”按钮，走3秒倒计时流程
+                    // （倒计时进行中 RequestContinue 内部会忽略重复按键）
+                    currentPauseMenu.RequestContinue();
                 }
                 else
                 {
-                    // 实例化暂停菜单Prefab
-                    if (pauseMenuPrefab != null)
+                    // 复用已隐藏的旧实例，避免每次暂停都 Instantiate 出新菜单造成实例累积
+                    if (currentPauseMenu != null)
+                    {
+                        currentPauseMenu.ShowPauseMenu();
+                    }
+                    else if (pauseMenuPrefab != null)
                     {
                         GameObject pauseMenuObj = Instantiate(pauseMenuPrefab);
                         // 确保在场景根层级
@@ -1214,9 +1431,8 @@ namespace OsuVR
             {
                 if (currentPauseMenu.IsPaused())
                 {
-                    // 如果已经在暂停状态，继续游戏
-                    currentPauseMenu.HidePauseMenu();
-                    ResumeGame();
+                    // 已在暂停状态：与 Prefab 模式一致，走“继续”按钮的倒计时流程
+                    currentPauseMenu.RequestContinue();
                 }
                 else
                 {
@@ -1226,15 +1442,11 @@ namespace OsuVR
             }
             else
             {
-                // 如果没有暂停菜单，直接暂停/恢复
-                if (isMusicPlaying)
-                {
-                    PauseGame();
-                }
-                else
-                {
+                // 没有暂停菜单时直接切换，开局缓冲与正式演奏共用此入口。
+                if (IsPaused)
                     ResumeGame();
-                }
+                else
+                    PauseGame();
             }
         }
 
@@ -1277,35 +1489,41 @@ namespace OsuVR
                 // 如果谱面没有定义 ComboColors，则使用默认颜色
                 if (currentBeatmap.ComboColors == null || currentBeatmap.ComboColors.Count == 0)
                 {
-                    currentBeatmap.ComboColors = new List<Color> {
+                    currentBeatmap.ComboColors = new List<Color>
+                    {
                         new Color(1f, 0.4f, 0.4f), // 红
                         new Color(0.4f, 0.6f, 1f), // 蓝
                         new Color(0.4f, 1f, 0.4f), // 绿
-                        new Color(1f, 0.8f, 0.4f)  // 黄
-                     };
+                        new Color(1f, 0.8f, 0.4f), // 黄
+                    };
                 }
                 // 统计音符类型
                 foreach (var obj in hitObjects)
                 {
-                    if (obj is HitCircle) hitCircleCount++;
-                    else if (obj is SliderObject) sliderCount++;
-                    else if (obj is SpinnerObject) spinnerCount++;
+                    if (obj is HitCircle)
+                        hitCircleCount++;
+                    else if (obj is SliderObject)
+                        sliderCount++;
+                    else if (obj is SpinnerObject)
+                        spinnerCount++;
                 }
                 // 根据谱面中的AR设置计算spawnOffsetMs
                 if (currentBeatmap != null && currentBeatmap.Difficulty != null)
                 {
                     float baseAR = currentBeatmap.Difficulty.ApproachRate;
-                    float modifiedAR = modEffects != null ? modEffects.GetModifiedAR(baseAR) : baseAR;
+                    float modifiedAR =
+                        modEffects != null ? modEffects.GetModifiedAR(baseAR) : baseAR;
                     spawnOffsetMs = (float)CalculateTimePreempt(modifiedAR);
 
-                    Debug.Log($"[AR System] Base AR: {baseAR}, Modified AR: {modifiedAR}, TimePreempt: {spawnOffsetMs}ms");
+                    Debug.Log(
+                        $"[AR System] Base AR: {baseAR}, Modified AR: {modifiedAR}, TimePreempt: {spawnOffsetMs}ms"
+                    );
                 }
                 // [新增/核心修复] 2. 立即将 AR 时间应用到所有音符
                 // 这样 SpawnNotes 里的 (StartTime - TimePreempt) 才能算出正确的生成时间
                 foreach (var obj in hitObjects)
                 {
                     obj.TimePreempt = spawnOffsetMs;
-                    obj.TimeFadeIn = spawnOffsetMs * (2.0 / 3.0);
                 }
 
                 // HR Mod: Y轴镜像翻转
@@ -1314,10 +1532,16 @@ namespace OsuVR
                     ApplyHardRockMirror();
                 }
 
-                Debug.Log($"[RhythmGameManager] 谱面加载完成: {currentBeatmap.Metadata.Title} - {currentBeatmap.Metadata.Version}");
+                Debug.Log(
+                    $"[RhythmGameManager] 谱面加载完成: {currentBeatmap.Metadata.Title} - {currentBeatmap.Metadata.Version}"
+                );
                 Debug.Log($"  Audio: {currentBeatmap.General.AudioFilename}");
-                Debug.Log($"  CS:{currentBeatmap.Difficulty.CircleSize} AR:{currentBeatmap.Difficulty.ApproachRate}");
-                Debug.Log($"  总音符: {totalNotes} (圈:{hitCircleCount}, 滑:{sliderCount}, 转:{spinnerCount})");
+                Debug.Log(
+                    $"  CS:{currentBeatmap.Difficulty.CircleSize} AR:{currentBeatmap.Difficulty.ApproachRate}"
+                );
+                Debug.Log(
+                    $"  总音符: {totalNotes} (圈:{hitCircleCount}, 滑:{sliderCount}, 转:{spinnerCount})"
+                );
 
                 // Phase 3: SoA 扁平化 + Burst 预计算
                 InitializeNoteData();
@@ -1351,22 +1575,29 @@ namespace OsuVR
             // 创建滑条（简单直线）
             List<Vector2> sliderPoints = new List<Vector2> { Vector2.zero, new Vector2(256, 192) };
 
-            beatmap.HitObjects.Add(new SliderObject(
-                startTime: 4000,
-                position: new Vector2(128, 96),
-                curveType: CurveType.Linear,    // 补上缺失的曲线类型
-                controlPoints: sliderPoints,    // 必须是 List<Vector2>
-                repeatCount: 1,
-                pixelLength: 100,
-                isNewCombo: true,               // bool
-                comboOffset: 0              // int
-            ));
+            beatmap.HitObjects.Add(
+                new SliderObject(
+                    startTime: 4000,
+                    position: new Vector2(128, 96),
+                    curveType: CurveType.Linear, // 补上缺失的曲线类型
+                    controlPoints: sliderPoints, // 必须是 List<Vector2>
+                    repeatCount: 1,
+                    pixelLength: 100,
+                    isNewCombo: true, // bool (布尔)
+                    comboOffset: 0 // int (整型)
+                )
+            );
 
             // 创建转盘
             beatmap.HitObjects.Add(new SpinnerObject(7000, 10000, true));
 
             hitObjects = new List<HitObject>(beatmap.HitObjects);
             totalNotes = hitObjects.Count;
+
+            // 修复: 解析失败回退到测试谱面时，若上一张谱面已建立 SoA 数组，
+            // 旧数组长度与新 hitObjects 不一致，SpawnNotes 的二分搜索会读到脏数据/越界。
+            // 重建（内部会先 Dispose 旧数据）保证数组与 hitObjects 严格同步。
+            InitializeNoteData();
 
             Debug.Log($"测试谱面创建完成，共 {totalNotes} 个音符");
         }
@@ -1376,9 +1607,11 @@ namespace OsuVR
         /// </summary>
         private void SpawnNotes()
         {
-            bool isBufferPhase = !isPlaying && bufferStartDspTime > 0;
-
-            if ((!isPlaying && !isBufferPhase) || hitObjects == null || nextNoteIndex >= hitObjects.Count)
+            if (
+                (!isPlaying && !isBufferPhase)
+                || hitObjects == null
+                || nextNoteIndex >= hitObjects.Count
+            )
                 return;
 
             // 机制1: 全局基准线与防下穿机制
@@ -1398,30 +1631,44 @@ namespace OsuVR
 
             double currentTime = currentMusicTimeMs;
 
+            // 防御: SoA 数组必须与 hitObjects 严格等长才可信，长度不符时回退到 OOP 数据
+            bool useSoA =
+                _noteDataInitialized
+                && _noteSpawnTimes.IsCreated
+                && _noteSpawnTimes.Length == hitObjects.Count;
+
             // 1. 过期音符处理 (从 cursor 线性扫描, 实际极少触发)
             while (nextNoteIndex < hitObjects.Count)
             {
-                double startTime = _noteDataInitialized ? _noteStartTimes[nextNoteIndex] : hitObjects[nextNoteIndex].StartTime;
-                if (currentTime > startTime + 250.0)
+                double startTime = useSoA
+                    ? _noteStartTimes[nextNoteIndex]
+                    : hitObjects[nextNoteIndex].StartTime;
+                if (currentTime > startTime + JudgementWindowMs)
                 {
 #if UNITY_EDITOR
-                    Debug.LogWarning($"[Manager] 丢弃过期音符: {startTime}ms (当前: {currentTime:F0})");
+                    Debug.LogWarning(
+                        $"[Manager] 丢弃过期音符: {startTime}ms (当前: {currentTime:F0})"
+                    );
 #endif
-                    if (scoreManager != null) scoreManager.RegisterMiss(300);
+                    if (scoreManager != null)
+                        scoreManager.RegisterMiss(300);
                     nextNoteIndex++;
                     spawnedNotes++;
                 }
-                else break;
+                else
+                    break;
             }
 
-            if (nextNoteIndex >= hitObjects.Count) return;
+            if (nextNoteIndex >= hitObjects.Count)
+                return;
 
             // 2. Binary Search: 在 _noteSpawnTimes 中 O(log N) 定位上界
             int upperBound;
-            if (_noteDataInitialized && _noteSpawnTimes.IsCreated)
+            if (useSoA)
             {
                 // 手动二分搜索: 找到第一个 spawnTime > currentTime 的索引
-                int lo = nextNoteIndex, hi = hitObjects.Count;
+                int lo = nextNoteIndex,
+                    hi = hitObjects.Count;
                 while (lo < hi)
                 {
                     int mid = (lo + hi) >> 1;
@@ -1438,8 +1685,10 @@ namespace OsuVR
                 upperBound = nextNoteIndex;
                 while (upperBound < hitObjects.Count)
                 {
-                    double st = hitObjects[upperBound].StartTime - hitObjects[upperBound].TimePreempt;
-                    if (currentTime < st) break;
+                    double st =
+                        hitObjects[upperBound].StartTime - hitObjects[upperBound].TimePreempt;
+                    if (currentTime < st)
+                        break;
                     upperBound++;
                 }
             }
@@ -1450,7 +1699,7 @@ namespace OsuVR
                 HitObject hitObject = hitObjects[nextNoteIndex];
 
                 // 安全检查: 过期音符已在步骤1处理, 跳过
-                if (currentTime > hitObject.StartTime + 250.0)
+                if (currentTime > hitObject.StartTime + JudgementWindowMs)
                 {
                     nextNoteIndex++;
                     continue;
@@ -1470,15 +1719,25 @@ namespace OsuVR
         {
             // 1. 获取对象池管理器
             var poolMgr = NotePoolManager.Instance;
-            if (poolMgr == null) { Debug.LogError("PoolManager 没挂载！"); return; }
+            if (poolMgr == null)
+            {
+                Debug.LogError("PoolManager 没挂载！");
+                return;
+            }
 
             GameObject noteObject = null;
 
             // 2. 颜色计算
             Color comboColor = Color.white;
-            if (currentBeatmap.ComboColors != null && currentBeatmap.ComboColors.Count > 0)
+            if (
+                currentBeatmap != null
+                && currentBeatmap.ComboColors != null
+                && currentBeatmap.ComboColors.Count > 0
+            )
             {
-                comboColor = currentBeatmap.ComboColors[hitObject.ComboIndex % currentBeatmap.ComboColors.Count];
+                comboColor = currentBeatmap.ComboColors[
+                    hitObject.ComboIndex % currentBeatmap.ComboColors.Count
+                ];
             }
 
             // 3. CS 计算
@@ -1497,57 +1756,93 @@ namespace OsuVR
             {
                 noteObject = poolMgr.CirclePool.Get();
                 // 🛑 【核心修复】如果池子给了个已销毁的坏对象，手动生成一个新的
-                if (noteObject == null) noteObject = Instantiate(poolMgr.hitCirclePrefab);
+                if (noteObject == null)
+                    noteObject = Instantiate(poolMgr.hitCirclePrefab);
 
                 // 确保它是激活的
-                if (!noteObject.activeSelf) noteObject.SetActive(true);
+                if (!noteObject.activeSelf)
+                    noteObject.SetActive(true);
 
                 PatchNoteVisuals(noteObject);
                 var controller = noteObject.GetComponent<NoteController>();
                 if (controller != null)
                 {
                     Vector3 targetPosition = CoordinateMapper.MapToWorld(hitObject.Position);
-                    controller.Initialize(hitObject, targetPosition, noteSpeed, currentCS, comboColor, this, poolMgr.CirclePool, renderIndex, nextNoteWorldPos);
+                    controller.Initialize(
+                        hitObject,
+                        targetPosition,
+                        noteSpeed,
+                        currentCS,
+                        comboColor,
+                        this,
+                        poolMgr.CirclePool,
+                        renderIndex,
+                        nextNoteWorldPos
+                    );
                 }
             }
             else if (hitObject is SliderObject)
             {
                 noteObject = poolMgr.SliderPool.Get();
                 // 🛑 【核心修复】
-                if (noteObject == null) noteObject = Instantiate(poolMgr.sliderPrefab);
+                if (noteObject == null)
+                    noteObject = Instantiate(poolMgr.sliderPrefab);
 
-                if (!noteObject.activeSelf) noteObject.SetActive(true);
+                if (!noteObject.activeSelf)
+                    noteObject.SetActive(true);
                 var controller = noteObject.GetComponent<SliderController>();
 
-                if (globalGlowMaterial != null)
-                {
-                    controller.sharedMaterial = globalGlowMaterial;
-
-                    // 还要确保当前的 MeshRenderer 也换了 (如果是复用对象)
-                    PatchMaterial(noteObject);
-                }
-
+                // 修复: 原代码在 null 检查之前就访问 controller.sharedMaterial，
+                // 池中对象缺少 SliderController 时会直接 NRE
                 if (controller != null)
                 {
-                    controller.Initialize((SliderObject)hitObject, currentCS, comboColor, this, poolMgr.SliderPool, poolMgr.TickPool, renderIndex, nextNoteWorldPos);
+                    if (globalGlowMaterial != null)
+                    {
+                        controller.sharedMaterial = globalGlowMaterial;
+
+                        // 还要确保当前的 MeshRenderer 也换了 (如果是复用对象)
+                        PatchMaterial(noteObject);
+                    }
+
+                    controller.Initialize(
+                        (SliderObject)hitObject,
+                        currentCS,
+                        comboColor,
+                        this,
+                        poolMgr.SliderPool,
+                        poolMgr.TickPool,
+                        renderIndex,
+                        nextNoteWorldPos
+                    );
                 }
             }
             else if (hitObject is SpinnerObject)
             {
                 noteObject = poolMgr.SpinnerPool.Get();
                 // 🛑 【核心修复】
-                if (noteObject == null) noteObject = Instantiate(poolMgr.spinnerPrefab);
+                if (noteObject == null)
+                    noteObject = Instantiate(poolMgr.spinnerPrefab);
 
-                if (!noteObject.activeSelf) noteObject.SetActive(true);
+                if (!noteObject.activeSelf)
+                    noteObject.SetActive(true);
 
                 Vector3 worldCenter = CoordinateMapper.MapToWorld(new Vector2(256, 192));
 
                 noteObject.transform.position = worldCenter;
-                float od = (currentBeatmap != null && currentBeatmap.Difficulty != null) ? currentBeatmap.Difficulty.OverallDifficulty: 5f;
+                float od =
+                    (currentBeatmap != null && currentBeatmap.Difficulty != null)
+                        ? currentBeatmap.Difficulty.OverallDifficulty
+                        : 5f;
                 var controller = noteObject.GetComponent<SpinnerController>();
                 if (controller != null)
                 {
-                    controller.Initialize((SpinnerObject)hitObject, this, poolMgr.SpinnerPool, worldCenter,od);
+                    controller.Initialize(
+                        (SpinnerObject)hitObject,
+                        this,
+                        poolMgr.SpinnerPool,
+                        worldCenter,
+                        od
+                    );
                 }
             }
             else
@@ -1558,7 +1853,9 @@ namespace OsuVR
             // 5. 设置名称 (方便调试，不再 Instantiate 所以要手动改名)
             if (noteObject != null)
             {
-                noteObject.name = $"{hitObject.GetType().Name}_{hitObject.StartTime}ms";
+#if UNITY_EDITOR
+                noteObject.name = $"{hitObject.GetType().Name}_{hitObject.StartTime}ms"; // 仅编辑器内命名（构建包省掉字符串插值+反射的 GC）
+#endif
 
                 // 6. 添加到活动列表
                 activeNoteObjects[hitObject] = noteObject;
@@ -1616,20 +1913,12 @@ namespace OsuVR
         }
 
         /// <summary>
-        /// 更新调试信息
-        /// </summary>
-        private void UpdateDebugInfo()
-        {
-            // 这里可以添加更多调试信息
-            // 例如显示在UI上
-        }
-
-        /// <summary>
         /// 获取游戏进度百分比
         /// </summary>
         public float GetProgress()
         {
-            if (hitObjects.Count == 0) return 0f;
+            if (hitObjects == null || hitObjects.Count == 0)
+                return 0f;
 
             return (float)nextNoteIndex / hitObjects.Count;
         }
@@ -1637,27 +1926,39 @@ namespace OsuVR
         /// <summary>
         /// 当音符被击打时调用
         /// </summary>
-        public void OnNoteHit(HitObject hitObject, double timeDiff)
+        public void OnNoteHit(HitObject hitObject, double timeDiff) =>
+            CompleteHitObject(hitObject, timeDiff, true);
+
+        internal void OnSliderCompleted(SliderObject slider, float completion, bool tailHit) =>
+            CompleteHitObject(slider, completion, tailHit);
+
+        private void CompleteHitObject(HitObject hitObject, double timeDiff, bool registerHit)
         {
-            if (activeNoteObjects.ContainsKey(hitObject))
+            // TryGetValue 单次哈希查找，替代 ContainsKey + 索引器的双次查找
+            if (activeNoteObjects.TryGetValue(hitObject, out GameObject noteObject))
             {
-                GameObject noteObject = activeNoteObjects[hitObject];
                 activeNoteObjects.Remove(hitObject);
                 activeNotes = activeNoteObjects.Count;
                 // 视觉反馈
                 // 1. 确定判定位置 (使用物体位置)
-                Vector3 hitPos = noteObject.transform.position;
+                Vector3 hitPos = noteObject != null ? noteObject.transform.position : Vector3.zero;
                 // 2. 确定颜色
-                Color comboColor = (currentBeatmap.ComboColors != null && currentBeatmap.ComboColors.Count > 0)
-                    ? currentBeatmap.ComboColors[hitObject.ComboIndex % currentBeatmap.ComboColors.Count]
-                    : Color.white;
-
+                Color comboColor =
+                    (
+                        currentBeatmap != null
+                        && currentBeatmap.ComboColors != null
+                        && currentBeatmap.ComboColors.Count > 0
+                    )
+                        ? currentBeatmap.ComboColors[
+                            hitObject.ComboIndex % currentBeatmap.ComboColors.Count
+                        ]
+                        : Color.white;
 
                 if (scoreManager != null)
                 {
                     // 将毫秒误差转换为 0-1 的准确率
-                    // 1.0 = 完美 (0ms误差), 0.0 = 极限 (250ms误差)
-                    double maxWindow = 250.0; // 对应 NoteController 的 hitWindow
+                    // 1.0 = 完美 (0ms误差), 0.0 = 极限 (判定窗口边缘，随 OD 变化)
+                    double maxWindow = JudgementWindowMs; // 与 NoteController 的命中注册窗口一致 (OD 绑定)
                     double absDiff = System.Math.Abs(timeDiff);
 
                     // 计算公式：1 - (误差 / 最大宽容度)
@@ -1674,24 +1975,32 @@ namespace OsuVR
 
                     // 现在传入的是正确的 0~1 值，可以正确计分了
                     int scoreValue = CalculateScoreFromAccuracy(accuracy01);
-                    if (scoreManager != null)
-                    {
+                    if (registerHit)
                         scoreManager.RegisterHit(scoreValue);
-                    }
+
+                    // HitObjectHit 触发不应依赖 ScoreManager 绑定；判定成功即通知 Storyboard
+                    if (scoreValue > 0)
+                        StoryboardRenderer.Instance?.NotifyTrigger(
+                            "HitObjectHit",
+                            currentMusicTimeMs
+                        );
 
                     if (JudgementVisualizer.Instance != null && !(hitObject is SliderObject))
                     {
-                        if (currentBeatmap != null && currentBeatmap.ComboColors != null && currentBeatmap.ComboColors.Count > 0)
+                        if (
+                            currentBeatmap != null
+                            && currentBeatmap.ComboColors != null
+                            && currentBeatmap.ComboColors.Count > 0
+                        )
                         {
-                            comboColor = currentBeatmap.ComboColors[hitObject.ComboIndex % currentBeatmap.ComboColors.Count];
+                            comboColor = currentBeatmap.ComboColors[
+                                hitObject.ComboIndex % currentBeatmap.ComboColors.Count
+                            ];
                         }
 
                         // 显示判定！
                         JudgementVisualizer.Instance.ShowJudgement(hitPos, scoreValue, comboColor);
                     }
-
-
-
                 }
 #if UNITY_EDITOR
                 Debug.Log($"击打音符: 误差={timeDiff:F1}ms, 转换后Acc={timeDiff:F2}");
@@ -1704,14 +2013,12 @@ namespace OsuVR
         /// </summary>
         public void OnNoteMiss(HitObject hitObject)
         {
-            if (activeNoteObjects.ContainsKey(hitObject))
+            if (activeNoteObjects.TryGetValue(hitObject, out GameObject obj))
             {
                 // 1. 移除对象
-                GameObject obj = activeNoteObjects[hitObject];
                 activeNoteObjects.Remove(hitObject);
                 activeNotes = activeNoteObjects.Count;
-                Vector3 missPos = obj.transform.position;
-
+                Vector3 missPos = obj != null ? obj.transform.position : Vector3.zero;
 
                 // 2. 只有在这里才通知 ScoreManager 记 Miss
                 if (scoreManager != null && !(hitObject is SliderObject))
@@ -1732,19 +2039,12 @@ namespace OsuVR
             }
         }
 
-        public static int CalculateScoreFromAccuracy(double accuracy01)
-        {
-            // accuracy01: 1.0 是完美重合，0.0 是判定边缘
-            // 相当于：
-            // > 0.8 (误差 < 50ms) -> 300
-            // > 0.6 (误差 < 100ms) -> 100
-            // > 0.2 (误差 < 200ms) -> 50
-
-            if (accuracy01 >= 0.8f) return 300;
-            if (accuracy01 >= 0.6f) return 100;
-            if (accuracy01 >= 0.01f) return 50; // 只要不是 0，至少给 50 分
-            return 0; // 只有真的是 0 (误差 > 250ms) 才判 Miss
-        }
+        /// <summary>
+        /// accuracy01 (1.0=完美重合, 0.0=判定边缘) → 分数档位 300/100/50/0。
+        /// 实现见 JudgementConfig.ScoreFromAccuracy（独立程序集，带单元测试）。
+        /// </summary>
+        public static int CalculateScoreFromAccuracy(double accuracy01) =>
+            JudgementConfig.ScoreFromAccuracy(accuracy01);
 
         /// <summary>
         /// 获取格式化时间字符串
@@ -1784,7 +2084,8 @@ namespace OsuVR
         /// </summary>
         void OnGUI()
         {
-            if (!Application.isPlaying) return;
+            if (!Application.isPlaying)
+                return;
 
             GUILayout.BeginArea(new Rect(10, 10, 350, 500));
 
@@ -1796,13 +2097,21 @@ namespace OsuVR
                 GUILayout.Space(5);
                 GUILayout.Label($"曲名: {currentBeatmap.Metadata.Title}");
                 GUILayout.Label($"艺术家: {currentBeatmap.Metadata.Artist}");
-                GUILayout.Label($"难度: {currentBeatmap.Metadata.Version} (by {currentBeatmap.Metadata.Creator})");
-                GUILayout.Label($"参数: CS:{currentBeatmap.Difficulty.CircleSize} AR:{currentBeatmap.Difficulty.ApproachRate} OD:{currentBeatmap.Difficulty.OverallDifficulty} HP:{currentBeatmap.Difficulty.HPDrainRate}");
-                GUILayout.Label($"BPM点: {currentBeatmap.ControlPoints?.Timing?.Count ?? 0} | 滑条倍率: {currentBeatmap.Difficulty.SliderMultiplier}");
+                GUILayout.Label(
+                    $"难度: {currentBeatmap.Metadata.Version} (by {currentBeatmap.Metadata.Creator})"
+                );
+                GUILayout.Label(
+                    $"参数: CS:{currentBeatmap.Difficulty.CircleSize} AR:{currentBeatmap.Difficulty.ApproachRate} OD:{currentBeatmap.Difficulty.OverallDifficulty} HP:{currentBeatmap.Difficulty.HPDrainRate}"
+                );
+                GUILayout.Label(
+                    $"BPM点: {currentBeatmap.ControlPoints?.Timing?.Count ?? 0} | 滑条倍率: {currentBeatmap.Difficulty.SliderMultiplier}"
+                );
                 GUILayout.Space(5);
             }
 
-            GUILayout.Label($"游戏状态: {(isPlaying ? "进行中" : (bufferStartDspTime > 0 ? "准备中" : "未开始"))}");
+            GUILayout.Label(
+                $"游戏状态: {(isPlaying ? "进行中" : (bufferStartDspTime > 0 ? "准备中" : "未开始"))}"
+            );
             GUILayout.Label($"音乐状态: {(isMusicPlaying ? "播放中" : "未播放")}");
             GUILayout.Label($"当前时间: {GetFormattedTime()}");
             GUILayout.Label($"DSP开始时间: {dspStartTime:F3}s");
@@ -1858,9 +2167,14 @@ namespace OsuVR
         {
             isPlaying = false;
             isMusicPlaying = false;
+            bufferStartDspTime = 0;
+            pauseStartDspTime = 0;
 
-            musicSource.Stop();
-            musicSource.time = 0; // 显式重置播放位置，确保重试时从头开始
+            if (musicSource != null)
+            {
+                musicSource.Stop();
+                musicSource.time = 0; // 显式重置播放位置，确保重试时从头开始
+            }
 
             if (autoPlayManager != null)
             {
@@ -1868,6 +2182,7 @@ namespace OsuVR
             }
 
             ClearAllNotes();
+            AudioManager.Instance?.StopAllSliderLoops();
 
             Debug.Log("游戏已停止");
         }
@@ -1917,10 +2232,12 @@ namespace OsuVR
                 return -spawnOffsetMs;
             }
 
-            if (dspStartTime > 0)
+            if (dspStartTime > 0 || introSkipped)
             {
                 double currentDspTime = AudioSettings.dspTime;
-                return (((currentDspTime - dspStartTime) * 1000.0) * speedMultiplier) - universalOffsetMs - INHERENT_AUDIO_LATENCY_MS;
+                return (((currentDspTime - dspStartTime) * 1000.0) * speedMultiplier)
+                    - universalOffsetMs
+                    - INHERENT_AUDIO_LATENCY_MS;
             }
 
             return 0;
@@ -1950,7 +2267,8 @@ namespace OsuVR
         /// </summary>
         private void PatchMaterial(GameObject obj)
         {
-            if (globalGlowMaterial == null || obj == null) return;
+            if (globalGlowMaterial == null || obj == null)
+                return;
 
             // 1. 尝试获取 MeshRenderer (替换滑条本体)
             MeshRenderer mr = obj.GetComponent<MeshRenderer>();
@@ -1965,7 +2283,8 @@ namespace OsuVR
             if (border != null)
             {
                 Renderer borderRenderer = border.GetComponent<Renderer>();
-                if (borderRenderer != null) borderRenderer.sharedMaterial = globalGlowMaterial;
+                if (borderRenderer != null)
+                    borderRenderer.sharedMaterial = globalGlowMaterial;
             }
         }
 
@@ -1974,21 +2293,24 @@ namespace OsuVR
         /// </summary>
         private void PatchNoteVisuals(GameObject noteRoot)
         {
-            if (globalGlowMaterial == null || noteRoot == null) return;
+            if (globalGlowMaterial == null || noteRoot == null)
+                return;
 
             // 1. 尝试查找名为 "Body" 的子物体
             Transform bodyTrans = noteRoot.transform.Find("Body");
             if (bodyTrans != null)
             {
                 MeshRenderer mr = bodyTrans.GetComponent<MeshRenderer>();
-                if (mr != null) mr.sharedMaterial = globalGlowMaterial;
+                if (mr != null)
+                    mr.sharedMaterial = globalGlowMaterial;
             }
             else
             {
                 // 如果找不到 "Body" 子物体，可能根物体本身就是 Body
                 // 检查根物体是否有 Renderer，且不是 Slider (Slider是动态生成的)
                 MeshRenderer rootMr = noteRoot.GetComponent<MeshRenderer>();
-                if (rootMr != null) rootMr.sharedMaterial = globalGlowMaterial;
+                if (rootMr != null)
+                    rootMr.sharedMaterial = globalGlowMaterial;
             }
 
             // 2. 尝试查找名为 "Overlay" 的子物体
@@ -1996,12 +2318,12 @@ namespace OsuVR
             if (overlayTrans != null)
             {
                 MeshRenderer mr = overlayTrans.GetComponent<MeshRenderer>();
-                if (mr != null) mr.sharedMaterial = globalGlowMaterial;
+                if (mr != null)
+                    mr.sharedMaterial = globalGlowMaterial;
             }
 
-            // 3. 缩圈 (ApproachCircle) 和 文字 (Text) 
+            // 3. 缩圈 (ApproachCircle) 和 文字 (Text)
             // 因为我们没去查找它们，所以它们会保持原样！安全！
         }
-
     }
 }

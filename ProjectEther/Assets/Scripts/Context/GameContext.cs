@@ -30,6 +30,22 @@ namespace OsuVR
         public bool ShouldRetry { get; set; } = false;
 
         // =========================================================
+        // 选歌浏览状态：仅在本次运行内保留，不与游玩/重试路径混用
+        // =========================================================
+
+        /// <summary>上次选中的难度文件路径。</summary>
+        public string SongSelectionBeatmapPath { get; set; }
+
+        /// <summary>上次选中的谱面目录，用于原难度删除后的回退。</summary>
+        public string SongSelectionFolderPath { get; set; }
+
+        /// <summary>列表的归一化滚动位置，1 表示顶部。</summary>
+        public float SongSelectionScrollPosition { get; set; } = 1f;
+
+        /// <summary>本次运行的搜索、排序和筛选条件。</summary>
+        public SongLibraryQuery SongSelectionQuery { get; } = new SongLibraryQuery();
+
+        // =========================================================
         // Mod 系统
         // =========================================================
 
@@ -49,14 +65,6 @@ namespace OsuVR
         public void SetSelectedMods(ModSelection mods)
         {
             _selectedMods = mods?.Clone() ?? new ModSelection();
-        }
-
-        /// <summary>
-        /// 清除 Mod 选择
-        /// </summary>
-        public void ClearMods()
-        {
-            _selectedMods.Clear();
         }
 
         // =========================================================
@@ -87,6 +95,8 @@ namespace OsuVR
         /// 设置场景名称
         /// </summary>
         public string SettingsSceneName { get; set; } = "SettingsScene";
+
+        internal bool OpenSettingsForImport { get; set; }
 
         /// <summary>
         /// 当前游玩的谱面路径 (用于重试)
@@ -130,7 +140,10 @@ namespace OsuVR
         /// <summary>
         /// 场景加载完成回调
         /// </summary>
-        private void OnSceneLoaded(UnityEngine.SceneManagement.Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode)
+        private void OnSceneLoaded(
+            UnityEngine.SceneManagement.Scene scene,
+            UnityEngine.SceneManagement.LoadSceneMode mode
+        )
         {
             // 如果是重试，清除标记
             if (scene.name == GameSceneName && ShouldRetry)

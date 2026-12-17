@@ -1,5 +1,5 @@
-using UnityEngine;
 using OsuVR.Storyboard.Data;
+using UnityEngine;
 
 namespace OsuVR.Storyboard.Engine
 {
@@ -9,41 +9,29 @@ namespace OsuVR.Storyboard.Engine
     /// </summary>
     public abstract class SBSpriteCommand
     {
+        public int Sequence;
         public double StartTime;
         public double EndTime;
         public SBEasing Easing;
         public SBCommandTarget Target;
 
-        protected SBSpriteCommand(SBCommandTarget target, SBEasing easing, double startTime, double endTime)
+        protected SBSpriteCommand(
+            SBCommandTarget target,
+            SBEasing easing,
+            double startTime,
+            double endTime
+        )
         {
             Target = target;
             Easing = easing;
             StartTime = startTime;
-            EndTime = endTime;
-        }
-
-        /// <summary>
-        /// 计算经过缓动后的归一化进度 [0,1]
-        /// </summary>
-        public float GetProgress(double time)
-        {
-            if (StartTime == EndTime)
-                return time < StartTime ? 0f : 1f;
-            if (time < StartTime) return 0f;
-            if (time > EndTime) return 1f;
-            return EasingMath.Interpolate(Easing, (float)((time - StartTime) / (EndTime - StartTime)));
+            EndTime = System.Math.Max(startTime, endTime);
         }
 
         /// <summary>
         /// 创建时间偏移后的副本 (用于 Loop 展开)
         /// </summary>
         public abstract SBSpriteCommand CreateOffsetCommand(double offset);
-
-        /// <summary>
-        /// 创建 "hold" 命令：将 EndValue 保持在 [holdStart, holdEnd] 区间
-        /// 用于 Loop 展开优化——超出展开限制的迭代用 hold 覆盖
-        /// </summary>
-        public abstract SBSpriteCommand CreateHoldCommand(double holdStart, double holdEnd);
     }
 
     /// <summary>
@@ -54,8 +42,14 @@ namespace OsuVR.Storyboard.Engine
         public float StartValue;
         public float EndValue;
 
-        public SBFloatCommand(SBCommandTarget target, SBEasing easing, double startTime, double endTime,
-            float startValue, float endValue)
+        public SBFloatCommand(
+            SBCommandTarget target,
+            SBEasing easing,
+            double startTime,
+            double endTime,
+            float startValue,
+            float endValue
+        )
             : base(target, easing, startTime, endTime)
         {
             StartValue = startValue;
@@ -64,12 +58,17 @@ namespace OsuVR.Storyboard.Engine
 
         public override SBSpriteCommand CreateOffsetCommand(double offset)
         {
-            return new SBFloatCommand(Target, Easing, StartTime + offset, EndTime + offset, StartValue, EndValue);
-        }
-
-        public override SBSpriteCommand CreateHoldCommand(double holdStart, double holdEnd)
-        {
-            return new SBFloatCommand(Target, SBEasing.Linear, holdStart, holdEnd, EndValue, EndValue);
+            return new SBFloatCommand(
+                Target,
+                Easing,
+                StartTime + offset,
+                EndTime + offset,
+                StartValue,
+                EndValue
+            )
+            {
+                Sequence = Sequence,
+            };
         }
     }
 
@@ -78,11 +77,17 @@ namespace OsuVR.Storyboard.Engine
     /// </summary>
     public class SBColorCommand : SBSpriteCommand
     {
-        public Color32 StartValue;
-        public Color32 EndValue;
+        public Color StartValue;
+        public Color EndValue;
 
-        public SBColorCommand(SBCommandTarget target, SBEasing easing, double startTime, double endTime,
-            Color32 startValue, Color32 endValue)
+        public SBColorCommand(
+            SBCommandTarget target,
+            SBEasing easing,
+            double startTime,
+            double endTime,
+            Color startValue,
+            Color endValue
+        )
             : base(target, easing, startTime, endTime)
         {
             StartValue = startValue;
@@ -91,12 +96,17 @@ namespace OsuVR.Storyboard.Engine
 
         public override SBSpriteCommand CreateOffsetCommand(double offset)
         {
-            return new SBColorCommand(Target, Easing, StartTime + offset, EndTime + offset, StartValue, EndValue);
-        }
-
-        public override SBSpriteCommand CreateHoldCommand(double holdStart, double holdEnd)
-        {
-            return new SBColorCommand(Target, SBEasing.Linear, holdStart, holdEnd, EndValue, EndValue);
+            return new SBColorCommand(
+                Target,
+                Easing,
+                StartTime + offset,
+                EndTime + offset,
+                StartValue,
+                EndValue
+            )
+            {
+                Sequence = Sequence,
+            };
         }
     }
 
@@ -105,31 +115,49 @@ namespace OsuVR.Storyboard.Engine
     /// </summary>
     public class SBBoolCommand : SBSpriteCommand
     {
+        public bool UseInitialValue;
+        public bool Suppressed,
+            ResetSuppressed;
         public bool StartValue;
         public bool EndValue;
 
-        public SBBoolCommand(SBCommandTarget target, SBEasing easing, double startTime, double endTime,
-            bool startValue, bool endValue)
+        public SBBoolCommand(
+            SBCommandTarget target,
+            SBEasing easing,
+            double startTime,
+            double endTime,
+            bool startValue,
+            bool endValue
+        )
             : base(target, easing, startTime, endTime)
         {
+            UseInitialValue = startTime == endTime;
             StartValue = startValue;
             EndValue = endValue;
         }
 
         public override SBSpriteCommand CreateOffsetCommand(double offset)
         {
-            return new SBBoolCommand(Target, Easing, StartTime + offset, EndTime + offset, StartValue, EndValue);
-        }
-
-        public override SBSpriteCommand CreateHoldCommand(double holdStart, double holdEnd)
-        {
-            return new SBBoolCommand(Target, SBEasing.Linear, holdStart, holdEnd, EndValue, EndValue);
+            return new SBBoolCommand(
+                Target,
+                Easing,
+                StartTime + offset,
+                EndTime + offset,
+                StartValue,
+                EndValue
+            )
+            {
+                Sequence = Sequence,
+                UseInitialValue = UseInitialValue,
+                Suppressed = Suppressed,
+                ResetSuppressed = ResetSuppressed,
+            };
         }
     }
 
     /// <summary>
     /// Loop 容器命令 (对应 osu!droid CommandLoop)
-    /// 包含一个内层 CommandGroup，在 ToFlatGroup() 时展开为偏移后的普通命令
+    /// 保存内层 CommandGroup，由 SBTimelineFlattener 转换为扁平数据。
     /// </summary>
     public class SBLoopCommand : SBSpriteCommand
     {
@@ -140,23 +168,21 @@ namespace OsuVR.Storyboard.Engine
         public SBLoopCommand(double startTime, int loopCount, SBCommandGroup innerGroup)
             : base(SBCommandTarget.Alpha, SBEasing.Linear, startTime, 0)
         {
-            LoopCount = loopCount;
+            // 解析器保存的是总迭代次数（文件中的重复次数）。重复次数为 0 时，
+            // lazer 会把它归一化为播放一次。
+            LoopCount = loopCount <= 0 ? 1 : loopCount;
             InnerGroup = innerGroup;
-            // 计算内层命令的时间跨度
-            LoopDuration = innerGroup.EndTime() - innerGroup.StartTime();
-            if (LoopDuration <= 0) LoopDuration = 1;
-            // 设置 EndTime 为循环结束时间（用于 Schedule）
-            EndTime = StartTime + LoopCount * LoopDuration;
+            double first = innerGroup.Commands.Count == 0 ? 0 : innerGroup.StartTime();
+            LoopDuration =
+                innerGroup.Commands.Count == 0
+                    ? 0
+                    : System.Math.Max(0, innerGroup.EndTime() - first);
+            EndTime = StartTime + first + LoopCount * LoopDuration;
         }
 
         public override SBSpriteCommand CreateOffsetCommand(double offset)
         {
             return new SBLoopCommand(StartTime + offset, LoopCount, InnerGroup);
-        }
-
-        public override SBSpriteCommand CreateHoldCommand(double holdStart, double holdEnd)
-        {
-            return null; // Loop commands don't need hold
         }
     }
 }

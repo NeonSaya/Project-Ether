@@ -1,7 +1,7 @@
-using UnityEngine;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using UnityEngine;
 using UnityEngine.Networking;
 
 namespace OsuVR
@@ -19,22 +19,28 @@ namespace OsuVR
         // =========================================================
         [Header("配置")]
         public SkinConfig defaultSkin;
-        [Range(0, 1)] public float masterVolume = 1.0f;
-        [Range(0, 1)] public float musicVolume = 0.8f;
-        [Range(0, 1)] public float sfxVolume = 1.0f;
 
-        [Header("音频延迟补偿")]
-        [Tooltip("音效延迟补偿（毫秒）：正值延迟播放，负值提前播放。osu!默认约20-30ms")]
-        [Range(-100, 100)] public float audioLatencyCompensation = 20f;
+        [Range(0, 1)]
+        public float masterVolume = 1.0f;
+
+        [Range(0, 1)]
+        public float musicVolume = 0.8f;
+
+        [Range(0, 1)]
+        public float sfxVolume = 1.0f;
 
         // =========================================================
         // 运行时状态
         // =========================================================
         [Header("运行时")]
-        private Dictionary<string, AudioClip> beatmapSkinCache = new Dictionary<string, AudioClip>();
+        private Dictionary<string, AudioClip> beatmapSkinCache =
+            new Dictionary<string, AudioClip>();
         private AudioSource sliderLoopSource;
         private AudioSource spinnerLoopSource;
-        private List<AudioSource> oneShotPool = new List<AudioSource>();
+        private readonly HashSet<SliderController> sliderLoopOwners =
+            new HashSet<SliderController>();
+        private readonly List<AudioSource> oneShotPool = new List<AudioSource>();
+        private int nextBusyOneShotSource;
         private double audioSystemLatency = 0;
 
         // =========================================================
@@ -54,16 +60,21 @@ namespace OsuVR
                 return;
             }
 
+            // Inspector 未配置时给默认皮肤兜底，避免第一次击打就 NRE
+            if (defaultSkin == null)
+            {
+                defaultSkin = ScriptableObject.CreateInstance<SkinConfig>();
+                Debug.LogWarning("[AudioManager] 未配置 SkinConfig，使用默认值兜底");
+            }
+
             InitializeAudioSources();
         }
 
         private void InitializeAudioSources()
         {
-            int bufferLength;
-            int numBuffers;
-            AudioSettings.GetDSPBufferSize(out bufferLength, out numBuffers);
+            AudioSettings.GetDSPBufferSize(out int bufferLength, out _);
             audioSystemLatency = (double)bufferLength / AudioSettings.outputSampleRate;
-            Debug.Log($"[Audio] 系统硬件延迟: {audioSystemLatency * 1000:F2} ms, 音效补偿: {audioLatencyCompensation} ms");
+            Debug.Log($"[Audio] 系统 DSP 缓冲时长: {audioSystemLatency * 1000:F2} ms");
 
             for (int i = 0; i < 20; i++)
             {
@@ -72,6 +83,7 @@ namespace OsuVR
                 var src = go.AddComponent<AudioSource>();
                 src.playOnAwake = false;
                 src.spatialBlend = 0;
+                src.volume = 1f;
                 oneShotPool.Add(src);
             }
 
@@ -101,24 +113,39 @@ namespace OsuVR
         {
             foreach (var clip in beatmapSkinCache.Values)
             {
-                if (clip != null) Destroy(clip);
+                if (clip != null)
+                    Destroy(clip);
             }
             beatmapSkinCache.Clear();
 
-            StartCoroutine(LoadSamplesRoutine(mapFolderPath));
+            // 停掉上一谱面的加载协程，防止快速切歌时旧协程把上谱 clip 写进刚清空的新缓存
+            if (_loadSamplesCoroutine != null)
+            {
+                StopCoroutine(_loadSamplesCoroutine);
+                _loadSamplesCoroutine = null;
+            }
+            _loadSamplesCoroutine = StartCoroutine(LoadSamplesRoutine(mapFolderPath));
         }
+
+        private Coroutine _loadSamplesCoroutine;
 
         private IEnumerator LoadSamplesRoutine(string folder)
         {
-            string[] files = Directory.GetFiles(folder, "*.wav");
+            // Android 文件系统大小写敏感：".WAV" 用 "*.wav" 模式匹配不到，改为全量枚举+忽略大小写过滤
+            string[] files = Directory.GetFiles(folder);
             foreach (var filePath in files)
             {
+                if (!filePath.EndsWith(".wav", System.StringComparison.OrdinalIgnoreCase))
+                    continue;
                 string fileName = Path.GetFileNameWithoutExtension(filePath).ToLower();
 
-                if (!fileName.Contains("hit") && !fileName.Contains("slider")) continue;
+                if (!fileName.Contains("hit") && !fileName.Contains("slider"))
+                    continue;
 
-                string url = "file://" + filePath;
-                using (UnityWebRequest www = UnityWebRequestMultimedia.GetAudioClip(url, AudioType.WAV))
+                string url = new System.Uri(Path.GetFullPath(filePath)).AbsoluteUri;
+                using (
+                    UnityWebRequest www = UnityWebRequestMultimedia.GetAudioClip(url, AudioType.WAV)
+                )
                 {
                     yield return www.SendWebRequest();
                     if (www.result == UnityWebRequest.Result.Success)
@@ -149,15 +176,25 @@ namespace OsuVR
             }
 
             // 最终音量 = TimingPoint音量 × 样本倍率
-            float finalVolume = (hitObject.TimingPointVolume / 100f) * (hitObject.SampleVolume / 100f);
+            float finalVolume =
+                (hitObject.TimingPointVolume / 100f) * (hitObject.SampleVolume / 100f);
 
             SampleSet set = hitObject.SampleSet;
-            if (set == SampleSet.None) set = SampleSet.Normal;
+            if (set == SampleSet.None)
+                set = SampleSet.Normal;
 
             SampleSet additionSet = hitObject.AdditionSet;
-            if (additionSet == SampleSet.None) additionSet = set;
+            if (additionSet == SampleSet.None)
+                additionSet = set;
 
             int customIndex = hitObject.CustomIndex;
+
+            OsuVR.Storyboard.StoryboardRenderer.Instance?.NotifyHitSound(
+                set,
+                additionSet,
+                soundType,
+                customIndex
+            );
 
             // 始终播放 Normal (底鼓)
             PlaySpecificSample(set, HitSoundType.Normal, customIndex, finalVolume);
@@ -184,7 +221,8 @@ namespace OsuVR
         /// <param name="nodeIndex">节点索引 (0=Head, 1+=Repeat/Tail)</param>
         public void PlaySliderNodeSound(SliderObject slider, int nodeIndex)
         {
-            if (slider == null) return;
+            if (slider == null)
+                return;
 
             // 获取节点音效列表
             List<HitSampleInfo> nodeSamples = null;
@@ -197,10 +235,12 @@ namespace OsuVR
             float volume = (slider.TimingPointVolume / 100f) * (slider.SampleVolume / 100f);
 
             SampleSet sampleSet = slider.SampleSet;
-            if (sampleSet == SampleSet.None) sampleSet = SampleSet.Normal;
+            if (sampleSet == SampleSet.None)
+                sampleSet = SampleSet.Normal;
 
             SampleSet additionSet = slider.AdditionSet;
-            if (additionSet == SampleSet.None) additionSet = sampleSet;
+            if (additionSet == SampleSet.None)
+                additionSet = sampleSet;
 
             int customIndex = slider.CustomIndex;
 
@@ -213,7 +253,14 @@ namespace OsuVR
             {
                 // 回退：使用滑条默认音效
                 HitSoundType soundType = slider.HitSound;
-                if (soundType == HitSoundType.None) soundType = HitSoundType.Normal;
+                if (soundType == HitSoundType.None)
+                    soundType = HitSoundType.Normal;
+                OsuVR.Storyboard.StoryboardRenderer.Instance?.NotifyHitSound(
+                    sampleSet,
+                    additionSet,
+                    soundType,
+                    customIndex
+                );
 
                 PlaySpecificSample(sampleSet, HitSoundType.Normal, customIndex, volume);
 
@@ -231,6 +278,7 @@ namespace OsuVR
         /// </summary>
         private void PlayNodeSamples(List<HitSampleInfo> samples, float volume)
         {
+            OsuVR.Storyboard.StoryboardRenderer.Instance?.NotifyHitSamples(samples);
             foreach (var sample in samples)
             {
                 if (sample is BankHitSampleInfo bankSample)
@@ -254,7 +302,7 @@ namespace OsuVR
             {
                 SampleBank.Soft => SampleSet.Soft,
                 SampleBank.Drum => SampleSet.Drum,
-                _ => SampleSet.Normal
+                _ => SampleSet.Normal,
             };
         }
 
@@ -263,11 +311,15 @@ namespace OsuVR
         /// </summary>
         private HitSoundType ConvertNameToHitSoundType(string name)
         {
-            if (string.IsNullOrEmpty(name)) return HitSoundType.Normal;
+            if (string.IsNullOrEmpty(name))
+                return HitSoundType.Normal;
 
-            if (name.Contains("whistle")) return HitSoundType.Whistle;
-            if (name.Contains("finish")) return HitSoundType.Finish;
-            if (name.Contains("clap")) return HitSoundType.Clap;
+            if (name.Contains("whistle"))
+                return HitSoundType.Whistle;
+            if (name.Contains("finish"))
+                return HitSoundType.Finish;
+            if (name.Contains("clap"))
+                return HitSoundType.Clap;
 
             return HitSoundType.Normal;
         }
@@ -284,31 +336,39 @@ namespace OsuVR
         {
             float finalVol = volume * masterVolume * sfxVolume;
             AudioClip clip = GetClip(set, HitSoundType.Normal, index, false, true);
-            if (clip) PlayOneShot(clip, finalVol);
+            if (clip)
+                PlayOneShot(clip, finalVol);
         }
 
-        /// <summary>
-        /// 切换滑条滑动循环音效
-        /// </summary>
-        public void ToggleSliderLoop(bool isPlaying, SampleSet set = SampleSet.Normal, int index = 0)
+        /// <summary>登记正在跟踪的滑条；共享循环音源只在最后一条退出时停止。</summary>
+        public void StartSliderLoop(SliderController owner, SampleSet set, int index)
         {
-            if (isPlaying)
+            if (owner == null || !sliderLoopOwners.Add(owner) || sliderLoopSource.isPlaying)
+                return;
+
+            AudioClip clip = GetClip(set, HitSoundType.Normal, index, true, false);
+            if (clip != null)
             {
-                if (!sliderLoopSource.isPlaying)
-                {
-                    AudioClip clip = GetClip(set, HitSoundType.Normal, index, true, false);
-                    if (clip)
-                    {
-                        sliderLoopSource.clip = clip;
-                        sliderLoopSource.volume = 0.5f * masterVolume * sfxVolume;
-                        sliderLoopSource.Play();
-                    }
-                }
+                sliderLoopSource.clip = clip;
+                sliderLoopSource.volume = 0.5f * masterVolume * sfxVolume;
+                sliderLoopSource.Play();
             }
-            else
-            {
+        }
+
+        public void StopSliderLoop(SliderController owner)
+        {
+            if (
+                !ReferenceEquals(owner, null)
+                && sliderLoopOwners.Remove(owner)
+                && sliderLoopOwners.Count == 0
+            )
                 sliderLoopSource.Stop();
-            }
+        }
+
+        public void StopAllSliderLoops()
+        {
+            sliderLoopOwners.Clear();
+            sliderLoopSource.Stop();
         }
 
         // =========================================================
@@ -354,18 +414,16 @@ namespace OsuVR
         /// <summary>
         /// 查找音频文件
         /// </summary>
-        private AudioClip GetClip(SampleSet set, HitSoundType type, int index, bool isSlide = false, bool isTick = false)
+        private AudioClip GetClip(
+            SampleSet set,
+            HitSoundType type,
+            int index,
+            bool isSlide = false,
+            bool isTick = false
+        )
         {
-            string prefix = set.ToString().ToLower();
-            string middle = "hit";
-            string suffix = type.ToString().ToLower();
-
-            if (isSlide) { middle = "slider"; suffix = "slide"; }
-            else if (isTick) { middle = "slider"; suffix = "tick"; }
-            else if (type == HitSoundType.Normal) suffix = "normal";
-
-            string indexStr = (index > 1) ? index.ToString() : "";
-            string searchKey = $"{prefix}-{middle}{suffix}{indexStr}";
+            // key 空间有限（皮肤集×音效类型×编号×slide/tick），预缓存拼接结果，击打热路径零分配
+            string searchKey = GetSearchKey(set, type, index, isSlide, isTick);
 
             // 从自定义缓存找
             if (beatmapSkinCache.TryGetValue(searchKey, out AudioClip customClip))
@@ -373,10 +431,10 @@ namespace OsuVR
                 return customClip;
             }
 
-            // 回退查找
+            // 回退查找（去编号基础 key = index 1 的 key）
             if (index > 1)
             {
-                string fallbackKey = $"{prefix}-{middle}{suffix}";
+                string fallbackKey = GetSearchKey(set, type, 1, isSlide, isTick);
                 if (beatmapSkinCache.TryGetValue(fallbackKey, out AudioClip fallbackClip))
                     return fallbackClip;
             }
@@ -385,41 +443,76 @@ namespace OsuVR
             return defaultSkin.GetDefaultClip(set, type, isSlide, isTick);
         }
 
+        private readonly Dictionary<
+            (SampleSet, HitSoundType, int, bool, bool),
+            string
+        > _searchKeyCache = new();
+
+        private string GetSearchKey(
+            SampleSet set,
+            HitSoundType type,
+            int index,
+            bool isSlide,
+            bool isTick
+        )
+        {
+            if (index < 0)
+                index = 0; // 负值视为无编号（与旧逻辑 indexStr 为空一致），同时避免负数哈希位污染
+            // 完整编号参与缓存身份，避免相隔 1024 的样本共用缓存槽。
+            var h = (set, type, index, isSlide, isTick);
+            if (!_searchKeyCache.TryGetValue(h, out string key))
+            {
+                string prefix = set.ToString().ToLower();
+                string middle = "hit";
+                string suffix = type.ToString().ToLower();
+
+                if (isSlide)
+                {
+                    middle = "slider";
+                    suffix = "slide";
+                }
+                else if (isTick)
+                {
+                    middle = "slider";
+                    suffix = "tick";
+                }
+                else if (type == HitSoundType.Normal)
+                    suffix = "normal";
+
+                string indexStr = (index > 1) ? index.ToString() : "";
+                key = $"{prefix}-{middle}{suffix}{indexStr}";
+                _searchKeyCache[h] = key;
+            }
+            return key;
+        }
+
         private void PlayOneShot(AudioClip clip, float vol)
         {
-            // 找一个空闲的 AudioSource（for 循环替代 Lambda，消除 GC 分配）
             AudioSource src = null;
             for (int i = 0; i < oneShotPool.Count; i++)
             {
-                if (!oneShotPool[i].isPlaying) { src = oneShotPool[i]; break; }
+                if (!oneShotPool[i].isPlaying)
+                {
+                    src = oneShotPool[i];
+                    break;
+                }
             }
             if (src == null)
             {
-                // 池用完了，动态创建新的 AudioSource
-                var go = new GameObject("SFX_OneShot_Dynamic_" + oneShotPool.Count);
-                go.transform.SetParent(transform);
-                src = go.AddComponent<AudioSource>();
-                src.playOnAwake = false;
-                src.spatialBlend = 0;
-                oneShotPool.Add(src);
-                Debug.LogWarning($"[Audio] 音效池已满，动态创建新的 AudioSource，当前池大小: {oneShotPool.Count}");
+                // PlayOneShot 可在同一 AudioSource 上叠加，不必在命中热路径创建物体。
+                src = oneShotPool[nextBusyOneShotSource];
+                nextBusyOneShotSource = (nextBusyOneShotSource + 1) % oneShotPool.Count;
             }
-            src.volume = vol;
-            src.PlayOneShot(clip);
+            src.PlayOneShot(clip, vol);
         }
 
         // =========================================================
-        // Settings Integration
+        // 设置系统对接
         // =========================================================
 
         public void SetMasterVolume(float volume)
         {
             masterVolume = Mathf.Clamp01(volume);
-        }
-
-        public void SetMusicVolume(float volume)
-        {
-            musicVolume = Mathf.Clamp01(volume);
         }
 
         public void SetSFXVolume(float volume)
