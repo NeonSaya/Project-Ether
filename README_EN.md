@@ -1,9 +1,9 @@
 # Project Ether (VR osu! Player)
 
-![Unity](https://img.shields.io/badge/Made%20with-Unity%202022.3%20LTS-black?style=flat&logo=unity)
+![Unity](https://img.shields.io/badge/Made%20with-Unity%206.0%20LTS-black?style=flat&logo=unity)
 ![C#](https://img.shields.io/badge/Language-C%23-blue)
 ![Platform](https://img.shields.io/badge/Platform-PC%20VR%20%2F%20Standalone%20VR%20(OpenXR)-green)
-![Status](https://img.shields.io/badge/Status-v0.8.0-brightgreen)
+![Status](https://img.shields.io/badge/Status-unity6--beta-orange)
 
 [中文](README.md) | **English**
 
@@ -17,7 +17,7 @@ What we want is to **fuse the exhilarating hit feedback of Beat Saber with the t
 
 With virtual ray pointers resting in your hands, every high-quality osu! beatmap becomes an audiovisual feast of pure sound waves and dazzling light.
 
-> 🟢 **Current Status: v0.8.0**
+> 🟠 **Unity 6 beta · v0.8.0**
 
 > The core loop (Launch -> Song Select -> Play -> Result) is fully connected, and Circle, Slider and Spinner all take part in play. Storyboard command parsing and GPU instanced rendering are live, with background / video / SB three-layer compositing and brightness plus opacity steered from the settings panel. Unity Jobs + Burst have taken over part of the timeline evaluation, matrix maths and particle colour updates, while the main thread keeps object management and draw submission. There is a first pass of a scene stage: it drifts with the AudioLink spectrum and BPM and adds a light touch of hit feedback, while menus and song select stay on a soft steady glow. It is still rough, with an Effekseer integration lined up as the next step, and the larger MMD-style dynamic stage is a way off yet.
 >
@@ -35,13 +35,13 @@ With virtual ray pointers resting in your hands, every high-quality osu! beatmap
 
 ## 💻 Tech Stack
 
-The project is built on Unity 2022.3 LTS, and both cross-platform support and high-performance rendering rest on that stack:
+The `unity6-beta` branch brings the Project Ether player to Unity 6. For the Unity 2022 project, check out `main` in a separate directory.
 
-* **Game Engine**: Unity 2022.3.22f1 LTS, which provides long-term stable support.
-* **Rendering**: Universal Render Pipeline (URP 14.0.10), which holds up visual quality while keeping frame rates high on mobile VR devices such as Quest.
+* **Game Engine** — Unity 6.0 LTS (6000.0.67f1).
+* **Rendering** — Universal Render Pipeline (URP 17.0.4) with Compatibility Mode enabled.
 * **VR Interaction Layer**: XR Interaction Toolkit (XRI 3.3.1), the official XR toolkit that handles headset tracking, controller 6DoF movement and ray interaction logic.
-* **Underlying XR Plugin**: OpenXR 1.10.0 for broad compatibility, with the Oculus XR Plugin 4.2.0 embedded.
-* **Visual & Text Solutions**: TextMeshPro (TMP 3.0.6) keeps text crisp even up close in VR; Visual Effect Graph (VFX 14.0.10) drives large GPU particle effects.
+* **XR plug-ins** — OpenXR 1.16.1 and Oculus XR Plugin 4.5.2.
+* **Visuals and text** — TextMeshPro ships with Unity UI 2.0.0. The project also includes Visual Effect Graph 17.0.4.
 * **Audio Visualization Stack**: `Lasp` (Keijiro) provides PC-side system-level low-latency FFT audio capture (guarded by the `#if LASP` macro, defined only for Standalone; it also needs an analyser component in the scene before it does anything), `AudioLink` provides DFT fine-grained frequency data through reflective integration (cross-platform compatible), and `AudioVisualizationManager` unifies three-band global Shader parameter injection and the spectrum analysis pipeline.
 * **Multithreading Architecture**: Unity Jobs System + Burst Compiler, with Storyboard timeline evaluation, matrix maths and ambient particle colour updates offloaded to worker threads; object management, draw submission and note spawn preparation stay on the main thread.
 * **Architecture**: C# object-oriented design, with data and view kept in separate modules, which makes forking and large-scale customization straightforward.
@@ -123,14 +123,14 @@ Start with the data flow; it explains how the rest of the project fits together:
 
 ### 1. Hardware & Software Requirements
 * **Operating System**: Windows 10/11.
-* **Development Environment**: Use **Unity 2022.3.22f1 LTS** or a later 2022.3 release.
+* **Development environment** — Open this branch with **Unity 6000.0.67f1**.
 * **Hardware**: PC VR headsets supporting the OpenXR standard (e.g., Valve Index, Meta Quest via Link, Pico 4 via Streaming Assistant). If you don't have a headset on hand, you can also enable Unity's built-in `XR Device Simulator` in the project to simulate controllers with keyboard and mouse.
 
 ### 2. Step-by-Step Project Setup
 1. **Clone the Source Code**:
    Find a suitable location and open your terminal to execute:
    ```bash
-   git clone https://github.com/NeonSaya/Project-Ether.git
+   git clone --branch unity6-beta https://github.com/NeonSaya/Project-Ether.git
    ```
 2. **Import into Unity Hub**: Open Unity Hub, click the `Add` button, and select the just-cloned `Project-Ether/ProjectEther` subdirectory. When first opening the project, Unity will frantically download URP and XR related dependency packages and compile all project Shaders — grab a coffee and patiently wait a few minutes.
 3. **Prepare Beatmap Resources**:
@@ -242,11 +242,11 @@ This is the project's killer feature. Core logic: `Audio digitization (FFT) -> D
 - [x] **Binary Search Replaces Linear Scan**: `SpawnNotes` uses O(log N) upper bound search replacing while loops.
 - [x] **Custom Collision Detection**: Keeping the current state for now. Each hand fires one `SphereCastNonAlloc` per frame, which measurements show is not a bottleneck at current beatmap scales; the implementation changes only if a real performance problem appears.
 
-### Phase ???: Beyond the Stars — 🔭 Looking Toward Unity 6
+### Unity 6 migration
 
-> This is not a mandatory item on the roadmap, more like a distant aspiration. From Unity 2022 LTS to Unity 6 means the full readiness of next-generation rendering stacks like Render Graph and GPU Resident Drawer. We plan to migrate Project Ether to the new engine, maintaining the existing style and experience while stepping into the next technological generation. When exactly we'll embark is still being charted, but the direction is already on the star map.
+> The gameplay and menus follow `main`. You can try them in the Unity 6 Editor on this branch. Windows and Android builds still need testing on headsets.
 
-- [ ] **Engine Upgrade to Unity 6**: Migrate from Unity 2022.3.22f1 LTS, completing API adaptation, package dependency updates and deprecated API replacement. Before setting off, capture a reproducible Unity 2022 baseline for both platform builds, judgement, media playback and frame times on a separate branch, and settle the target version only after it passes.
+- [x] **Editor support** — Update the project dependencies, XR tracking and UI code for Unity 6.
 - [ ] **URP Render Graph Adaptation**: Move the holographic screen, SB instanced rendering and post-processing into Render Graph step by step. SB currently records its own RT work outside the graph through `Graphics.ExecuteCommandBuffer`, and the holographic screen is a MeshRenderer with shared materials, so this is far more than renaming a few APIs, and the first step is measuring whether there is real fallback overhead.
 - [ ] **GPU Resident Drawer & STP**: GPU Resident Drawer only helps eligible ordinary scene MeshRenderers — Storyboard draws through procedural instancing and will chart its own path. STP needs its own version and XR support assessment: the Unity 6.0 compatibility table marks it unsupported, so it stays on the watch list rather than the MSAA replacement slot.
 - [ ] **Full Pipeline Regression & Dual-Platform Verification**: After upgrade, cover core gameplay judgement, beatmap parsing, Storyboard full-command rendering, and PC VR / Standalone VR dual-platform builds, ensuring no functionality regression and performance no lower than current baseline.

@@ -1,9 +1,9 @@
 # Project Ether (VR osu! Player)
 
-![Unity](https://img.shields.io/badge/Made%20with-Unity%202022.3%20LTS-black?style=flat&logo=unity)
+![Unity](https://img.shields.io/badge/Made%20with-Unity%206.0%20LTS-black?style=flat&logo=unity)
 ![C#](https://img.shields.io/badge/Language-C%23-blue)
 ![Platform](https://img.shields.io/badge/Platform-PC%20VR%20%2F%20Standalone%20VR%20(OpenXR)-green)
-![Status](https://img.shields.io/badge/Status-v0.8.0-brightgreen)
+![Status](https://img.shields.io/badge/Status-unity6--beta-orange)
 
 **中文** | [English](README_EN.md)
 
@@ -17,7 +17,7 @@
 
 你只需举起手中的虚拟射线，在纯粹的音波起伏与绚丽的光影交错之间，便能轻松惬意地沉浸于每一首高质量 osu! 谱面带来的视听震撼。
 
-> 🟢 **当前状态：v0.8.0**
+> 🟠 **Unity 6 测试分支 · v0.8.0**
 
 > 核心链路（启动 -> 选曲 -> 游玩 -> 结算）已经打通，单点 (Circle)、滑条 (Slider)、转盘 (Spinner) 都已加入演奏。Storyboard 常见指令解析与 GPU 实例化渲染已上线，背景图、视频、SB 三层合成，亮度与透明度交给设置面板统一掌舵。Unity Jobs + Burst 已接手部分时间轴求值、矩阵计算与粒子颜色更新；主线程仍负责对象管理和绘制提交。打歌场景新增了一版场景舞台，会跟着 AudioLink 频谱与 BPM 起伏，再叠一层轻微的命中反馈；菜单、选歌与结算这些非打歌场景用的是柔和常亮的光。这版还比较粗糙，后续会接到 Effekseer 上继续优化，离心里那个 MMD 风格大型动态舞台也还有段距离。
 >
@@ -35,12 +35,12 @@
 
 ## 💻 技术栈与底层依赖 (Tech Stack)
 
-本项目基于 Unity 2022.3 LTS 构建，跨平台与高性能渲染都建立在这套技术栈上：
-* **游戏引擎**: Unity 2022.3.22f1 LTS —— 提供长期、稳定的底层架构支持。
-* **画面渲染**: 通用渲染管线 (Universal Render Pipeline, URP 14.0.10) —— 在保证极佳画面表现力的同时，为移动端 VR 设备 (如 Quest) 提供了极高的渲染效率与帧率保障。
+`unity6-beta` 分支使用 Unity 6。想继续使用 Unity 2022，可以把 `main` 分支克隆到另一个目录。
+* **游戏引擎** — Unity 6.0 LTS（6000.0.67f1）。
+* **画面渲染** — 通用渲染管线（URP 17.0.4），当前开启兼容模式。
 * **VR 交互层**: XR Interaction Toolkit (XRI 3.3.1) —— 官方强大的 XR 封装库，稳定处理头显空间定位、手柄 6DoF 移动以及复杂的射线触发逻辑。
-* **底层 XR 插件**: 采用高度兼容的 OpenXR 1.10.0 协议标准，并内嵌 Oculus XR Plugin 4.2.0。
-* **视觉与文本方案**: 使用 TextMeshPro (TMP 3.0.6) 保证在 VR 近距离观察下依然锐利的字体渲染；结合 Visual Effect Graph (VFX 14.0.10) 驱动 GPU 级别的大规模绚丽粒子特效。
+* **底层 XR 插件** — OpenXR 1.16.1 和 Oculus XR Plugin 4.5.2。
+* **视觉与文本** — TextMeshPro 随 Unity UI 2.0.0 提供，工程还包含 Visual Effect Graph 17.0.4。
 * **音频可视化栈**: `Lasp` (Keijiro) 提供 PC 端系统级低延迟 FFT 音频捕获（`#if LASP` 宏隔离，仅 Standalone 定义，且需要在场景里配置分析组件才会启用），`AudioLink` 通过反射式集成提供 DFT 精细频段数据（跨平台兼容），`AudioVisualizationManager` 统一管理三频段全局 Shader 参数注入与频谱分析管线。
 * **多线程架构**: Unity Jobs System + Burst Compiler —— Storyboard 的时间轴求值与矩阵计算、环境粒子颜色更新等重活已剥离至 Worker Thread 并行执行；对象管理、绘制提交与音符生成准备仍在主线程完成。
 * **编程架构**: C# 面向对象设计 —— 严格遵循数据与视图分离的模块化架构，为开源社区的二次开发与大规模魔改提供了极其友好的土壤。
@@ -122,14 +122,14 @@ Assets/
 
 ### 1. 硬件与软件环境要求
 * **操作系统**: Windows 10/11。
-* **开发环境**: 请务必使用 **Unity 2022.3.22f1 LTS** 或 2022.3 系列的更高版本。
+* **开发环境** — 请使用 **Unity 6000.0.67f1** 打开这个分支。
 * **硬件设备**: 支持 OpenXR 标准的 PC VR 头显 (如 Valve Index, Meta Quest via Link, Pico 4 via Streaming Assistant)。手头暂时没有头显也没关系——项目中开启 Unity 自带的 `XR Device Simulator`，即可用键鼠模拟手柄体验完整流程。
 
 ### 2. 手把手教你跑起项目
 1. **拉取源码**:
    找个风水宝地，打开你的终端执行：
    ```bash
-   git clone https://github.com/NeonSaya/Project-Ether.git
+   git clone --branch unity6-beta https://github.com/NeonSaya/Project-Ether.git
    ```
 2. **导入 Unity Hub**: 打开 Unity Hub，点击 `Add` 按钮，选中刚刚克隆下来的 `Project-Ether/ProjectEther` 子目录。首次打开项目时，Unity 会疯狂下载 URP 和 XR 相关的依赖包并编译全项目 Shader——泡杯咖啡，耐心等待几分钟。
 3. **准备谱面资源**:
@@ -241,11 +241,11 @@ A: 我们的 SB 引擎参考了 osu!lazer 和 storybrew 的开源实现，力求
 - [x] **二分搜索替代线性扫描**: `SpawnNotes` 中 O(log N) 上界查找替代 while 循环。
 - [x] **碰撞检测自定义化**: 目前保持现状。每只手每帧一次 `SphereCastNonAlloc`；实测在现有谱面规模下不构成瓶颈，等真的出现性能问题再换实现。
 
-### 阶段？？？：星河彼岸 — 🔭 远眺 Unity 6
+### Unity 6 迁移进度
 
-> 这不是路线图上的必选项，更像一个放在远处的念想。从 Unity 2022 LTS 到 Unity 6，意味着 Render Graph、GPU Resident Drawer 等新一代渲染栈的全面就绪。我们有计划将 Project Ether 迁入新引擎，在保持现有风格与体验的前提下，走进下一个技术世代。启程之日尚未写进日历，但方向已经在星图上。
+> 这个分支的玩法和菜单跟随 `main`，可以用 Unity 6 编辑器体验。Windows 和 Android 构建仍需在头显上验证。
 
-- [ ] **引擎升级至 Unity 6**：从 Unity 2022.3.22f1 LTS 迁移，完成 API 适配、包依赖更新与废弃接口替换。动身前先在独立分支留下 Unity 2022 双平台构建、判定、媒体播放与帧时间的可复测基线，版本号也等验证通过后再定。
+- [x] **编辑器适配** — 更新工程依赖、XR 手柄追踪和 UI 代码，支持在 Unity 6 中运行。
 - [ ] **URP Render Graph 适配**：把全息幕布、SB 实例化渲染与后处理逐步迁入 Render Graph。目前 SB 走的是图外 `Graphics.ExecuteCommandBuffer` + 自有 RT，全息幕布是 MeshRenderer 加材质——工作量远不止改几个 API 名，回退开销也将以实测数据说话。
 - [ ] **GPU Resident Drawer 与 STP**：GPU Resident Drawer 服务于符合条件的普通场景 MeshRenderer，Storyboard 的程序化实例绘制将继续走自己的专属通道；STP 的版本与 XR 支持单独评估——Unity 6.0 的兼容表中它标注为不支持，我们将等待合适的时机再让它与 MSAA 同台竞技。
 - [ ] **全链路回归与双平台验证**：升级后覆盖核心玩法判定、谱面解析、Storyboard 全指令渲染及 PC VR / Standalone VR 双平台构建，确保功能无退化、性能不低于当前基线。
