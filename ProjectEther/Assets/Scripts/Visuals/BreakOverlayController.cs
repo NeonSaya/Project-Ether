@@ -281,7 +281,7 @@ namespace OsuVR
             );
             text.gameObject.layer = gameObject.layer;
             text.font = font != null ? font : TMP_Settings.defaultFontAsset;
-            text.enableWordWrapping = false;
+            text.textWrappingMode = TextWrappingModes.NoWrap;
             text.richText = true;
             return text;
         }

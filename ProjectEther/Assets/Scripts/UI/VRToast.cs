@@ -75,7 +75,7 @@ namespace OsuVR
                 _tmp.fontSize = 22f;
                 _tmp.fontStyle = FontStyles.Bold;
                 _tmp.alignment = TextAlignmentOptions.Center;
-                _tmp.enableWordWrapping = true;
+                _tmp.textWrappingMode = TextWrappingModes.Normal;
                 _tmp.overflowMode = TextOverflowModes.Ellipsis;
                 _tmp.raycastTarget = false;
             }
@@ -105,7 +105,7 @@ namespace OsuVR
 
                 if (Application.platform == RuntimePlatform.Android || XRSettings.isDeviceActive)
                 {
-                    SubsystemManager.GetInstances(_displays);
+                    SubsystemManager.GetSubsystems(_displays);
                     foreach (var display in _displays)
                         if (display.running)
                             return true;

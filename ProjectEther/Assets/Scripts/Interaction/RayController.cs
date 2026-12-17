@@ -13,7 +13,7 @@ namespace OsuVR
     /// 每只手只响应自己手柄的扳机，双手互不干扰
     ///
     /// 性能关键：
-    /// 1. 缓存 FindObjectsOfType 结果，不每帧遍历整个场景
+    /// 1. 缓存场景查询结果，避免每帧遍历整个场景
     /// 2. 缓存 Camera.main，不每帧查找
     /// 3. 预分配集合，避免每帧 GC
     /// </summary>
@@ -91,7 +91,7 @@ namespace OsuVR
         private TMP_Dropdown activeDropdown;
         private GameObject dropdownListClone;
 
-        // --- 缓存（避免每帧 FindObjectsOfType） ---
+        // --- 场景缓存 ---
         private HashSet<GameObject> previousHitObjects = new HashSet<GameObject>();
         private Dictionary<GameObject, Vector3> currentHitMap =
             new Dictionary<GameObject, Vector3>();
@@ -103,7 +103,7 @@ namespace OsuVR
         private RhythmGameManager cachedGameManager;
         private SongSelectionView cachedSongSelection;
 
-        private readonly List<ScrollRect> cachedScrollRects = new List<ScrollRect>();
+        private ScrollRect[] cachedScrollRects = System.Array.Empty<ScrollRect>();
         private float cacheRefreshTimer;
         private const float CACHE_REFRESH_INTERVAL = 0.2f;
         private int postLoadRefreshFrames; // 场景加载后密集刷新剩余帧数
@@ -234,8 +234,6 @@ namespace OsuVR
             UnityEngine.SceneManagement.LoadSceneMode mode
         )
         {
-            // 场景切换后 Camera.main 可能为 null (XR 追踪重建中)，立即积极查找
-            cachedMainCam = FindAnyCamera();
             RefreshAllCaches();
             // 启动密集刷新: UI 在 Start() 中动态构建，OnSceneLoaded 时还不存在
             // 连续刷新 10 帧捕获动态构建的滚动区域
@@ -299,15 +297,15 @@ namespace OsuVR
         private void RefreshAllCaches()
         {
             RefreshHeavyCaches();
-            cachedMainCam = Camera.main;
+            cachedMainCam = FindAnyCamera();
         }
 
         private void RefreshHeavyCaches()
         {
             cachedGameManager = FindFirstObjectByType<RhythmGameManager>();
-            cachedScrollRects.Clear();
-            cachedScrollRects.AddRange(
-                FindObjectsByType<ScrollRect>(FindObjectsInactive.Include, FindObjectsSortMode.None)
+            cachedScrollRects = FindObjectsByType<ScrollRect>(
+                FindObjectsInactive.Include,
+                FindObjectsSortMode.None
             );
             cachedSongSelection = null;
             foreach (var scroll in cachedScrollRects)
@@ -1129,9 +1127,20 @@ namespace OsuVR
         /// </summary>
         public static void NotifyUICanvasChanged()
         {
-            foreach (var rc in FindObjectsOfType<RayController>())
+            var rays = FindObjectsByType<RayController>(FindObjectsSortMode.None);
+            if (rays.Length == 0)
+                return;
+
+            // 同一次通知只查询一次场景。各手只读共享的滚动区域数组，后续刷新时各自替换。
+            var first = rays[0];
+            first.RefreshAllCaches();
+            for (int i = 1; i < rays.Length; i++)
             {
-                rc.RefreshAllCaches();
+                var ray = rays[i];
+                ray.cachedGameManager = first.cachedGameManager;
+                ray.cachedScrollRects = first.cachedScrollRects;
+                ray.cachedSongSelection = first.cachedSongSelection;
+                ray.cachedMainCam = first.cachedMainCam;
             }
         }
     }

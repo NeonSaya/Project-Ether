@@ -115,10 +115,20 @@ namespace OsuVR
             // 只把游戏 HUD 排到遮罩之后，仍低于暂停菜单、Toast 和场景过渡。
             LiftHudCanvas(rhythmGameManager.scoreManager?.boardController?.GetComponent<Canvas>());
 
-            foreach (var overlay in FindObjectsOfType<BreakOverlayController>(true))
+            foreach (
+                var overlay in FindObjectsByType<BreakOverlayController>(
+                    FindObjectsInactive.Include,
+                    FindObjectsSortMode.None
+                )
+            )
                 LiftHudCanvas(overlay.GetComponent<Canvas>());
 
-            foreach (var overlay in FindObjectsOfType<IntroSkipOverlay>(true))
+            foreach (
+                var overlay in FindObjectsByType<IntroSkipOverlay>(
+                    FindObjectsInactive.Include,
+                    FindObjectsSortMode.None
+                )
+            )
                 LiftHudCanvas(overlay.GetComponent<Canvas>());
         }
 
@@ -131,7 +141,8 @@ namespace OsuVR
 
         private void FindRayControllers()
         {
-            var rays = FindObjectsOfType<RayController>();
+            // 同一侧存在多支射线时，沿用原有的实例顺序。
+            var rays = FindObjectsByType<RayController>(FindObjectsSortMode.InstanceID);
             foreach (var r in rays)
             {
                 if (r.isRightHand)
@@ -150,7 +161,7 @@ namespace OsuVR
 
             UpdateRadiusAnimation();
 
-            // 如果射线中途丢失，限频重试（避免每帧 FindObjectsOfType）
+            // 如果射线中途丢失，限频重试（避免每帧查找手柄）
             if (leftRay == null || rightRay == null)
             {
                 _findRayCooldown -= Time.deltaTime;

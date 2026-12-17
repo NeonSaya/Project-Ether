@@ -82,7 +82,7 @@ namespace OsuVR
             text.fontSize = size;
             text.color = MainMenuStyle.Foreground;
             text.enableAutoSizing = false;
-            text.enableWordWrapping = false;
+            text.textWrappingMode = TextWrappingModes.NoWrap;
             text.richText = false;
             text.overflowMode = TextOverflowModes.Ellipsis;
             text.alignment = alignment;

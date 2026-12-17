@@ -202,7 +202,7 @@ namespace OsuVR
                 13,
                 Muted
             );
-            description.enableWordWrapping = true;
+            description.textWrappingMode = TextWrappingModes.Normal;
             var state = MenuPageStyle.Label(
                 visuals,
                 "SelectionState",

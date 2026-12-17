@@ -145,7 +145,10 @@ namespace OsuVR
 
         public static void RefreshAllText()
         {
-            var allText = FindObjectsOfType<TextMeshProUGUI>(true);
+            var allText = FindObjectsByType<TextMeshProUGUI>(
+                FindObjectsInactive.Include,
+                FindObjectsSortMode.None
+            );
             foreach (var text in allText)
             {
                 text.ForceMeshUpdate();

@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem.XR;
-using UnityEngine.XR.Interaction.Toolkit;
 
 namespace OsuVR
 {
@@ -61,7 +60,9 @@ namespace OsuVR
             public Vector3 restAnchor;
 
             public bool isControlled;
-            public readonly List<MonoBehaviour> suspendedDrivers = new List<MonoBehaviour>(8);
+            public readonly List<TrackedPoseDriver> suspendedDrivers = new List<TrackedPoseDriver>(
+                1
+            );
 
             public HashSet<HitObject> triggeredNotes = new HashSet<HitObject>();
 
@@ -338,13 +339,10 @@ namespace OsuVR
                 hand.userVerticalOffset = ray.verticalOffset;
                 hand.userDirectOffset = ray.directOffset;
 
-                // 兼容使用旧版 XRI 控制器的预制体，只接管正在驱动位姿的组件。
+                // Unity 6 的 XR Rig 由 Input System 的 TrackedPoseDriver 更新位姿。
                 var drivers = hand.suspendedDrivers;
                 ray.GetComponents(drivers);
-                drivers.RemoveAll(driver =>
-                    !(driver is TrackedPoseDriver || driver is ActionBasedController)
-                    || !driver.enabled
-                );
+                drivers.RemoveAll(driver => !driver.enabled);
                 foreach (var driver in drivers)
                     driver.enabled = false;
             }

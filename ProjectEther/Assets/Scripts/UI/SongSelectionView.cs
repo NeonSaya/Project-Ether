@@ -470,7 +470,7 @@ namespace OsuVR
             );
             SongSelectionStyle.Place(emptyMessage.rectTransform, 16, 100, 310, 90);
             emptyMessage.color = MainMenuStyle.Muted;
-            emptyMessage.enableWordWrapping = true;
+            emptyMessage.textWrappingMode = TextWrappingModes.Normal;
             clearEmptyFilters = LocalButton(
                 empty,
                 "ClearEmptyFilters",
@@ -855,7 +855,7 @@ namespace OsuVR
             {
                 SongSelectionStyle.Place(controller.descriptionText.rectTransform, 94, 46, 226, 54);
                 SongSelectionStyle.ConfigureText(controller.descriptionText, 12);
-                controller.descriptionText.enableWordWrapping = true;
+                controller.descriptionText.textWrappingMode = TextWrappingModes.Normal;
                 controller.descriptionText.color = MainMenuStyle.Muted;
             }
         }

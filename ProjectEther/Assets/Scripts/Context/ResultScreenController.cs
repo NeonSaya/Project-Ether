@@ -606,7 +606,7 @@ namespace OsuVR
         /// </summary>
         void ApplySingleLineStyle(TextMeshProUGUI tmp)
         {
-            tmp.enableWordWrapping = false;
+            tmp.textWrappingMode = TextWrappingModes.NoWrap;
             tmp.overflowMode = TextOverflowModes.Ellipsis;
             tmp.raycastTarget = false;
 

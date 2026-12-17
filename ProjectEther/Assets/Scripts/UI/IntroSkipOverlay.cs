@@ -306,7 +306,7 @@ namespace OsuVR
                 height: dimensions.y
             );
             text.font = font != null ? font : TMP_Settings.defaultFontAsset;
-            text.enableWordWrapping = false;
+            text.textWrappingMode = TextWrappingModes.NoWrap;
             text.rectTransform.anchoredPosition = position;
             return text;
         }

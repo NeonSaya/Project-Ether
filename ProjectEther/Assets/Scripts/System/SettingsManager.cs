@@ -401,7 +401,7 @@ namespace OsuVR
             var rgm = FindFirstObjectByType<RhythmGameManager>();
             var autoPlay = rgm != null ? rgm.autoPlayManager : null;
 
-            var rayControllers = FindObjectsOfType<RayController>();
+            var rayControllers = FindObjectsByType<RayController>(FindObjectsSortMode.None);
             foreach (var rc in rayControllers)
             {
                 if (autoPlay != null && autoPlay.IsControlling(rc))

@@ -16,7 +16,7 @@ namespace OsuVR
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void AutoCreate()
         {
-            if (FindObjectOfType<RuntimeLogRecorder>() != null)
+            if (FindAnyObjectByType<RuntimeLogRecorder>() != null)
                 return;
             var go = new GameObject("[RuntimeLogRecorder]");
             go.AddComponent<RuntimeLogRecorder>();

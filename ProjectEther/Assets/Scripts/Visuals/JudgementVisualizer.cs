@@ -256,7 +256,7 @@ namespace OsuVR
             tmp.alignment = TextAlignmentOptions.Center;
             tmp.fontSize = 100;
             tmp.fontStyle = FontStyles.Bold;
-            tmp.enableWordWrapping = false;
+            tmp.textWrappingMode = TextWrappingModes.NoWrap;
 
             // 开启额外对齐方式，保证字距散开时始终居中
             tmp.horizontalAlignment = HorizontalAlignmentOptions.Center;
