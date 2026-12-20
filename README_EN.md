@@ -190,17 +190,6 @@ A: Absolutely! Unity officially provides the `XR Device Simulator` plugin. After
 **Q5: Which devices does the standalone headset version support?**
 A: Since v0.7.1 there is a Standalone VR (Android) build, targeting six mainstream headsets: Pico Neo 3 / Pico 4 / Pico 4 Ultra / Meta Quest 2 / Quest 3 / Quest 3S. Android video playback verified working; input and frame times continue to receive device-by-device checks, and controller profiles on the Android OpenXR path are slated for a future update. Quality presets are split into four tiers per platform, standalone headsets run unlocked, and the default on first launch is medium quality, switchable in settings.
 
-On standalone headsets, pick a quality tier in Graphics. It sets anti-aliasing, render scale and particle density together. PC streaming uses the PC presets and keeps separate controls for all three.
-
-| Standalone quality | Render scale | MSAA | Particle density | Max realtime stage lights |
-|---|---:|---:|---:|---:|
-| Low | 60% | 2× | 45% | 0 |
-| Medium (default) | 72% | 2× | 55% | 2 |
-| High | 85% | 4× | 65% | 4 |
-| Ultra | 100% | 4× | 75% | 6 |
-
-Try Medium on XR2 or Ultra on XR2 Gen 2. Both starting points target a 13.33 ms frame budget (75 FPS). For smoother play, drop one tier to target 11.11 ms (90 FPS). These design targets exclude Storyboard processing and rendering. All models share the same four presets. Actual performance depends on the headset's supported refresh rates, thermal conditions and beatmap load.
-
 **Q6: Why doesn't the Storyboard effect look exactly the same as in osu!?**
 A: Our SB engine references osu!lazer and storybrew's open-source implementations, striving to restore the original visual style and compositing logic as faithfully as possible. Due to architectural differences between Unity engine and osu!'s native rendering (such as floating-point precision, blending modes, texture sampling, etc.), subtle visual differences may appear in rare cases. We continue to optimize with each release, steadily narrowing the gap with the original.
 
