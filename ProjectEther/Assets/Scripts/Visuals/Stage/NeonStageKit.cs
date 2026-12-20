@@ -116,6 +116,13 @@ namespace OsuVR
 
             if (additive)
             {
+                // URP 会按 _Blend 和 _QueueOffset 重算混合因子与队列，须与手动设置一致。
+                const float urpAdditive = 2f;
+                const int queueOffset = 20;
+                if (mat.HasProperty("_Blend"))
+                    mat.SetFloat("_Blend", urpAdditive);
+                if (mat.HasProperty("_QueueOffset"))
+                    mat.SetFloat("_QueueOffset", queueOffset);
                 mat.SetOverrideTag("RenderType", "Transparent");
                 if (mat.HasProperty("_Surface"))
                     mat.SetFloat("_Surface", 1f);
@@ -128,7 +135,7 @@ namespace OsuVR
                 if (mat.HasProperty("_Cull"))
                     mat.SetInt("_Cull", (int)CullMode.Off);
                 mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-                mat.renderQueue = (int)RenderQueue.Transparent + 20;
+                mat.renderQueue = (int)RenderQueue.Transparent + queueOffset;
             }
             else
             {
