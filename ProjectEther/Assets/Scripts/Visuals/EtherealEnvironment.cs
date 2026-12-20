@@ -2388,7 +2388,7 @@ namespace OsuVR
             Dictionary<uint, NearbyParticleOriginal>
         > _nearbyOriginals =
             new Dictionary<ParticleSystem, Dictionary<uint, NearbyParticleOriginal>>();
-        private readonly HashSet<uint> _nearbySeenSeeds = new HashSet<uint>();
+        private readonly HashSet<uint> _nearbyActiveSeeds = new HashSet<uint>();
         private readonly List<uint> _nearbyStaleSeeds = new List<uint>();
 
         /// <summary>
@@ -2429,10 +2429,14 @@ namespace OsuVR
                 return;
 
             int count = ps.particleCount;
+            _nearbyOriginals.TryGetValue(ps, out var originals);
             if (count == 0)
+            {
+                originals?.Clear();
                 return;
+            }
 
-            if (!_nearbyOriginals.TryGetValue(ps, out var originals))
+            if (originals == null)
             {
                 originals = new Dictionary<uint, NearbyParticleOriginal>();
                 _nearbyOriginals[ps] = originals;
@@ -2443,22 +2447,25 @@ namespace OsuVR
 
             bool modified = false;
             float radiusSqr = radius * radius;
-            _nearbySeenSeeds.Clear();
+            // 每个系统只查一次模拟空间。世界空间的星尘不需要逐粒跨到引擎侧读取属性。
+            bool world = ps.main.simulationSpace == ParticleSystemSimulationSpace.World;
+            var local = world ? null : ps.transform;
+            _nearbyActiveSeeds.Clear();
 
             for (int i = 0; i < count; i++)
             {
-                uint seed = nearbyParticleBuffer[i].randomSeed;
-                _nearbySeenSeeds.Add(seed);
-
-                Vector3 particlePos =
-                    ps.main.simulationSpace == ParticleSystemSimulationSpace.World
-                        ? nearbyParticleBuffer[i].position
-                        : ps.transform.TransformPoint(nearbyParticleBuffer[i].position);
+                ref var particle = ref nearbyParticleBuffer[i];
+                Vector3 particlePos = world
+                    ? particle.position
+                    : local.TransformPoint(particle.position);
 
                 float distSqr = (particlePos - center).sqrMagnitude;
 
                 if (distSqr < radiusSqr)
                 {
+                    // 只登记正在衰减的粒子。远处粒子无需进入集合。
+                    uint seed = particle.randomSeed;
+                    _nearbyActiveSeeds.Add(seed);
                     // 在近距离范围内，按"原始值 × factor"计算（而非连乘），防止复利缩小到消失
                     float dist = Mathf.Sqrt(distSqr);
                     float t = dist / radius; // 0到1，0表示在中心
@@ -2468,24 +2475,27 @@ namespace OsuVR
                     {
                         orig = new NearbyParticleOriginal
                         {
-                            Size = nearbyParticleBuffer[i].startSize,
-                            Color = nearbyParticleBuffer[i].startColor,
+                            Size = particle.startSize,
+                            Color = particle.startColor,
                         };
                         originals[seed] = orig;
                     }
 
-                    nearbyParticleBuffer[i].startSize = orig.Size * factor;
+                    particle.startSize = orig.Size * factor;
                     Color color = orig.Color;
                     color.a = orig.Color.a * factor;
-                    nearbyParticleBuffer[i].startColor = color;
+                    particle.startColor = color;
                     modified = true;
                 }
-                else if (originals.TryGetValue(seed, out var orig))
+                else if (
+                    originals.Count != 0
+                    && originals.TryGetValue(particle.randomSeed, out var orig)
+                )
                 {
                     // 离开范围：恢复原始大小与颜色
-                    nearbyParticleBuffer[i].startSize = orig.Size;
-                    nearbyParticleBuffer[i].startColor = orig.Color;
-                    originals.Remove(seed);
+                    particle.startSize = orig.Size;
+                    particle.startColor = orig.Color;
+                    originals.Remove(particle.randomSeed);
                     modified = true;
                 }
             }
@@ -2495,7 +2505,7 @@ namespace OsuVR
             {
                 _nearbyStaleSeeds.Clear();
                 foreach (uint k in originals.Keys)
-                    if (!_nearbySeenSeeds.Contains(k))
+                    if (!_nearbyActiveSeeds.Contains(k))
                         _nearbyStaleSeeds.Add(k);
                 for (int i = 0; i < _nearbyStaleSeeds.Count; i++)
                     originals.Remove(_nearbyStaleSeeds[i]);

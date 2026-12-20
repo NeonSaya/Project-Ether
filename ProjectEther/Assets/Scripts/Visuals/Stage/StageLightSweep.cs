@@ -18,6 +18,7 @@ namespace OsuVR
         internal readonly Vector3[] Targets = new Vector3[4];
         private static readonly float[] Height = { 0, .045f, .16f, .36f, .62f, .85f, 1f };
         private static readonly Vector2[] Circle = CreateCircle();
+        private readonly Vector3[] section = new Vector3[Circle.Length];
 
         private static Vector2[] CreateCircle()
         {
@@ -105,9 +106,12 @@ namespace OsuVR
                     }
                     var tangent = Vector3.Cross(axis, start - eye).normalized;
                     var normal = Vector3.Cross(axis.normalized, tangent);
-                    Cone(start, axis, tangent, normal, channel, aimed, false);
+                    // 每束只旋转一次截面，沿轴的各层与外圈散射共用这些方向。
+                    for (int k = 0; k < Circle.Length; k += tier >= 2 ? 1 : 2)
+                        section[k] = Circle[k].x * tangent + Circle[k].y * normal;
+                    Cone(start, axis, channel, aimed, false);
                     if (tier > 0)
-                        Cone(start, axis, tangent, normal, channel, aimed, true);
+                        Cone(start, axis, channel, aimed, true);
                     Reflection(start, axis, channel, eye, offset);
                 }
             }
@@ -122,15 +126,7 @@ namespace OsuVR
         }
 
         // 两层闭合截面。沿视线的弦长决定散射强度，中心比外圈窄，反面也参与叠色。
-        private void Cone(
-            Vector3 start,
-            Vector3 axis,
-            Vector3 across,
-            Vector3 normal,
-            float slot,
-            bool aimed,
-            bool scatter
-        )
+        private void Cone(Vector3 start, Vector3 axis, float slot, bool aimed, bool scatter)
         {
             int count = tier >= 2 && !scatter ? 16 : 8;
             // 以灯口纵深补偿远近。保留很小的发散角，低分辨率下稍放宽线芯，避免头动时断线。
@@ -147,20 +143,25 @@ namespace OsuVR
                 float t = Height[i];
                 var middle = start + axis * t;
                 float width = radius + spread * t;
-                float fade =
-                    (1f - (aimed ? .29f : .54f) * t)
-                    * (1f - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(aimed ? .81f : .58f, 1f, t)));
+                float fade = 0f;
+                if (building)
+                    fade =
+                        (1f - (aimed ? .29f : .54f) * t)
+                        * (
+                            1f
+                            - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(aimed ? .81f : .58f, 1f, t))
+                        );
                 for (int j = 0; j < count; j++)
                 {
-                    var c = Circle[j * (16 / count)];
-                    var p = middle + width * (c.x * across + c.y * normal);
+                    int k = j * (Circle.Length / count);
+                    var p = middle + width * section[k];
                     p.y = Mathf.Max(start.y, p.y);
                     // 掠射时光锥远缘会先碰到灯架，整个截面都要收在前表面以内。
                     if (aimed && p.z > start.z + axis.z)
                         p = Vector3.Lerp(start, p, axis.z / (p.z - start.z));
                     if (building)
                     {
-                        float weight = Mathf.Abs(c.y) * fade * (scatter ? .305f : .792f);
+                        float weight = Mathf.Abs(Circle[k].y) * fade * (scatter ? .305f : .792f);
                         Add(p, slot, .03125f + weight);
                         if (i > 0)
                             Link(count, j == 0 ? vertex + count - 1 : vertex - 1);
