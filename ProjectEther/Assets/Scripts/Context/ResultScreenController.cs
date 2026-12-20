@@ -702,8 +702,11 @@ namespace OsuVR
                 else
                 {
                     textMods.gameObject.SetActive(true);
-                    string modsTemplate = LocalizationManager.GetText("ui_mods_display");
-                    textMods.text = string.Format(modsTemplate, result.modString);
+                    textMods.text = LocalizationManager.FormatModStatus(
+                        result.modString,
+                        result.isAutoPlay,
+                        result.scoreMultiplier
+                    );
                 }
             }
         }

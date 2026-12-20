@@ -510,6 +510,8 @@ namespace OsuVR
                 rank = rank,
                 playDate = DateTime.Now,
                 modString = modString,
+                scoreMultiplier = _scoreMultiplierForCalculation,
+                isAutoPlay = _isAutoPlay,
             };
         }
 
@@ -529,6 +531,8 @@ namespace OsuVR
                 mods.Append("HT ");
             if (_isHidden)
                 mods.Append("HD ");
+            if (_isFlashlight)
+                mods.Append("FL ");
 
             return mods.ToString().Trim();
         }

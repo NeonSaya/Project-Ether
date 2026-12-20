@@ -1020,9 +1020,6 @@ namespace OsuVR
             float mult = effects.ScoreMultiplierForCalculation;
             string multiplier = mult.ToString("F2", CultureInfo.InvariantCulture) + "x";
             string modString = mods.GetModString();
-            string autoStatus = effects.IsAutoPlay
-                ? LocalizationManager.GetText("ui_library_auto_unranked")
-                : null;
 
             if (multiplierText != null)
             {
@@ -1035,10 +1032,9 @@ namespace OsuVR
 
             if (activeModsText != null)
             {
-                activeModsText.text =
-                    autoStatus != null ? $"{modString}  ·  {autoStatus}"
-                    : string.IsNullOrEmpty(modString) ? LocalizationManager.GetText("ui_no_mod")
-                    : modString;
+                activeModsText.text = string.IsNullOrEmpty(modString)
+                    ? LocalizationManager.GetText("ui_no_mod")
+                    : LocalizationManager.FormatModStatus(modString, effects.IsAutoPlay);
             }
 
             if (modStatusText != null)
@@ -1050,10 +1046,11 @@ namespace OsuVR
                 }
                 else
                 {
-                    modStatusText.text =
-                        autoStatus != null
-                            ? $"{modString} ({multiplier})  ·  {autoStatus}"
-                            : $"{modString} ({multiplier})";
+                    modStatusText.text = LocalizationManager.FormatModStatus(
+                        modString,
+                        effects.IsAutoPlay,
+                        mult
+                    );
                     modStatusText.gameObject.SetActive(true);
                 }
             }

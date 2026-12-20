@@ -664,7 +664,7 @@ namespace OsuVR
                 if (bonusText)
                 {
                     bonusText.gameObject.SetActive(true);
-                    bonusText.text = $"+{bonusCount * 50}";
+                    bonusText.text = (bonusCount * 50).ToString();
                     bonusText.color = MainMenuStyle.Foreground;
                     bonusText.transform.localScale = Vector3.one * 1.11f;
                 }
