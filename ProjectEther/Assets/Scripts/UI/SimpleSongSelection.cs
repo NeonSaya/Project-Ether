@@ -49,6 +49,7 @@ namespace OsuVR
         public AudioClip selectSound;
 
         private List<BeatmapSet> beatmapSets = new List<BeatmapSet>();
+        private List<BeatmapSet> visibleSets = new List<BeatmapSet>();
         private BeatmapSet selectedSet;
         private Texture2D _runtimeBgTexture; // 运行时加载的背景纹理（负责销毁）
         private BeatmapMetadata selectedDifficulty;
@@ -65,9 +66,12 @@ namespace OsuVR
         private SongItemView currentSelectedView = null;
         private bool songListInitialized;
         private bool restoringScrollPosition;
+        private bool revealSelectedRow;
         private float pendingScrollPosition;
         private bool selectionHiddenByQuery;
         private SongFavoritesStore favoritesStore;
+        private SongHistoryStore historyStore;
+        private SongHistoryStore History => historyStore ??= SongHistoryStore.Open();
         private SongSelectionView libraryView;
         private bool refreshQueryOnEnable;
         private string runtimeBackgroundPath;
@@ -184,8 +188,26 @@ namespace OsuVR
             {
                 cachedScrollRect.StopMovement();
                 cachedScrollRect.verticalNormalizedPosition = pendingScrollPosition;
+                if (revealSelectedRow && currentSelectedView != null)
+                {
+                    var viewport = cachedScrollRect.viewport;
+                    float travel = cachedScrollRect.content.rect.height - viewport.rect.height;
+                    if (travel > 0)
+                    {
+                        var row = (RectTransform)currentSelectedView.transform;
+                        float center = viewport
+                            .InverseTransformPoint(row.TransformPoint(row.rect.center))
+                            .y;
+                        cachedScrollRect.verticalNormalizedPosition = Mathf.Clamp01(
+                            cachedScrollRect.verticalNormalizedPosition
+                                + (center - viewport.rect.center.y) / travel
+                        );
+                    }
+                }
             }
+            revealSelectedRow = false;
             restoringScrollPosition = false;
+            SaveSongSelectionState();
         }
 
         private void CacheScrollRect()
@@ -418,15 +440,15 @@ namespace OsuVR
             RenderLibrary(false, true);
         }
 
-        private void ApplyLibraryQuery(bool resetScroll)
+        private void ApplyLibraryQuery(bool resetScroll, bool preferLastPlayed = false)
         {
             if (!songListInitialized)
                 return;
             SaveSongSelectionState();
-            RenderLibrary(resetScroll, false);
+            RenderLibrary(resetScroll, false, preferLastPlayed);
         }
 
-        private void RenderLibrary(bool resetScroll, bool closeMods)
+        private void RenderLibrary(bool resetScroll, bool closeMods, bool preferLastPlayed = false)
         {
             var context = GameContext.Instance;
             string beatmapPath = context.SongSelectionBeatmapPath;
@@ -434,6 +456,8 @@ namespace OsuVR
             pendingScrollPosition = resetScroll ? 1f : context.SongSelectionScrollPosition;
             context.SongSelectionScrollPosition = pendingScrollPosition;
             restoringScrollPosition = true;
+            if (resetScroll)
+                revealSelectedRow = false;
             selectionHiddenByQuery = false;
 
             // 先用全库验证目标是否仍存在，筛选暂时隐藏曲目时保留它的恢复书签。
@@ -469,7 +493,8 @@ namespace OsuVR
                 SettingsManager.Instance != null
                 && SettingsManager.Instance.Settings != null
                 && SettingsManager.Instance.Settings.displayOriginalLanguage;
-            var visibleSets = LibraryQuery.Apply(beatmapSets, IsFavorite, originalLanguage);
+            var catalog = LibraryQuery.RecentOnly ? History.InPlayOrder(beatmapSets) : beatmapSets;
+            visibleSets = LibraryQuery.Apply(catalog, IsFavorite, originalLanguage);
 
             if (beatmapSets.Count == 0)
             {
@@ -486,7 +511,7 @@ namespace OsuVR
                 var view = obj.GetComponent<SongItemView>();
                 if (view != null)
                 {
-                    BeatmapMetadata defaultDiff = set.GetDefaultDifficulty();
+                    BeatmapMetadata defaultDiff = DefaultDifficulty(set);
                     view.Setup(
                         defaultDiff,
                         set.Difficulties.Count,
@@ -509,12 +534,23 @@ namespace OsuVR
             foreach (var set in visibleSets)
             {
                 var difficulty = set.Difficulties.Find(diff => diff.OsuFilePath == beatmapPath);
-                if (difficulty == null && set.FolderPath == folderPath && folderPath != null)
-                    difficulty = set.GetDefaultDifficulty();
+                if (
+                    (difficulty == null || preferLastPlayed)
+                    && set.FolderPath == folderPath
+                    && folderPath != null
+                )
+                    difficulty = DefaultDifficulty(set);
                 if (difficulty == null || string.IsNullOrEmpty(beatmapPath))
                     continue;
 
                 SelectBeatmap(set, difficulty, false, closeMods);
+                // 从演奏返回时，最近列表里的同一首歌可能已经移到了另一端。
+                if (
+                    closeMods
+                    && LibraryQuery.RecentOnly
+                    && beatmapPath == context.CurrentBeatmapPath
+                )
+                    revealSelectedRow = true;
                 return;
             }
 
@@ -548,8 +584,51 @@ namespace OsuVR
         public void SetFavoritesOnly(bool value)
         {
             CommitPendingSearch();
+            LibraryQuery.RecentOnly = false;
             LibraryQuery.FavoritesOnly = value;
             ApplyLibraryQuery(true);
+        }
+
+        public void ShowRecentSongs()
+        {
+            CommitPendingSearch();
+            LibraryQuery.FavoritesOnly = false;
+            LibraryQuery.RecentOnly = true;
+            ApplyLibraryQuery(true, preferLastPlayed: true);
+        }
+
+        public void ReverseRecentOrder()
+        {
+            CommitPendingSearch();
+            LibraryQuery.OldestFirst = !LibraryQuery.OldestFirst;
+            ApplyLibraryQuery(true);
+        }
+
+        public void SelectRandomSong()
+        {
+            string pending = libraryView?.TakePendingSearch();
+            if (pending != null)
+                SetSearch(pending);
+            if (visibleSets.Count == 0)
+                return;
+
+            // 每首曲目只占一个候选位。有其他可选曲目时，跳过当前这一首。
+            int current = visibleSets.IndexOf(selectedSet);
+            if (current < 0 || visibleSets.Count > 1)
+            {
+                int index = Random.Range(0, visibleSets.Count - (current >= 0 ? 1 : 0));
+                if (current >= 0 && index >= current)
+                    index++;
+                OnBeatmapSetSelected(visibleSets[index]);
+            }
+            else
+            {
+                SelectBeatmap(selectedSet, selectedDifficulty, true);
+            }
+
+            pendingScrollPosition = GameContext.Instance.SongSelectionScrollPosition;
+            restoringScrollPosition = true;
+            revealSelectedRow = true;
         }
 
         public void SetBpmRange(SongBpmRange value)
@@ -610,9 +689,14 @@ namespace OsuVR
             }
         }
 
+        private BeatmapMetadata DefaultDifficulty(BeatmapSet set) =>
+            GameContext.Instance != null && LibraryQuery.RecentOnly
+                ? History.PreferredDifficulty(set)
+                : set.GetDefaultDifficulty();
+
         void OnBeatmapSetSelected(BeatmapSet set)
         {
-            SelectBeatmap(set, set.GetDefaultDifficulty(), true);
+            SelectBeatmap(set, DefaultDifficulty(set), true);
         }
 
         private void SelectBeatmap(

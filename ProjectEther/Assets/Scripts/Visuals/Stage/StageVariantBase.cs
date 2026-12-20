@@ -158,7 +158,7 @@ namespace OsuVR
             _built = true;
         }
 
-        void ClearStage()
+        protected virtual void ClearStage()
         {
             for (int i = 0; i < _generated.Count; i++)
                 DestroySafe(_generated[i]);
@@ -172,7 +172,7 @@ namespace OsuVR
             _built = false;
         }
 
-        static void DestroySafe(Object obj)
+        protected static void DestroySafe(Object obj)
         {
             if (obj == null)
                 return;

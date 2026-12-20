@@ -4,8 +4,7 @@ using UnityEngine;
 namespace OsuVR
 {
     /// <summary>
-    /// 变体三：俱乐部网格。双层地面网格 + 远处环形地平线光幕 + 多层悬浮光环 + 天光柱，
-    /// 偏 VRChat 展厅观感，泛光最重的一版。
+    /// 大厅与演奏舞台共用星幕、灯组和地平面。演奏时由频谱驱动双弧和直线灯槽。
     /// </summary>
     [ExecuteAlways]
     public class ClubGridStage : StageVariantBase
@@ -90,11 +89,172 @@ namespace OsuVR
         Material _matSky;
         Material _matSkyBase;
         Material _matSkyGlow;
+        Material _matSparkles;
         readonly List<Transform> _rings = new List<Transform>();
         readonly List<float> _ringBaseY = new List<float>();
         ParticleSystem _sparkles;
         ParticleSystem.EmissionModule _sparkleEmission;
         float _sparkleRateBase;
+        private SpectrumStage spectrumStage;
+        private EtherAtrium atrium;
+        private Texture2D atriumPalette;
+        private Texture2D stagePalette;
+        private Material sky;
+        private GameObject performance;
+
+        protected override void ClearStage()
+        {
+            atrium?.Hide();
+            atrium = null;
+            DestroySafe(atriumPalette);
+            atriumPalette = null;
+            spectrumStage?.Hide();
+            spectrumStage = null;
+            sky = null;
+            performance = null;
+            DestroySafe(stagePalette);
+            stagePalette = null;
+            base.ClearStage();
+        }
+
+        private void BuildSpectrumStage()
+        {
+            var skyMap = Resources.Load<Texture2D>("Stage/EtherSky");
+            if (skyMap != null)
+            {
+                sky = NewGlow(Color.white, false, skyMap, "EtherSky");
+                AddMesh(
+                    "EtherSky",
+                    NewMesh(EtherSky.Create()),
+                    sky,
+                    new Vector3(0f, 2.46f, 0f),
+                    Quaternion.identity
+                );
+                performance = AddEmpty("Performance", Vector3.zero, Quaternion.identity);
+            }
+            stagePalette = new Texture2D(
+                SpectrumStageGeometry.PaletteWidth,
+                SpectrumStageGeometry.PaletteHeight,
+                TextureFormat.RGBA32,
+                false
+            )
+            {
+                name = "SpectrumStage_Palette",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.DontSave,
+            };
+            var mirror = Resources.Load<Cubemap>("Stage/Nocturne");
+            var probe = AddEmpty("StageReflection", new Vector3(0, 12, 20), Quaternion.identity)
+                .AddComponent<ReflectionProbe>();
+            probe.enabled = false;
+            probe.mode = UnityEngine.Rendering.ReflectionProbeMode.Custom;
+            probe.customBakedTexture = mirror;
+            probe.size = new Vector3(155, 88, 138);
+            probe.blendDistance = 0f;
+            probe.intensity = .56f;
+            probe.cullingMask = 0;
+            var lit = mirror != null ? Shader.Find("Universal Render Pipeline/Lit") : null;
+            MeshFilter Part(string name, bool glow, bool shaft = false, bool hall = false)
+            {
+                var mesh = NewMesh(new Mesh { name = name, hideFlags = HideFlags.DontSave });
+                var palette = hall ? atriumPalette : stagePalette;
+                var material = NewGlow(Color.white, glow, palette, name);
+                if (!glow && lit != null)
+                {
+                    material.shader = lit;
+                    material.SetTexture("_BaseMap", palette);
+                    material.SetFloat("_Metallic", hall ? .842f : .70f);
+                    material.SetFloat("_Smoothness", hall ? .721f : .765f);
+                }
+                material.SetColor(
+                    "_BaseColor",
+                    glow ? new Color(2.55f, 2.55f, 2.55f, 1f) : new Color(.46f, .53f, .65f, 1)
+                );
+                if (glow)
+                {
+                    material.SetFloat("_Blend", 2f);
+                    // 光束和频谱光迹置于动态幕布之前，避免覆盖歌词和视频。
+                    material.SetFloat("_QueueOffset", shaft || hall ? -120f : 20f);
+                    material.renderQueue = shaft || hall ? 2880 : 3020;
+                    material.SetInt(
+                        "_Cull",
+                        (int)(
+                            shaft
+                                ? UnityEngine.Rendering.CullMode.Off
+                                : UnityEngine.Rendering.CullMode.Back
+                        )
+                    );
+                }
+                var go = AddMesh(name, mesh, material, Vector3.zero, Quaternion.identity);
+                if (!glow)
+                    go.layer = StageProjectors.StageLayer;
+                if (!glow && lit != null)
+                    go.GetComponent<MeshRenderer>().reflectionProbeUsage = UnityEngine
+                        .Rendering
+                        .ReflectionProbeUsage
+                        .Simple;
+                return go.GetComponent<MeshFilter>();
+            }
+            var projectors = new StageProjectors();
+            for (int i = 0; i < StageProjectors.MaxLights; i++)
+                projectors.Mount(i, AddEmpty("StageSpot_" + i, Vector3.zero, Quaternion.identity));
+            spectrumStage = new SpectrumStage(
+                this,
+                projectors,
+                Part("SpectrumFrame", false),
+                Part("SpectrumLights", true),
+                Part("SpectrumShafts", true, true),
+                probe,
+                stagePalette
+            );
+            if (sky != null)
+            {
+                atriumPalette = new Texture2D(
+                    AtriumModel.Columns,
+                    AtriumModel.Rows,
+                    TextureFormat.RGBA32,
+                    false
+                )
+                {
+                    name = "Atrium_Palette",
+                    wrapMode = TextureWrapMode.Clamp,
+                    filterMode = FilterMode.Bilinear,
+                    hideFlags = HideFlags.DontSave,
+                };
+                var eclipse = AddMesh(
+                    "Eclipse",
+                    null,
+                    NewGlow(new Color(.024f, .018f, .052f), false, null, "Eclipse"),
+                    Vector3.zero,
+                    Quaternion.identity
+                );
+                var glassMaterial = NewAlpha(
+                    new Color(.014f, .023f, .05f, .60f),
+                    NeonStageKit.FadeUp,
+                    "AtriumGlass"
+                );
+                glassMaterial.SetFloat("_QueueOffset", -10f);
+                var glass = AddMesh(
+                    "AtriumGlass",
+                    NewMesh(EtherSky.CreateGlass()),
+                    glassMaterial,
+                    Vector3.down * .024f,
+                    Quaternion.identity
+                );
+                atrium = new EtherAtrium(
+                    Part("AtriumFrame", false, hall: true),
+                    Part("AtriumLines", true, hall: true),
+                    eclipse.GetComponent<MeshFilter>(),
+                    glass.GetComponent<Renderer>(),
+                    projectors,
+                    probe,
+                    atriumPalette,
+                    new AtriumParticles(AddEmpty("AtriumDust", Vector3.zero, Quaternion.identity)),
+                    NewMesh(new Mesh { name = "AtriumProjection", hideFlags = HideFlags.DontSave })
+                );
+            }
+        }
 
         protected override void Build()
         {
@@ -109,6 +269,9 @@ namespace OsuVR
 
             float s = Mathf.Max(1f, layoutScale);
 
+            if (Application.isPlaying && Driver != null && Driver.useEnvironmentBeat)
+                BuildSpectrumStage();
+
             BuildPlatform();
 
             Mesh gridMesh = NewMesh(
@@ -117,10 +280,11 @@ namespace OsuVR
                     gridSize * s,
                     gridStep * s,
                     gridLineWidth * s,
-                    0.012f
+                    SpectrumStageGeometry.Inlay
                 )
             );
-            AddMesh("FloorGrid", gridMesh, _matGrid, Vector3.zero, Quaternion.identity);
+            var baseRoot = performance != null ? performance.transform : transform;
+            AddMesh("FloorGrid", gridMesh, _matGrid, Vector3.zero, Quaternion.identity, baseRoot);
 
             if (showOuterGrid)
             {
@@ -130,7 +294,7 @@ namespace OsuVR
                         outerGridSize * s,
                         gridStep * 2f * s,
                         outerGridLineWidth * s,
-                        0.01f
+                        SpectrumStageGeometry.Inlay
                     )
                 );
                 AddMesh(
@@ -138,7 +302,8 @@ namespace OsuVR
                     outerGrid,
                     _matOuterGrid,
                     Vector3.zero,
-                    Quaternion.identity
+                    Quaternion.identity,
+                    baseRoot
                 );
             }
 
@@ -149,7 +314,8 @@ namespace OsuVR
                     gridMesh,
                     _matGrid,
                     new Vector3(0f, ceilingHeight * s, 0f),
-                    Quaternion.identity
+                    Quaternion.identity,
+                    baseRoot
                 );
             }
 
@@ -234,7 +400,8 @@ namespace OsuVR
                     ),
                     _matSky,
                     new Vector3(0f, 0f, skyBeamZ * s * bs),
-                    Quaternion.identity
+                    Quaternion.identity,
+                    baseRoot
                 );
 
                 AddHalo(
@@ -242,7 +409,8 @@ namespace OsuVR
                     skyBeamRadius * 8f * s * bs,
                     skyBeamHeight * 1.05f * s * bs,
                     _matSkyGlow,
-                    new Vector3(0f, skyBeamHeight * 0.5f * s * bs, skyBeamZ * s * bs)
+                    new Vector3(0f, skyBeamHeight * 0.5f * s * bs, skyBeamZ * s * bs),
+                    baseRoot
                 );
 
                 AddMesh(
@@ -250,7 +418,8 @@ namespace OsuVR
                     NewMesh(NeonStageKit.CreateDisc(skyBeamBaseRadius * s * bs, 48)),
                     _matSkyBase,
                     new Vector3(0f, 0.02f * s, skyBeamZ * s * bs),
-                    Quaternion.Euler(-90f, 0f, 0f)
+                    Quaternion.Euler(-90f, 0f, 0f),
+                    baseRoot
                 );
             }
 
@@ -259,7 +428,8 @@ namespace OsuVR
                 GameObject go = AddEmpty(
                     "Sparkles",
                     new Vector3(0f, 1.2f, 4f),
-                    Quaternion.identity
+                    Quaternion.identity,
+                    baseRoot
                 );
                 ParticleSystem ps = go.AddComponent<ParticleSystem>();
 
@@ -284,7 +454,8 @@ namespace OsuVR
                 _sparkleEmission.rateOverTime = sparkleBaseRate;
 
                 ParticleSystemRenderer psr = go.GetComponent<ParticleSystemRenderer>();
-                psr.sharedMaterial = NewGlow(ColorC, true, NeonStageKit.Radial, "SparkleMat");
+                _matSparkles = NewGlow(ColorC, true, NeonStageKit.Radial, "SparkleMat");
+                psr.sharedMaterial = _matSparkles;
                 psr.renderMode = ParticleSystemRenderMode.Billboard;
                 psr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 psr.receiveShadows = false;
@@ -301,6 +472,32 @@ namespace OsuVR
             float sourceLevel = 1f;
             var driver = Driver;
             var system = StageLightingSystem.Instance;
+            var environment = EtherealEnvironment.Instance;
+            if (atrium != null && environment != null)
+            {
+                bool playing = environment.CurrentPhase == EtherealEnvironment.GamePhase.Playing;
+                if (!playing && performance.activeSelf)
+                    spectrumStage.Hide();
+                if (playing)
+                    atrium.Hide();
+                bool hall =
+                    !playing
+                    && system != null
+                    && atrium.Apply(
+                        environment,
+                        system.Atrium,
+                        Mathf.Clamp01(opacity / .45f) * Mathf.Clamp(glowScale / .75f, 0f, 1.5f)
+                    );
+                if (performance.activeSelf == hall)
+                    performance.SetActive(!hall);
+                var night = new Color(.083f, .065f, .114f);
+                if (playing && environment.Tones.Active && !overrideColors)
+                    night = Color.Lerp(night, environment.Tones.Air * .116f, .24f);
+                night.a = 1f;
+                sky.SetColor("_BaseColor", hall ? atrium.SkyColor : night);
+                if (hall)
+                    return;
+            }
             if (
                 driver != null
                 && driver.useEnvironmentBeat
@@ -312,8 +509,23 @@ namespace OsuVR
                 sourceLevel = system.steadyIntensity;
 
             // 两路材质不经过共享的命中/Kiai 倍率，保持“网格跟节拍、光柱跟频谱”。
-            Color signalColor = NeonStageKit.Scale(ColorC, glowScale * sourceLevel);
+            Color baseColor = ColorC;
+            Color signalColor = NeonStageKit.Scale(baseColor, glowScale * sourceLevel);
             Color outerColor = NeonStageKit.Scale(ColorB, glowScale * sourceLevel);
+            var tones = system != null ? system.Response.Tones : default;
+            if (spectrumStage != null && tones.Active && !overrideColors)
+            {
+                signalColor = Color.Lerp(
+                    signalColor,
+                    NeonStageKit.Scale(tones.Air, signalColor.maxColorComponent),
+                    .72f
+                );
+                outerColor = Color.Lerp(
+                    outerColor,
+                    NeonStageKit.Scale(tones.Right, outerColor.maxColorComponent),
+                    .66f
+                );
+            }
 
             NeonStageKit.SetMaterialLevel(
                 _matGrid,
@@ -357,18 +569,23 @@ namespace OsuVR
                 (idleLevel * 0.35f + audio * accentGain) * a
             );
 
-            // 微尘服从设置里的画质预设（EtherealEnvironment 的粒子密度）
+            float density =
+                EtherealEnvironment.Instance != null
+                    ? Mathf.Clamp01(EtherealEnvironment.Instance.GetParticleDensity())
+                    : 1f;
+            bool accent = spectrumStage != null && spectrumStage.Apply(system, density);
+            // 灯槽喷发时短暂减少新生微尘，保留在场粒子的自然消退。
             if (_sparkles != null)
             {
-                float density = 1f;
-                if (OsuVR.EtherealEnvironment.Instance != null)
-                    density = Mathf.Clamp(
-                        OsuVR.EtherealEnvironment.Instance.GetParticleDensity(),
-                        0f,
-                        2f
-                    );
-
-                _sparkleEmission.rateOverTime = _sparkleRateBase * density * (0.55f + low * 0.9f);
+                NeonStageKit.SetMaterialLevel(
+                    _matSparkles,
+                    tones.Active && !overrideColors
+                        ? Color.Lerp(baseColor, tones.Air * baseColor.maxColorComponent, .64f)
+                        : baseColor,
+                    glowScale
+                );
+                _sparkleEmission.rateOverTime =
+                    _sparkleRateBase * density * (0.55f + low * 0.9f) * (accent ? 0.5f : 1f);
             }
 
             for (int i = 0; i < _rings.Count; i++)

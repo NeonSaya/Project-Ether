@@ -468,6 +468,23 @@ namespace OsuVR
                 { "ui_library_stat_length", new[] { "Length", "时长", "長さ" } },
                 { "ui_library_all", new[] { "All", "全部", "すべて" } },
                 { "ui_library_favorites", new[] { "Favorites", "收藏", "お気に入り" } },
+                { "ui_library_recent", new[] { "Recent", "最近游玩", "最近プレイ" } },
+                {
+                    "ui_library_browse_all",
+                    new[] { "Browse all songs", "浏览全部曲目", "すべての曲を見る" }
+                },
+                { "ui_library_random", new[] { "Random song", "随机选歌", "ランダム選曲" } },
+                { "ui_library_newest", new[] { "Newest first ↓", "最新优先 ↓", "新しい順 ↓" } },
+                { "ui_library_oldest", new[] { "Oldest first ↑", "最早优先 ↑", "古い順 ↑" } },
+                {
+                    "ui_library_recent_empty",
+                    new[]
+                    {
+                        "No recently played songs",
+                        "还没有最近游玩的曲目",
+                        "最近プレイした曲はありません",
+                    }
+                },
                 { "ui_library_search", new[] { "Search songs", "搜索曲库", "曲を検索" } },
                 {
                     "ui_library_search_placeholder",

@@ -92,7 +92,7 @@ namespace OsuVR
             UpdateDisplay(period, timeMs);
         }
 
-        private static BreakPeriod FindBreak(IReadOnlyList<BreakPeriod> periods, double timeMs)
+        internal static BreakPeriod FindBreak(IReadOnlyList<BreakPeriod> periods, double timeMs)
         {
             if (periods == null || double.IsNaN(timeMs) || double.IsInfinity(timeMs))
                 return null;

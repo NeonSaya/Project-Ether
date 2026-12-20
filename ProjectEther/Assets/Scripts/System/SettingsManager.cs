@@ -70,39 +70,55 @@ namespace OsuVR
                 this.renderScale = renderScale;
                 this.particleDensity = particleDensity;
             }
+
+            internal void CopyTo(GameSettings target)
+            {
+                target.qualityLevel = quality;
+                target.antiAliasing = aa;
+                target.renderScale = renderScale;
+                target.particleDensity = particleDensity;
+            }
         }
 
         /// <summary>
-        /// PC VR 预设：高画质优先，桌面 GPU 无压力
+        /// PC VR 预设。切档后仍可单独调整抗锯齿、渲染比例和粒子密度。
         /// </summary>
         private static readonly GraphicsPreset[] PC_PRESETS =
         {
             new GraphicsPreset(0, 0, 0.80f, 0.50f), // 低画质
-            new GraphicsPreset(1, 4, 0.90f, 0.80f), // 中画质
-            new GraphicsPreset(2, 4, 1.00f, 1.00f), // 高画质 (默认)
+            new GraphicsPreset(1, 4, 0.90f, 0.80f), // 中画质（首次运行）
+            new GraphicsPreset(2, 4, 1.00f, 1.00f), // 高画质
             new GraphicsPreset(3, 8, 1.00f, 1.00f), // 超高画质
         };
 
         /// <summary>
-        /// Standalone VR 预设：不锁帧，跑满设备最高刷新率
-        /// 中画质及以上至少 2x AA，超高画质用 100% RenderScale
+        /// 一体机共用四档。中降低、超高降高时保留抗锯齿，渲染比例降至原来的 5/6，粒子密度降至 3/4。
         /// </summary>
         private static readonly GraphicsPreset[] STANDALONE_PRESETS =
         {
-            new GraphicsPreset(0, 0, 0.55f, 0.45f), // 低画质
-            new GraphicsPreset(1, 2, 0.70f, 0.55f), // 中画质 (2x AA)
-            new GraphicsPreset(2, 2, 0.85f, 0.65f), // 高画质 (默认, 2x AA)
-            new GraphicsPreset(3, 4, 1.00f, 0.75f), // 超高画质 (4x AA, RS=1.0)
+            new GraphicsPreset(0, 2, 0.55f, 0.30f), // 低画质
+            new GraphicsPreset(1, 2, 0.66f, 0.40f), // 中画质（首次运行与重置）
+            new GraphicsPreset(2, 4, 0.75f, 0.48f), // 高画质
+            new GraphicsPreset(3, 4, 0.90f, 0.64f), // 超高画质
         };
 
-        /// <summary>
-        /// 根据当前平台返回对应的 4 档预设
-        /// </summary>
-        public GraphicsPreset[] GetPlatformPresets()
+        private static GraphicsPreset[] PresetsFor(RuntimePlatform platform) =>
+            platform == RuntimePlatform.Android ? STANDALONE_PRESETS : PC_PRESETS;
+
+        public GraphicsPreset[] GetPlatformPresets() => PresetsFor(Application.platform);
+
+        // 一体机只提供档位选择。旧存档里的独立参数可能来自重置时写入的桌面默认值。
+        private static GraphicsPreset LoadGraphicsPreset(RuntimePlatform platform, int level)
         {
-            return Application.platform == RuntimePlatform.Android
-                ? STANDALONE_PRESETS
-                : PC_PRESETS;
+            var presets = PresetsFor(platform);
+            var preset = presets[Mathf.Clamp(level, 0, presets.Length - 1)];
+            if (platform != RuntimePlatform.Android && PlayerPrefs.HasKey(PREF_KEY_QUALITY_LEVEL))
+            {
+                preset.aa = PlayerPrefs.GetInt(PREF_KEY_AA, 4);
+                preset.renderScale = PlayerPrefs.GetFloat(PREF_KEY_RENDER_SCALE, 1.0f);
+                preset.particleDensity = PlayerPrefs.GetFloat(PREF_KEY_PARTICLE_DENSITY, 1.0f);
+            }
+            return preset;
         }
 
         void Awake()
@@ -169,9 +185,6 @@ namespace OsuVR
 
         public void LoadSettings()
         {
-            // 检测是否首次运行（无任何 PlayerPrefs 记录）
-            bool isFirstRun = !PlayerPrefs.HasKey(PREF_KEY_QUALITY_LEVEL);
-
             settings.audioOffsetMs = PlayerPrefs.GetFloat(PREF_KEY_AUDIO_OFFSET, 0f);
             settings.masterVolume = PlayerPrefs.GetFloat(PREF_KEY_MASTER_VOLUME, 1.0f);
             settings.musicVolume = PlayerPrefs.GetFloat(PREF_KEY_MUSIC_VOLUME, 0.8f);
@@ -179,26 +192,12 @@ namespace OsuVR
             settings.enableVSync = PlayerPrefs.GetInt(PREF_KEY_VSYNC, 0) == 1;
             settings.showFps = PlayerPrefs.GetInt(PREF_KEY_SHOW_FPS, 0) == 1;
 
-            if (isFirstRun)
-            {
-                // 首次运行：取平台预设中的中画质档作为默认值（见下行 presets[1]）
-                var presets = GetPlatformPresets();
-                var defaultPreset = presets[1]; // 中画质 = index 1，新玩家默认中画质，防止卡顿
-                settings.qualityLevel = defaultPreset.quality;
-                settings.antiAliasing = defaultPreset.aa;
-                settings.renderScale = defaultPreset.renderScale;
-                settings.particleDensity = defaultPreset.particleDensity;
+            int level = PlayerPrefs.GetInt(PREF_KEY_QUALITY_LEVEL, 1);
+            LoadGraphicsPreset(Application.platform, level).CopyTo(settings);
+            if (!PlayerPrefs.HasKey(PREF_KEY_QUALITY_LEVEL))
                 Debug.Log(
-                    $"[SettingsManager] First run: applied platform defaults (Quality={defaultPreset.quality}, AA={defaultPreset.aa}, RS={defaultPreset.renderScale:F2}, PD={defaultPreset.particleDensity:F2})"
+                    $"[SettingsManager] First run: applied platform defaults (Quality={settings.qualityLevel}, AA={settings.antiAliasing}, RS={settings.renderScale:F2}, PD={settings.particleDensity:F2})"
                 );
-            }
-            else
-            {
-                settings.qualityLevel = PlayerPrefs.GetInt(PREF_KEY_QUALITY_LEVEL, 1);
-                settings.antiAliasing = PlayerPrefs.GetInt(PREF_KEY_AA, 4);
-                settings.renderScale = PlayerPrefs.GetFloat(PREF_KEY_RENDER_SCALE, 1.0f);
-                settings.particleDensity = PlayerPrefs.GetFloat(PREF_KEY_PARTICLE_DENSITY, 1.0f);
-            }
             settings.enableHaptics = PlayerPrefs.GetInt(PREF_KEY_HAPTICS, 1) == 1;
             settings.hapticIntensity = PlayerPrefs.GetFloat(PREF_KEY_HAPTIC_INTENSITY, 0.8f);
             settings.playerHeightOffset = PlayerPrefs.GetFloat(PREF_KEY_HEIGHT_OFFSET, 0f);
@@ -262,6 +261,8 @@ namespace OsuVR
         public void ResetToDefaults()
         {
             settings.ResetToDefaults();
+            if (Application.platform == RuntimePlatform.Android)
+                LoadGraphicsPreset(Application.platform, settings.qualityLevel).CopyTo(settings);
             SaveSettings();
             ApplyAllSettings();
             Debug.Log("[SettingsManager] Settings reset to defaults");
@@ -526,10 +527,7 @@ namespace OsuVR
         /// </summary>
         public void ApplyPreset(GraphicsPreset preset)
         {
-            settings.qualityLevel = preset.quality;
-            settings.antiAliasing = preset.aa;
-            settings.renderScale = preset.renderScale;
-            settings.particleDensity = preset.particleDensity;
+            preset.CopyTo(settings);
             ApplyGraphicsSettings();
             SaveSettings();
         }

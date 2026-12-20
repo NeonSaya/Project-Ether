@@ -89,6 +89,7 @@ namespace OsuVR
 
             onOpened?.Invoke();
             canvas.gameObject.SetActive(true);
+            StageLightingSystem.Instance?.Atrium.ShowControllers(true);
             openedAt = Time.unscaledTime;
             revealing = true;
             foreach (var card in cards)
@@ -105,6 +106,7 @@ namespace OsuVR
                 return;
 
             canvas.gameObject.SetActive(false);
+            StageLightingSystem.Instance?.Atrium.ShowControllers(false);
             onClosed?.Invoke();
             RefreshRaycasters();
         }
@@ -132,6 +134,7 @@ namespace OsuVR
 
             // 空白区域也挡住后层的射线，画面继续透出主菜单场景。
             SongSelectionStyle.Fill(root, Color.clear, true);
+            MenuLightShade.Place(root, 33f);
             var header = MenuPageStyle.Rect(root, "Header", 0, 0, CanvasWidth, 115);
             headerGroup = header.gameObject.AddComponent<CanvasGroup>();
             headerGroup.blocksRaycasts = false;

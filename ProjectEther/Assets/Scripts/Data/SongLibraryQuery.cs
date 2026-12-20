@@ -43,6 +43,8 @@ namespace OsuVR
         public SongSortMode SortMode;
         public bool Descending;
         public bool FavoritesOnly;
+        public bool RecentOnly;
+        public bool OldestFirst;
         public SongBpmRange BpmRange;
         public SongLengthRange LengthRange;
         public SongApproachRange ApproachRange;
@@ -52,12 +54,16 @@ namespace OsuVR
             || LengthRange != SongLengthRange.Any
             || ApproachRange != SongApproachRange.Any;
         public bool HasFilters =>
-            !string.IsNullOrWhiteSpace(SearchText) || FavoritesOnly || HasAttributeFilters;
+            !string.IsNullOrWhiteSpace(SearchText)
+            || FavoritesOnly
+            || RecentOnly
+            || HasAttributeFilters;
 
         public void ClearFilters()
         {
             SearchText = "";
             FavoritesOnly = false;
+            RecentOnly = false;
             BpmRange = SongBpmRange.Any;
             LengthRange = SongLengthRange.Any;
             ApproachRange = SongApproachRange.Any;
@@ -89,7 +95,11 @@ namespace OsuVR
                 if (visible.Difficulties.Count > 0)
                     result.Add(visible);
             }
-            result.Sort((left, right) => Compare(left, right, originalLanguage));
+            // 最近游玩的输入已经按开播时间排列，保留其他页原来的排序偏好。
+            if (!RecentOnly)
+                result.Sort((left, right) => Compare(left, right, originalLanguage));
+            else if (OldestFirst)
+                result.Reverse();
             return result;
         }
 
