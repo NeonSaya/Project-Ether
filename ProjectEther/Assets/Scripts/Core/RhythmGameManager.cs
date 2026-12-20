@@ -1367,8 +1367,10 @@ namespace OsuVR
         /// </summary>
         private void InitializePauseInput()
         {
-            // README 约定左手 Menu 或右手 Options。按 OpenXR 的 MenuButton 语义匹配各控制器布局。
             cancelInputAction = new InputAction("Pause", InputActionType.Button);
+            // 绑定实体面键 X/A，避免把仅提供 Select 的 OpenXR 手柄的选择键当成暂停。
+            cancelInputAction.AddBinding("<XRController>{LeftHand}/primaryButton");
+            cancelInputAction.AddBinding("<XRController>{RightHand}/primaryButton");
             cancelInputAction.AddBinding("<XRController>{LeftHand}/{MenuButton}");
             cancelInputAction.AddBinding("<XRController>{RightHand}/{MenuButton}");
             cancelInputAction.AddBinding("<XRController>{RightHand}/optionsButton");
@@ -1377,7 +1379,7 @@ namespace OsuVR
             cancelInputAction.AddBinding("<Keyboard>/escape");
             cancelInputAction.performed += OnCancelAction;
             cancelInputAction.Enable();
-            Debug.Log("[RhythmGameManager] 已绑定暂停输入 (Menu/Options + Escape)");
+            Debug.Log("[RhythmGameManager] 已绑定暂停输入 (X/A、Menu/Options、Escape)");
         }
 
         /// <summary>

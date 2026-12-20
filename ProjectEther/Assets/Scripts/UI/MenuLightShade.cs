@@ -36,7 +36,8 @@ namespace OsuVR
             );
             var shade = surface.gameObject.AddComponent<MenuLightShade>();
             shade.raycastTarget = false;
-            shade.color = new Color32(6, 6, 13, 249);
+            // 留出一层远景，侧移时仍能沿着面板背后的灯轨看到另一侧。
+            shade.color = new Color32(6, 6, 13, 209);
         }
 
         protected override void OnPopulateMesh(VertexHelper vh)
