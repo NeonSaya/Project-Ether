@@ -51,10 +51,7 @@ namespace OsuVR
                     var presets = SettingsManager.Instance.GetPlatformPresets();
                     int idx = Mathf.Clamp(v, 0, presets.Length - 1);
                     var preset = presets[idx];
-                    tempSettings.qualityLevel = preset.quality;
-                    tempSettings.antiAliasing = preset.aa;
-                    tempSettings.renderScale = preset.renderScale;
-                    tempSettings.particleDensity = preset.particleDensity;
+                    preset.CopyTo(tempSettings);
                     SettingsManager.Instance.ApplyPreset(preset);
                     // 同步更新 UI 控件显示（PC 端显示 AA/RS/PD 控件）
                     if (antiAliasingDropdown != null)
