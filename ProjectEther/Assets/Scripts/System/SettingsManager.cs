@@ -92,14 +92,14 @@ namespace OsuVR
         };
 
         /// <summary>
-        /// 一体机共用四档。低、中档保留 2 倍抗锯齿稳定细灯线，高档起为粒子和实时灯保留余量。
+        /// 一体机共用四档。中降低、超高降高时保留抗锯齿，渲染比例降至原来的 5/6，粒子密度降至 3/4。
         /// </summary>
         private static readonly GraphicsPreset[] STANDALONE_PRESETS =
         {
-            new GraphicsPreset(0, 2, 0.60f, 0.45f), // 低画质
-            new GraphicsPreset(1, 2, 0.72f, 0.55f), // 中画质（首次运行与重置）
-            new GraphicsPreset(2, 4, 0.85f, 0.65f), // 高画质
-            new GraphicsPreset(3, 4, 1.00f, 0.75f), // 超高画质
+            new GraphicsPreset(0, 2, 0.55f, 0.30f), // 低画质
+            new GraphicsPreset(1, 2, 0.66f, 0.40f), // 中画质（首次运行与重置）
+            new GraphicsPreset(2, 4, 0.75f, 0.48f), // 高画质
+            new GraphicsPreset(3, 4, 0.90f, 0.64f), // 超高画质
         };
 
         private static GraphicsPreset[] PresetsFor(RuntimePlatform platform) =>
