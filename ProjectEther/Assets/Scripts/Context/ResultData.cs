@@ -78,6 +78,8 @@ namespace OsuVR
         public float playTime; // 游玩时长 (秒)
 
         public string modString; // 使用的 Mod (如 "HD HR DT")
+        public float scoreMultiplier = 1f; // 本局实际计分倍率
+        public bool isAutoPlay;
 
         public DateTime playDate; // 游玩日期
 

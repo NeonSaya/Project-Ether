@@ -83,7 +83,25 @@ namespace OsuVR
             rankRule = DisplayGroup(
                 MainMenuStyle.Stroke(panel, 56, 380, 132, 380, rose).rectTransform
             );
-            Caption(metrics, "ScoreLabel", "ui_score", 286, 184, 402, 28, 14);
+            Caption(metrics, "ScoreLabel", "ui_score", 286, 184, 104, 28, 14);
+            if (owner.textMods == null)
+                owner.textMods = SongSelectionStyle.Label(
+                    metrics,
+                    "ResultMods",
+                    MenuPageStyle.Font,
+                    14
+                );
+            Place(
+                metrics,
+                owner.textMods,
+                390,
+                184,
+                298,
+                28,
+                14,
+                MainMenuStyle.Cyan,
+                TextAlignmentOptions.MidlineRight
+            );
             Place(metrics, owner.textScore, 280, 210, 408, 94, 70, numbers: true);
             Caption(metrics, "AccuracyLabel", "ui_accuracy", 286, 307, 182, 28, 14);
             Place(metrics, owner.textAccuracy, 286, 333, 182, 48, 29, numbers: true);
