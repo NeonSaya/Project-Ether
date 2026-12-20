@@ -19,7 +19,7 @@ With virtual ray pointers resting in your hands, every high-quality osu! beatmap
 
 > 🟠 **Unity 6 beta · v0.8.0**
 
-> The core loop (Launch -> Song Select -> Play -> Result) is fully connected, and Circle, Slider and Spinner all take part in play. Storyboard command parsing and GPU instanced rendering are live, with background / video / SB three-layer compositing and brightness plus opacity steered from the settings panel. Unity Jobs + Burst have taken over part of the timeline evaluation, matrix maths and particle colour updates, while the main thread keeps object management and draw submission. There is a first pass of a scene stage: it drifts with the AudioLink spectrum and BPM and adds a light touch of hit feedback, while menus and song select stay on a soft steady glow. It is still rough, with an Effekseer integration lined up as the next step, and the larger MMD-style dynamic stage is a way off yet.
+> The core loop (Launch -> Song Select -> Play -> Result) is fully connected, and Circle, Slider and Spinner all take part in play. Storyboard command parsing and GPU instanced rendering are live, with background / video / SB three-layer compositing and brightness plus opacity steered from the settings panel. Unity Jobs + Burst have taken over part of the timeline evaluation, matrix maths and particle colour updates, while the main thread keeps object management and draw submission. During play, the AudioLink spectrum runs along straight floor lights and two arcs overhead. Each play starts with a fresh palette that shifts gently across the stars, rails and stage as the song unfolds. Hit sounds light up the corresponding side. Realtime spotlights sweep the dark metal on Medium and up, with Effekseer sparks and Kiai bursts on High and Ultra. From the main menu to the results screen, you stand beneath the same stars. Dust follows the light rings, song previews light up both sides of the hall and the colours shift as your grade appears.
 >
 > **Platform Support**: Built for PC VR (Windows) and Standalone VR (Android). The six target devices (Pico Neo 3 / Pico 4 / Pico 4 Ultra / Quest 2 / Quest 3 / Quest 3S) each get their input, video decoding and performance checked on real hardware.
 
@@ -56,7 +56,7 @@ The `unity6-beta` branch brings the Project Ether player to Unity 6. For the Uni
 * **Three-Layer Compositing**: Background image, video and SB composite in three independent layers; the SB background layer can replace the beatmap background, and global brightness and opacity are controlled from the settings panel.
 * **Immersive VR Interaction**: Ray hover delivers "point and hit"; controller haptics (`HapticProfile`) respond to beatmap volume and judgement results; frequently used panels use `CurvedUIEffect` curvature and `HUDFollower` spring following to ease edge distortion and motion sickness, and whether a panel curves depends on its distance and viewing angle.
 * **Complete Game System**: AutoPlay / HR / FL and other classic Mods are built in, the localization system (`LocalizationManager`) handles multilingual Unicode rendering, and sound effects and haptics follow a full `TimingPoint × SampleVolume × Settings` chain.
-* **Data-Driven Audiovisual Performance**: Integrates `AudioLink` and `Lasp` for an audio data closed loop, 128-bar spectrum rendering and 11-layer environment particles responding in real-time to BPM beats and Kiai sections; pure code particle engine (`CodeOnlyVFX`) provides smooth fallback for low-end devices.
+* **Data-Driven Audiovisual Performance**: Integrates `AudioLink` and `Lasp` for an audio data closed loop, 128-point spectrum lighting and 11-layer environment particles responding in real-time to BPM beats and Kiai sections; pure code particle engine (`CodeOnlyVFX`) provides smooth fallback for low-end devices.
 * **Cross-Platform Build**: Supports PC VR (Windows OpenXR) and Standalone VR (Android / Pico / Quest) dual platforms. Vulkan Graphics API + IL2CPP + ARM64, Dummy Material anti-culling mechanism ensures Shaders are not stripped. PC and standalone headsets each have four quality presets, standalone headsets run unlocked, and the actual refresh rate depends on the device and its workload.
 * **Floor Performance Monitor**: Uses Graphy to provide FPS, memory, and audio monitoring with charts and an optional toggle.
 * **Unified Interface & Original Spinner**: Main menu, song select, settings, credits, pause and result share one deep-purple canvas with open hairlines and cyan-rose accents, and menu actions carry a light set of sounds; the controller appearance page presents three shells on a live 3D stand. The spinner uses original dial, rotor and two-way motion cues, with the outer ring closing in as time runs out.
@@ -83,7 +83,7 @@ Assets/
     ├── Interaction/    # Player physical interaction layer (RayController ray logic, HapticManager haptic dispatch, AudioManager sound management, AutoPlayManager AI auto-play)
     ├── System/         # Global infrastructure (SettingsManager settings + PlayerPrefs persistence, LocalizationManager localization, ModEffectsApplier mod effects)
     ├── UI/             # UI interaction layer (SimpleMainMenu, SimpleSongSelection, VRSettingsMenu, PauseMenu)
-    ├── Visuals/        # Visual magicians (CodeOnlyVFX pure code hit effects, JudgementVisualizer, EtherealEnvironment 128-bar spectrum, CodeDrivenAmbientParticles Burst particles)
+    ├── Visuals/        # Visual magicians (CodeOnlyVFX pure code hit effects, JudgementVisualizer, EtherealEnvironment 128-point spectrum, CodeDrivenAmbientParticles Burst particles)
     ├── Context/        # Cross-scene data courier (GameContext safely passes song selection data to gameplay scene, ResultData for results)
     ├── Rulesets/       # Impartial judge (ScoreManager handles timing windows, accuracy and Combo calculations)
     └── Editor/         # Editor extension tools (ShaderStrippingProtector Dummy material anti-culling, ShaderStripGuard shader forced inclusion)
@@ -162,7 +162,7 @@ To ensure complete data flow and initialization, **you must always start your jo
 The scenes flow in this order:
 1. `MainMenuScene` (Main Interface): Adjust language, screen brightness, and most importantly, fine-tune audio latency based on your VR streaming situation.
 2. `SongSelectScene` (Song Selection): Ray scrolls through the list, which lists osu! Standard difficulties only; the right panel enables AutoPlay to watch pros play, or enables other high-difficulty Mods.
-3. `GameScene` (Gameplay Core): Fully enjoy the audiovisual feast. Need a bathroom break? Press the `Menu` button on the left controller or `Options` on the right controller to bring up the immersive pause panel.
+3. `GameScene` (Gameplay Core): Need a break? Press `X` on the left controller or `A` on the right to open the pause panel. Press again to resume after a three-second countdown. You can also use `Menu` or `Options` where supported, or `Esc` on the keyboard.
 4. `ResultScene` (Results Lobby): Review your highlight moments; the charts show where you hit early and where you hit late, and then you claim your well-deserved S rating.
 
 **Tips for the Relax interaction mechanism**:
@@ -210,11 +210,13 @@ The current UI, effects, and global backgrounds are still in a "raw concrete" st
 This is the project's killer feature. Core logic: `Audio digitization (FFT) -> Data stream fully drives visuals (Shader parameters & particle velocity)`.
 - [x] **Precise Audio Band Capture**: Integrated Keijiro's `Lasp` for real-time, ultra-low-latency multi-band FFT audio data streaming. (The `#if LASP` macro is defined for Standalone, and system capture also needs an analyser component configured in the scene.)
 - [x] **Established Global Visual Channel**: Integrated VRChat community's powerful `AudioLink`, establishing a fundamental channel for audio data to control global Shader material transitions and ambient lighting through reflective integration.
-- [x] **128-Bar Spectrum Visualization**: `EtherealEnvironment` drives 128 spectrum bar rendering, supporting AudioLink DFT fine-grained frequency bands with automatic fallback to three-band (Bass/Mid/Treble) dual channel.
+- [x] **128-point spectrum lighting**. `EtherealEnvironment` reads the AudioLink DFT and falls back to bass, mid and treble. The default gameplay stage maps the spectrum onto the floor rails and overhead arcs.
 - [x] **BPM Precise Sync & Kiai Detection**: Implemented precise beat synchronization based on beatmap BPM (binary search TimingPoints), parsing and responding to Kiai sections for more impactful light and shadow bursts during Kiai.
 - [x] **Code-Driven Environment Particles**: Implemented a pure code computation environment particle system (11 particle layers), providing a low-end fallback for future GPU particle solutions.
 - [x] **URP Material Full Cleanup**: Replaced all `Shader.Find("Standard")` with `Universal Render Pipeline/Lit`, unified `_Color` → `_BaseColor` property names, configured floor material for a deep, ethereal mirror effect (high Metallic/Smoothness + subtle Emission).
-- [ ] **Complete Scene Model Overhaul**: Deep application of `Effekseer`, combined with AudioLink data, to create the first MMD-style large-scale dynamic stage background that breathes and pulses with music frequency.
+- [x] **3D stage and hit lighting**. The side platforms and arcs modelled in Blender use the four existing graphics presets. Medium, High and Ultra use 2, 4 and 6 realtime lights respectively. High and Ultra also use `Effekseer`.
+- [x] **Circular hall**. The main menu, controller showcase, song library, settings, credits and results share a star field and dark reflective floor. Song previews drive 16 frequency bands on each side. All four presets show orbiting dust. High and Ultra add rising particles and a short burst when the grade appears.
+- [ ] **Expand the dynamic stage** with MMD-style performances choreographed to the music.
 
 ### Phase 3: osu! Classic Features VR Revamp — 🟢 Storyboard Engine Live
 - [x] **Storyboard Full-Command Parsing**: Complete support for Sprite, Animation, Loop, Trigger and all Fade/Move/Scale/Rotate/Color/Parameter commands.

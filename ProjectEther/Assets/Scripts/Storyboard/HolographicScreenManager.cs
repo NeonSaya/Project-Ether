@@ -56,6 +56,27 @@ namespace OsuVR.Storyboard
         bool _hideBackgroundForSB;
         bool _hasStoryboardTexture;
 
+        // 舞台只读实际可见的动态画面，视频回退到静态图后应能恢复正常演出。
+        internal bool HasMovingImage =>
+            (overlayObject != null && overlayObject.activeInHierarchy)
+            || (videoOverlayObject != null && videoOverlayObject.activeInHierarchy);
+
+        // 模型有默认和近距两套姿态。按幕布视角插值，面板固定在世界中，不跟随头部转动。
+        internal float GetStageProximity()
+        {
+            float halfWidth = ScreenWidth * 0.5f;
+            float sag =
+                CurveRadius
+                - Mathf.Sqrt(CurveRadius * CurveRadius - halfWidth * halfWidth)
+                - SBZOffset;
+            float distance = IsStoryboardEnabled() ? GetScreenDistance() : DefaultScreenZ;
+            return Mathf.InverseLerp(
+                1f / (DefaultScreenZ - sag),
+                1f / (7.5f - sag),
+                1f / Mathf.Max(1f, distance - sag)
+            );
+        }
+
         // =========================================================
         //  生命周期
         // =========================================================

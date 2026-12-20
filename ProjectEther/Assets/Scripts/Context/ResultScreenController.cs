@@ -377,6 +377,9 @@ namespace OsuVR
                     {
                         rankStarted = true;
                         SetRank(result.rank);
+                        StageLightingSystem.Instance?.Atrium.RevealRank(
+                            ResultData.GetRankColor(result.rank)
+                        );
                         PlaySound(rankAppearSound);
                     }
                     SetRankPose(MenuReveal.EaseOut(Phase(elapsed, rankAt, rankDuration)));

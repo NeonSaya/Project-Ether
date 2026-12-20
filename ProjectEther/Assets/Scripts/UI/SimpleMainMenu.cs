@@ -102,6 +102,7 @@ namespace OsuVR
             root.localPosition = new Vector3(0f, 2.5f, 1.5f);
             root.anchorMin = root.anchorMax = root.pivot = Vector2.one * 0.5f;
             rootCanvas.GetComponent<CanvasScaler>().dynamicPixelsPerUnit = 10f;
+            MenuLightShade.Place(root, 68f);
 
             // 浮尘在独立的子 Canvas 更新网格，避免持续重建有文字和按钮的批次。
             var dust = MenuPageStyle.Rect(root, "AmbientDust", -72, -37, 744, 524);

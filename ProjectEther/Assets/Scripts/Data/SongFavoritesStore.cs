@@ -116,6 +116,16 @@ namespace OsuVR
             var keys = new List<string>(favorites);
             keys.Sort(StringComparer.Ordinal);
             string json = JsonUtility.ToJson(new Document { folderKeys = keys }, true);
+            SongLibraryFile.Write(filePath, json, primaryValid);
+            primaryValid = true;
+        }
+    }
+
+    /// <summary>收藏和最近游玩独立存档，共用临时文件与备份策略。</summary>
+    internal static class SongLibraryFile
+    {
+        internal static void Write(string filePath, string json, bool primaryValid)
+        {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(filePath)));
             string pending = filePath + ".tmp";
             File.WriteAllText(pending, json, new UTF8Encoding(false));
@@ -131,7 +141,6 @@ namespace OsuVR
                     try
                     {
                         File.Replace(pending, filePath, filePath + ".bak");
-                        primaryValid = true;
                         return;
                     }
                     catch (PlatformNotSupportedException)
@@ -143,7 +152,6 @@ namespace OsuVR
                 }
             }
             File.Move(pending, filePath);
-            primaryValid = true;
         }
     }
 }
