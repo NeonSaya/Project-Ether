@@ -37,7 +37,7 @@
 
 `unity6-beta` 分支使用 Unity 6。想继续使用 Unity 2022，可以把 `main` 分支克隆到另一个目录。
 * **游戏引擎** — Unity 6.0 LTS（6000.0.67f1）。
-* **画面渲染** — 通用渲染管线（URP 17.0.4），当前开启兼容模式。
+* **画面渲染** — 通用渲染管线（URP 17.0.4），已启用 Render Graph。
 * **VR 交互层**: XR Interaction Toolkit (XRI 3.3.1) —— 官方强大的 XR 封装库，稳定处理头显空间定位、手柄 6DoF 移动以及复杂的射线触发逻辑。
 * **底层 XR 插件** — OpenXR 1.16.1 和 Oculus XR Plugin 4.5.2。
 * **视觉与文本** — TextMeshPro 随 Unity UI 2.0.0 提供，工程还包含 Visual Effect Graph 17.0.4。
@@ -248,7 +248,7 @@ A: 我们的 SB 引擎参考了 osu!lazer 和 storybrew 的开源实现，力求
 > 这个分支的玩法和菜单跟随 `main`，可以用 Unity 6 编辑器体验。Windows 和 Android 构建仍需在头显上验证。
 
 - [x] **编辑器适配** — 更新工程依赖、XR 手柄追踪和 UI 代码，支持在 Unity 6 中运行。
-- [ ] **URP Render Graph 适配**：把全息幕布、SB 实例化渲染与后处理逐步迁入 Render Graph。目前 SB 走的是图外 `Graphics.ExecuteCommandBuffer` + 自有 RT，全息幕布是 MeshRenderer 加材质——工作量远不止改几个 API 名，回退开销也将以实测数据说话。
+- [ ] **Storyboard 与 Render Graph** — URP 和 Effekseer 已使用 Render Graph。SB 仍通过 `Graphics.ExecuteCommandBuffer` 在图外合成到独立的渲染纹理，再由全息幕布显示。后续评估将合成步骤接入图内的收益。
 - [ ] **GPU Resident Drawer 与 STP**：GPU Resident Drawer 服务于符合条件的普通场景 MeshRenderer，Storyboard 的程序化实例绘制将继续走自己的专属通道；STP 的版本与 XR 支持单独评估——Unity 6.0 的兼容表中它标注为不支持，我们将等待合适的时机再让它与 MSAA 同台竞技。
 - [ ] **全链路回归与双平台验证**：升级后覆盖核心玩法判定、谱面解析、Storyboard 全指令渲染及 PC VR / Standalone VR 双平台构建，确保功能无退化、性能不低于当前基线。
 

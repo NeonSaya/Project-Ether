@@ -38,7 +38,7 @@ With virtual ray pointers resting in your hands, every high-quality osu! beatmap
 The `unity6-beta` branch brings the Project Ether player to Unity 6. For the Unity 2022 project, check out `main` in a separate directory.
 
 * **Game Engine** — Unity 6.0 LTS (6000.0.67f1).
-* **Rendering** — Universal Render Pipeline (URP 17.0.4) with Compatibility Mode enabled.
+* **Rendering** — Universal Render Pipeline (URP 17.0.4) with Render Graph enabled.
 * **VR Interaction Layer**: XR Interaction Toolkit (XRI 3.3.1), the official XR toolkit that handles headset tracking, controller 6DoF movement and ray interaction logic.
 * **XR plug-ins** — OpenXR 1.16.1 and Oculus XR Plugin 4.5.2.
 * **Visuals and text** — TextMeshPro ships with Unity UI 2.0.0. The project also includes Visual Effect Graph 17.0.4.
@@ -249,7 +249,7 @@ This is the project's killer feature. Core logic: `Audio digitization (FFT) -> D
 > The gameplay and menus follow `main`. You can try them in the Unity 6 Editor on this branch. Windows and Android builds still need testing on headsets.
 
 - [x] **Editor support** — Update the project dependencies, XR tracking and UI code for Unity 6.
-- [ ] **URP Render Graph Adaptation**: Move the holographic screen, SB instanced rendering and post-processing into Render Graph step by step. SB currently records its own RT work outside the graph through `Graphics.ExecuteCommandBuffer`, and the holographic screen is a MeshRenderer with shared materials, so this is far more than renaming a few APIs, and the first step is measuring whether there is real fallback overhead.
+- [ ] **Storyboard and Render Graph** — URP and Effekseer use Render Graph. Storyboard still calls `Graphics.ExecuteCommandBuffer` outside the graph to composite into a dedicated render texture for the holographic screen. Moving that step into the graph remains under evaluation.
 - [ ] **GPU Resident Drawer & STP**: GPU Resident Drawer only helps eligible ordinary scene MeshRenderers — Storyboard draws through procedural instancing and will chart its own path. STP needs its own version and XR support assessment: the Unity 6.0 compatibility table marks it unsupported, so it stays on the watch list rather than the MSAA replacement slot.
 - [ ] **Full Pipeline Regression & Dual-Platform Verification**: After upgrade, cover core gameplay judgement, beatmap parsing, Storyboard full-command rendering, and PC VR / Standalone VR dual-platform builds, ensuring no functionality regression and performance no lower than current baseline.
 
