@@ -3372,35 +3372,39 @@ namespace OsuVR
                 crystalsPS.SetParticles(crystalBuffer, count);
         }
 
+        private void ApplyParticleLimit(ParticleSystem system, int fullCount)
+        {
+            if (system == null)
+                return;
+
+            int limit = Mathf.RoundToInt(fullCount * currentParticleDensity);
+            var main = system.main;
+            main.maxParticles = limit;
+            // 降档后已有粒子可能还会存活数十秒。只截去超出预算的部分，保留其余粒子的运动和寿命。
+            if (system.particleCount <= limit)
+                return;
+            if (limit == 0)
+            {
+                system.Clear(false);
+                return;
+            }
+            EnsureNearbyParticleBuffer(limit);
+            int count = system.GetParticles(nearbyParticleBuffer, limit);
+            system.SetParticles(nearbyParticleBuffer, count);
+        }
+
         public void SetParticleDensity(float density)
         {
             currentParticleDensity = Mathf.Clamp01(density);
+            ApplyParticleLimit(stardustPS, baseStardustMaxParticles);
+            ApplyParticleLimit(bokehPS, baseBokehMaxParticles);
+            ApplyParticleLimit(crystalsPS, baseCrystalsMaxParticles);
 
             if (stardustPS != null)
             {
-                var main = stardustPS.main;
-                main.maxParticles = Mathf.RoundToInt(
-                    baseStardustMaxParticles * currentParticleDensity
-                );
                 var emission = stardustPS.emission;
                 emission.rateOverTime = new ParticleSystem.MinMaxCurve(
                     Mathf.RoundToInt(baseStardustRate * currentParticleDensity)
-                );
-            }
-
-            if (bokehPS != null)
-            {
-                var main = bokehPS.main;
-                main.maxParticles = Mathf.RoundToInt(
-                    baseBokehMaxParticles * currentParticleDensity
-                );
-            }
-
-            if (crystalsPS != null)
-            {
-                var main = crystalsPS.main;
-                main.maxParticles = Mathf.RoundToInt(
-                    baseCrystalsMaxParticles * currentParticleDensity
                 );
             }
         }
