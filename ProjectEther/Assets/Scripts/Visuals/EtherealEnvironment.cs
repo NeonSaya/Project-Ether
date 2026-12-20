@@ -183,7 +183,7 @@ namespace OsuVR
         [Header("两侧频谱粒子 (地板两侧引导线)")]
         [Tooltip("每侧频谱条数量")]
         [SerializeField]
-        private int spectrumBarCount = 128;
+        private int spectrumBarCount = SpectrumRail.Count;
 
         [Tooltip("频谱条最大高度")]
         [SerializeField]
@@ -283,11 +283,16 @@ namespace OsuVR
         private ParticleSystem spectrumLeftPS;
         private ParticleSystem spectrumRightPS;
         private Material spectrumBarMaterial;
+        private bool stageRailRequested;
+        private bool stageRailActive;
+        private bool atriumRequested;
+        private bool atriumActive;
+        private ParticleSystem[] ambientLayers;
 
         // AudioLink 频谱数据
         private float[] spectrumBandValues; // 8频段值
         private float[] spectrumBandSmoothed; // 平滑后的值
-        private float[] spectrumBarHeights; // 64条高度 (用于两侧频谱)
+        private float[] spectrumBarHeights; // 两侧共用的逐点频谱
         private float[] spectrumBarHeightsSmoothed; // 平滑后的高度
         private bool audioLinkAvailable = false;
 
@@ -342,6 +347,10 @@ namespace OsuVR
         private float stageBeatBrightnessPulse;
         private double lastBeatMusicTimeMs = double.NaN;
         private bool isKiaiActive = false;
+        internal float KiaiElapsed { get; private set; }
+        internal int TimelineRevision { get; private set; }
+        internal StageTones Tones { get; private set; }
+        private float performanceHue = -1f;
 
         /// <summary>当前节拍脉冲（只读）。舞台灯等外部系统复用它，避免各算一套。</summary>
         public float BeatPulse
@@ -358,6 +367,22 @@ namespace OsuVR
         /// <summary>开局、Retry 或显式跳转后丢弃旧调度，下次更新直接定位目标拍。</summary>
         public void ResetBeatTiming(RhythmGameManager manager)
         {
+            TimelineRevision++;
+            ClearSpectrumSamples();
+            // 开局与重试在缓冲前重置，跳过前奏时已经在播放。独立轮换，不消耗全局随机序列。
+            if (
+                currentPhase == GamePhase.Playing
+                && manager != null
+                && !manager.isPlaying
+                && !manager.IsPaused
+            )
+            {
+                performanceHue =
+                    performanceHue < 0f
+                        ? (System.Environment.TickCount & 65535) / 65536f
+                        : Mathf.Repeat(performanceHue + .381966f, 1f);
+                Tones = new StageTones(performanceHue, 0f, 0f);
+            }
             rhythmGameManager = manager;
             cachedBeatmapRef = null;
             currentTimingPointIndex = -1;
@@ -379,6 +404,22 @@ namespace OsuVR
             if (spectrumBandSmoothed == null || index < 0 || index >= spectrumBandSmoothed.Length)
                 return 0f;
             return spectrumBandSmoothed[index];
+        }
+
+        // 灯槽直接复用低频增益和非线性重映射之后的采样，避免两次放大。
+        internal float GetRailEnergy(int first, int end)
+        {
+            if (spectrumBarHeightsSmoothed == null)
+                return 0f;
+            int count = spectrumBarHeightsSmoothed.Length;
+            first = Mathf.Clamp(first * count / SpectrumRail.Count, 0, count);
+            end = Mathf.Clamp(end * count / SpectrumRail.Count, 0, count);
+            if (end <= first)
+                return 0f;
+            float sum = 0f;
+            for (int i = first; i < end; i++)
+                sum += spectrumBarHeightsSmoothed[i];
+            return Mathf.Sqrt(sum / (end - first));
         }
 
         /// <summary>频段数量（只读）。</summary>
@@ -434,6 +475,18 @@ namespace OsuVR
             CreateAuroraLayer();
             CreatePulseRingLayer();
             CreateBubbleLayer();
+            ambientLayers = new[]
+            {
+                nebulaPS,
+                stardustPS,
+                fallingStarPS,
+                bokehPS,
+                crystalsPS,
+                ringPS,
+                auroraPS,
+                pulseRingPS,
+                bubblePS,
+            };
             CreateSpectrumBarsLayer();
 
             SetEnvironmentState(EnvironmentState.Idle);
@@ -690,6 +743,7 @@ namespace OsuVR
             // 切换到非 Playing 阶段时，重置频谱状态（防止结算场景频谱残留）
             if (currentPhase == GamePhase.Playing && phase != GamePhase.Playing)
             {
+                Tones = default;
                 ResetSpectrumState();
             }
 
@@ -1965,23 +2019,14 @@ namespace OsuVR
                 spectrumBarMaterial.SetTexture("_MainTex", spectrumTexture); // 使用高清频谱贴图
             }
 
-            // 频谱粒子位置：往外移动，确保VR下不晃眼睛
-            // 左侧：位置(-4.0, 0, 4.0)，Y轴旋转-15°（往内撇5°）
             GameObject leftGO = new GameObject("LayerK_SpectrumBars_Left");
-            leftGO.transform.SetParent(transform);
-            leftGO.transform.localPosition = new Vector3(-3.5f, 0f, 3.5f);
-            leftGO.transform.localRotation = Quaternion.Euler(0f, -15f, 0f);
-            leftGO.transform.localScale = new Vector3(1f, 1f, 6f);
+            SpectrumRail.Place(leftGO.transform, transform, -1);
 
             spectrumLeftPS = leftGO.AddComponent<ParticleSystem>();
             SetupSpectrumParticleSystem(spectrumLeftPS);
 
-            // 右侧：位置(4.0, 0, 4.0)，Y轴旋转15°（往内撇5°）
             GameObject rightGO = new GameObject("LayerK_SpectrumBars_Right");
-            rightGO.transform.SetParent(transform);
-            rightGO.transform.localPosition = new Vector3(3.5f, 0f, 3.5f);
-            rightGO.transform.localRotation = Quaternion.Euler(0f, 15f, 0f);
-            rightGO.transform.localScale = new Vector3(1f, 1f, 6f);
+            SpectrumRail.Place(rightGO.transform, transform, 1);
 
             spectrumRightPS = rightGO.AddComponent<ParticleSystem>();
             SetupSpectrumParticleSystem(spectrumRightPS);
@@ -2029,6 +2074,48 @@ namespace OsuVR
         }
 
         // ---- 两侧频谱粒子更新 ----
+        internal void BindStageRail() => stageRailRequested = true;
+
+        internal Material StardustMaterial => particleMaterial;
+
+        // 只在本帧确实绘制大厅时接管环境。切换风格、关闭组件或资源缺失时自动交还。
+        internal void BindAtrium()
+        {
+            atriumRequested = true;
+            BindStageRail();
+        }
+
+        internal Vector3 ListenerPosition =>
+            _cachedCam != null ? _cachedCam.transform.position : new Vector3(0, 2.46f, 0);
+
+        // 大厅与打歌舞台共用地平面。关闭旧效果时仍保留地面性能面板和射线。
+        private void LateUpdate()
+        {
+            if (atriumActive != atriumRequested)
+            {
+                atriumActive = atriumRequested;
+                foreach (var layer in ambientLayers)
+                    if (layer != null)
+                        layer.gameObject.SetActive(!atriumActive);
+                if (mirrorFloorObj != null)
+                    mirrorFloorObj.GetComponent<MeshRenderer>().forceRenderingOff = atriumActive;
+            }
+            atriumRequested = false;
+            if (stageRailActive != stageRailRequested)
+            {
+                stageRailActive = stageRailRequested;
+                if (spectrumLeftPS != null)
+                    spectrumLeftPS.GetComponent<ParticleSystemRenderer>().forceRenderingOff =
+                        stageRailActive;
+                if (spectrumRightPS != null)
+                    spectrumRightPS.GetComponent<ParticleSystemRenderer>().forceRenderingOff =
+                        stageRailActive;
+            }
+            if (!stageRailActive)
+                UpdateSpectrumBars();
+            stageRailRequested = false;
+        }
+
         private void UpdateSpectrumBars()
         {
             if (spectrumLeftPS == null || spectrumRightPS == null)
@@ -2052,10 +2139,6 @@ namespace OsuVR
             count = ps.GetParticles(spectrumParticleBuffer);
 
             bool modified = false;
-            // 128粒子沿Z轴排列，间距略小于宽度确保无间隙
-            float barSpacing = 0.06f; // Z轴间距（小于宽度0.08，确保重叠无锯齿）
-            float startZ = 0f; // 从当前位置开始
-
             // Kiai节拍闪烁：复用beatBrightnessPulse
             float flashBoost = 1f;
             if (isKiaiActive && beatBrightnessPulse > 0.1f)
@@ -2065,18 +2148,10 @@ namespace OsuVR
 
             for (int bar = 0; bar < spectrumBarCount && bar < count; bar++)
             {
-                // 每个粒子独立响应自己的频谱值
-                float height = spectrumBarHeightsSmoothed[bar] * spectrumBarHeightMax;
-
-                // Kiai增强高度
-                float kiaiHeightBoost = isKiaiActive ? 1.3f : 1f;
-                height *= kiaiHeightBoost;
-
-                // 粒子位置：均匀间隔分布，Y位置控制频谱高度
-                float z = startZ + bar * barSpacing;
-                spectrumParticleBuffer[bar].position = new Vector3(0f, height * 0.5f, z);
-
-                // 不修改大小，避免每帧修改导致模糊（大小在Setup时已固定）
+                float z = bar * SpectrumRail.Spacing;
+                float signal = spectrumBarHeightsSmoothed[bar];
+                float height = signal * spectrumBarHeightMax * (isKiaiActive ? .65f : .5f);
+                spectrumParticleBuffer[bar].position = new Vector3(0f, height, z);
 
                 // 颜色：每个粒子独立颜色，基于位置渐变
                 float huePosition = (float)bar / spectrumBarCount;
@@ -2250,11 +2325,40 @@ namespace OsuVR
 
         void Update()
         {
+            if (atriumActive && currentPhase != GamePhase.Playing)
+            {
+                UpdateBackgroundColor();
+                return;
+            }
+            // 暂停时保留舞台所用的同一帧频谱和 Kiai，避免音乐停下后灯槽与点列分离。
+            if (
+                currentPhase == GamePhase.Playing
+                && rhythmGameManager != null
+                && rhythmGameManager.IsPaused
+            )
+            {
+                if (++_frameCounter % 3 == 0)
+                    ReduceNearbyParticles();
+                return;
+            }
             UpdateKiaiState();
+            if (
+                currentPhase == GamePhase.Playing
+                && rhythmGameManager != null
+                && performanceHue >= 0f
+            )
+            {
+                float seconds = Mathf.Max(0f, (float)(rhythmGameManager.currentMusicTimeMs * .001));
+                var lights = StageLightingSystem.Instance;
+                Tones = new StageTones(
+                    performanceHue,
+                    seconds,
+                    lights != null ? lights.Response.PhrasePhase : 0f
+                );
+            }
             UpdateBeatTiming();
             UpdateBeatPulseDecay();
             UpdateSpectrumFromAudioLink(); // 频谱数据更新
-            UpdateSpectrumBars(); // 两侧频谱粒子更新
             UpdateAudioResponse(); // 已包含晶体频谱响应
             UpdateBackgroundColor();
 
@@ -2456,6 +2560,18 @@ namespace OsuVR
         /// </summary>
         private void ResetSpectrumState()
         {
+            ClearSpectrumSamples();
+            Shader.SetGlobalFloat("_Global_Audio_Bass", 0f);
+            Shader.SetGlobalFloat("_Global_Audio_Mid", 0f);
+            Shader.SetGlobalFloat("_Global_Audio_Treble", 0f);
+
+            SetEnvironmentState(EnvironmentState.Idle);
+        }
+
+        private void ClearSpectrumSamples()
+        {
+            isKiaiActive = false;
+            KiaiElapsed = 0f;
             if (spectrumBandValues != null)
                 System.Array.Clear(spectrumBandValues, 0, spectrumBandValues.Length);
             if (spectrumBandSmoothed != null)
@@ -2468,12 +2584,6 @@ namespace OsuVR
                     0,
                     spectrumBarHeightsSmoothed.Length
                 );
-
-            Shader.SetGlobalFloat("_Global_Audio_Bass", 0f);
-            Shader.SetGlobalFloat("_Global_Audio_Mid", 0f);
-            Shader.SetGlobalFloat("_Global_Audio_Treble", 0f);
-
-            SetEnvironmentState(EnvironmentState.Idle);
         }
 
         /// <summary>
@@ -2502,7 +2612,11 @@ namespace OsuVR
                 ? instantSmoothFactor
                 : (1f - Mathf.Exp(-spectrumSmoothSpeed * dt));
 
-            if (audioLinkAvailable && audioLinkCachedInstance != null)
+            if (
+                audioLinkAvailable && (audioLinkCachedInstance == null || _audioLinkGetData == null)
+            )
+                audioLinkAvailable = false;
+            if (audioLinkAvailable)
             {
                 // 使用缓存的反射信息
                 try
@@ -2679,12 +2793,35 @@ namespace OsuVR
             if (!audioLinkAvailable)
             {
                 var audioManager = AudioVisualizationManager.Instance;
-                if (audioManager != null)
+                if (audioManager == null)
+                {
+                    System.Array.Clear(spectrumBandSmoothed, 0, spectrumBandSmoothed.Length);
+                    System.Array.Clear(
+                        spectrumBarHeightsSmoothed,
+                        0,
+                        spectrumBarHeightsSmoothed.Length
+                    );
+                }
+                else
                 {
                     // 获取三频段数据，应用增益处理并增强低频
-                    float bass = ApplySpectrumGain(audioManager.Bass) * (1f + spectrumBassBoost);
+                    float bass = ApplySpectrumGain(audioManager.Bass);
                     float mid = ApplySpectrumGain(audioManager.Mid);
                     float treble = ApplySpectrumGain(audioManager.Treble);
+                    // 降级时同步更新舞台和晶体读取的频段，避免沿用 AudioLink 的最后一帧。
+                    for (int i = 0; i < spectrumBandSmoothed.Length; i++)
+                    {
+                        float target =
+                            i < 2 ? bass
+                            : i < 5 ? mid
+                            : treble;
+                        spectrumBandSmoothed[i] = Mathf.Lerp(
+                            spectrumBandSmoothed[i],
+                            target,
+                            smoothFactor
+                        );
+                    }
+                    bass *= 1f + spectrumBassBoost;
 
                     // 5区域分配：低频5%，中低频12.5%，中频25%，中高频32.5%，高频25%
                     for (int bar = 0; bar < spectrumBarCount; bar++)
@@ -3005,6 +3142,7 @@ namespace OsuVR
         private void UpdateKiaiState()
         {
             isKiaiActive = false;
+            KiaiElapsed = 0f;
 
             if (rhythmGameManager == null || !rhythmGameManager.isPlaying)
                 return;
@@ -3020,6 +3158,7 @@ namespace OsuVR
                 if (currentTimeMs >= kiaiPeriod.StartTime && currentTimeMs <= kiaiPeriod.EndTime)
                 {
                     isKiaiActive = true;
+                    KiaiElapsed = (float)((currentTimeMs - kiaiPeriod.StartTime) / 1000d);
                     break;
                 }
             }
@@ -3036,13 +3175,19 @@ namespace OsuVR
                 return;
 
             Color current = _cachedCam.backgroundColor;
-            if (current != currentBackgroundColor)
+            var target = currentBackgroundColor;
+            if (Tones.Active)
             {
-                _cachedCam.backgroundColor = Color.Lerp(
-                    current,
-                    currentBackgroundColor,
-                    Time.deltaTime * 3f
+                target = Color.Lerp(
+                    target,
+                    Tones.Air * gameBackgroundColor.maxColorComponent,
+                    .46f
                 );
+                target.a = currentBackgroundColor.a;
+            }
+            if (current != target)
+            {
+                _cachedCam.backgroundColor = Color.Lerp(current, target, Time.deltaTime * 3f);
             }
         }
 
@@ -3085,6 +3230,12 @@ namespace OsuVR
 
             var stardustColorOL = stardustPS.colorOverLifetime;
             float a = currentBrightness * stardustAlpha;
+            cachedStardustColorKeys[0].color = Tones.Active
+                ? Color.Lerp(Color.white, Tones.Left, .42f)
+                : Color.white;
+            cachedStardustColorKeys[1].color = Tones.Active
+                ? Color.Lerp(Color.white, Tones.Right, .42f)
+                : Color.white;
             cachedStardustAlphaKeys[0].alpha = 0f;
             cachedStardustAlphaKeys[1].alpha = a;
             cachedStardustAlphaKeys[2].alpha = a * 0.8f;
@@ -3167,6 +3318,12 @@ namespace OsuVR
 
                 // 频段对应的颜色
                 Color bandColor = SpectrumBandToColor(band, bandIntensity);
+                if (Tones.Active)
+                    bandColor = Color.Lerp(
+                        bandColor,
+                        Tones.Air * bandColor.maxColorComponent,
+                        .18f
+                    );
                 bandColor.a = 0.35f + bandIntensity * 0.3f;
 
                 Color32 nextColor = bandColor;

@@ -565,9 +565,12 @@ namespace OsuVR
             int count = ps.GetParticles(_particleNative);
 
             // 2. Schedule Burst Job: 并行覆写 startColor + 内圈剔除
+            var env = EtherealEnvironment.Instance;
+            Color air = env != null ? env.Tones.Air : Color.clear;
             var job = new UpdateParticleColorsJob
             {
                 Particles = _particleNative,
+                StageTint = new float4(air.r, air.g, air.b, .2f * air.a),
                 HueOffset = currentHueOffset,
                 BeatFlashIntensity = beatFlashIntensity,
                 InnerRadiusSq = innerRadius * innerRadius,
@@ -592,6 +595,7 @@ namespace OsuVR
         {
             public NativeArray<ParticleSystem.Particle> Particles;
             public float HueOffset;
+            public float4 StageTint;
             public float BeatFlashIntensity;
             public float InnerRadiusSq;
             public int InnerMaxParticles;
@@ -627,6 +631,8 @@ namespace OsuVR
 
                 // HSV → RGB (纯 Burst 数学)
                 float4 rgbColor = HsvToRgb(hue, saturation, value);
+                // 只混入本局的环境色。颜色由主线程传入，任务不访问 Unity 单例。
+                rgbColor.xyz = math.lerp(rgbColor.xyz, StageTint.xyz * value, StageTint.w);
                 // Color32 的 Alpha 是字节值，回写 Color 前归一化；保留每粒子的基础透明度。
                 rgbColor.w = p.startColor.a / 255f;
 

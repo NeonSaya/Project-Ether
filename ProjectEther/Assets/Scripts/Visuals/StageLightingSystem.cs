@@ -1,16 +1,14 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
 namespace OsuVR
 {
     /// <summary>
-    /// 舞台灯系统（与 EtherealEnvironment 解耦）。
-    /// 只负责"舞台建筑 + 灯光"这一层：暗色平台、背墙、墙面灯条、四角立柱，
-    /// 灯条合并成极少数网格批量绘制（参考 Beat Saber 的灯管批量填充）。
-    /// 节拍/Kiai 由 EtherealEnvironment 以只读属性提供，本系统只读取，不反向影响环境。
+    /// 为各舞台变体汇总一次环境频谱、谱面时间和本帧实际播放的击打音效。
+    /// 默认侧台沿用环境的频谱坐标，显示时接替原点列。
     /// </summary>
-    /// 说明：本系统复用 EtherealEnvironment 的节拍/阶段色（只读），不重复实现。
     [DefaultExecutionOrder(200)]
     public class StageLightingSystem : MonoBehaviour
     {
@@ -27,12 +25,25 @@ namespace OsuVR
                 LevelMultiplier,
                 AnimationTime;
             public long BeatIndex;
+            internal float KiaiElapsed,
+                PlaybackSpeed;
+            internal int TimelineRevision;
+            internal EtherealEnvironment Spectrum;
+            internal float MeasurePhase,
+                PhrasePhase,
+                BeatSeconds,
+                Rest,
+                Activity;
+            internal Color Accent;
+            internal AudioManager.HitFrame Hits;
+            internal StageTones Tones;
             public bool InGameplay,
                 IsPaused,
                 IsKiai;
         }
 
         public StageResponse Response { get; private set; }
+        internal AtriumCues Atrium { get; } = new();
 
         /// <summary>全局舞台风格。BuiltinStage 为照 Beat Saber 做的极简舞台（平台 + 背墙 + 灯条），
         /// 其余三个为可插拔风格变体，复用同一套程序化几何与辉光材质。</summary>
@@ -210,6 +221,8 @@ namespace OsuVR
             Instance = this;
             DontDestroyOnLoad(gameObject);
             SceneManager.sceneLoaded += OnSceneLoaded;
+            SceneManager.activeSceneChanged += Atrium.Enter;
+            Atrium.Enter(default, SceneManager.GetActiveScene());
             BindGameManager();
 
             BuildRig();
@@ -218,6 +231,7 @@ namespace OsuVR
         void OnDestroy()
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
+            SceneManager.activeSceneChanged -= Atrium.Enter;
             if (_rig != null)
             {
                 _rig.Dispose();
@@ -252,8 +266,17 @@ namespace OsuVR
             Response = default;
         }
 
-        static long GetBeatIndex(Beatmap map, double musicTimeMs)
+        static long GetBeatIndex(
+            Beatmap map,
+            double musicTimeMs,
+            out float measurePhase,
+            out float phrasePhase,
+            out float beatSeconds
+        )
         {
+            measurePhase = 0f;
+            phrasePhase = 0f;
+            beatSeconds = .5f;
             var timing = map?.ControlPoints?.Timing;
             if (timing == null || timing.Count == 0)
                 return 0;
@@ -276,7 +299,64 @@ namespace OsuVR
             )
                 return 0;
             // 红线切换后重新计拍；直接求目标位置，不在跳过前奏或 Retry 时补发旧拍。
-            return (long)Math.Floor((musicTimeMs - point.Time) / point.MsPerBeat);
+            double beat = (musicTimeMs - point.Time) / point.MsPerBeat;
+            double bars = beat / Math.Max(1, point.TimeSignature);
+            measurePhase = (float)(bars - Math.Floor(bars));
+            // 快歌用四小节，慢歌用两小节，让底光在数秒内完整地起落一次。
+            double phrases =
+                bars / (point.MsPerBeat * Math.Max(1, point.TimeSignature) < 1550d ? 4d : 2d);
+            phrasePhase = (float)(phrases - Math.Floor(phrases));
+            beatSeconds = Mathf.Clamp((float)(point.MsPerBeat * .001), .18f, 1.5f);
+            return (long)Math.Floor(beat);
+        }
+
+        // 提前看一个短乐句，只数起点；手密的段落自动让出中央对比度。
+        private static int CountBefore(List<HitObject> notes, double time)
+        {
+            int lo = 0,
+                hi = notes.Count;
+            while (lo < hi)
+            {
+                int mid = lo + (hi - lo) / 2;
+                if (notes[mid].StartTime < time)
+                    lo = mid + 1;
+                else
+                    hi = mid;
+            }
+            return lo;
+        }
+
+        private static void ReadPhrase(Beatmap map, double time, ref StageResponse r)
+        {
+            r.Accent = Color.white;
+            if (map == null || !r.InGameplay)
+                return;
+            r.BeatIndex = GetBeatIndex(
+                map,
+                time,
+                out r.MeasurePhase,
+                out r.PhrasePhase,
+                out r.BeatSeconds
+            );
+            var rest = BreakOverlayController.FindBreak(map.Events?.Breaks, time);
+            if (rest != null)
+            {
+                float inside = (float)Math.Min(time - rest.StartTime, rest.EndTime - time);
+                r.Rest = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(inside / 420f));
+            }
+            var notes = map.HitObjects;
+            if (notes == null || notes.Count == 0)
+                return;
+            double window = Mathf.Clamp(r.BeatSeconds * 3000f, 900f, 2000f);
+            int first = CountBefore(notes, time - window * .25);
+            int count = CountBefore(notes, time + window * .75) - first;
+            r.Activity = Mathf.InverseLerp(2f, 8f, (float)(count * 1000d / window));
+            if (map.ComboColors?.Count > 0)
+            {
+                var note = notes[Math.Min(first, notes.Count - 1)];
+                int index = Math.Max(0, note.ComboIndex) % map.ComboColors.Count;
+                r.Accent = map.ComboColors[index];
+            }
         }
 
         void SampleResponse(EtherealEnvironment env)
@@ -307,6 +387,7 @@ namespace OsuVR
                 var frozen = Response;
                 frozen.IsPaused = true;
                 frozen.HitFlash = 0f;
+                frozen.Hits = default;
                 Response = frozen;
                 _hitFlash = 0f;
             }
@@ -340,7 +421,7 @@ namespace OsuVR
                         beat = Mathf.Exp(-sinceBeat / Mathf.Max(0.01f, pulseDecay));
                     }
                 }
-                Response = new StageResponse
+                var sample = new StageResponse
                 {
                     Beat = Mathf.Clamp01(beat),
                     Low =
@@ -355,19 +436,29 @@ namespace OsuVR
                         reactive && audioLinkReactive && env != null
                             ? env.GetSpectrumBand(highBand)
                             : 0f,
-                    BeatIndex = inGameplay ? GetBeatIndex(map, musicTime) : 0L,
                     AnimationTime = inGameplay
                         ? (float)(musicTime / 1000d)
                         : Time.realtimeSinceStartup,
                     InGameplay = inGameplay,
                     IsPaused = paused,
                     IsKiai = kiai,
+                    KiaiElapsed = kiai && env != null ? env.KiaiElapsed : 0f,
+                    PlaybackSpeed = inGameplay ? _gameManager.PlaybackSpeed : 1f,
+                    TimelineRevision = env != null ? env.TimelineRevision : 0,
+                    Tones = env != null ? env.Tones : default,
+                    Spectrum = reactive && audioLinkReactive ? env : null,
                     HitFlash = _hitFlash * hitFlashGain,
+                    Hits =
+                        inGameplay && !paused && AudioManager.Instance != null
+                            ? AudioManager.Instance.CurrentHits
+                            : default,
                     LevelMultiplier =
                         !reactive ? steadyIntensity
                         : kiai ? kiaiBoost
                         : 1f,
                 };
+                ReadPhrase(map, musicTime, ref sample);
+                Response = sample;
             }
 
             _lowLevel = Response.Low;

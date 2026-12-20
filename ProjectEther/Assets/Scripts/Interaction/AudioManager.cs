@@ -14,6 +14,68 @@ namespace OsuVR
     {
         public static AudioManager Instance { get; private set; }
 
+        // 只记录已送到音源的采样。分侧采用谱面位置，不改变实际音量和声像。
+        internal struct HitLevels
+        {
+            internal float Normal,
+                Whistle,
+                Clap,
+                Finish,
+                Tick;
+
+            internal void Add(HitSoundType type, float volume)
+            {
+                switch (type)
+                {
+                    case HitSoundType.Whistle:
+                        Whistle = Mathf.Max(Whistle, volume);
+                        break;
+                    case HitSoundType.Clap:
+                        Clap = Mathf.Max(Clap, volume);
+                        break;
+                    case HitSoundType.Finish:
+                        Finish = Mathf.Max(Finish, volume);
+                        break;
+                    case HitSoundType.Normal:
+                        Normal = Mathf.Max(Normal, volume);
+                        break;
+                    default:
+                        Tick = Mathf.Max(Tick, volume);
+                        break;
+                }
+            }
+        }
+
+        internal struct HitFrame
+        {
+            internal HitLevels Left,
+                Right;
+        }
+
+        private HitFrame hits;
+        private int hitFrame = -1;
+        internal HitFrame CurrentHits => hitFrame == Time.frameCount ? hits : default;
+
+        private void RecordHit(HitSoundType type, SampleSet set, float volume, float x)
+        {
+            if (volume <= 0f)
+                return;
+            int frame = Time.frameCount;
+            if (hitFrame != frame)
+            {
+                hits = default;
+                hitFrame = frame;
+            }
+            float timbre =
+                set == SampleSet.Soft ? .82f
+                : set == SampleSet.Drum ? 1.14f
+                : 1f;
+            float level = Mathf.Clamp01(Mathf.Sqrt(volume) * timbre);
+            float pan = Mathf.Clamp((x - 256f) / 192f, -1f, 1f);
+            hits.Left.Add(type, level * (1f - .82f * Mathf.Max(0f, pan)));
+            hits.Right.Add(type, level * (1f + .82f * Mathf.Min(0f, pan)));
+        }
+
         // =========================================================
         // 配置
         // =========================================================
@@ -169,6 +231,11 @@ namespace OsuVR
         /// </summary>
         public void PlayHitSound(HitObject hitObject)
         {
+            PlayLayeredSamples(hitObject, hitObject.Position.x);
+        }
+
+        private void PlayLayeredSamples(HitObject hitObject, float x)
+        {
             HitSoundType soundType = hitObject.HitSound;
             if (soundType == HitSoundType.None)
             {
@@ -197,15 +264,15 @@ namespace OsuVR
             );
 
             // 始终播放 Normal (底鼓)
-            PlaySpecificSample(set, HitSoundType.Normal, customIndex, finalVolume);
+            PlaySpecificSample(set, HitSoundType.Normal, customIndex, finalVolume, x);
 
             // 叠加附加音效 (使用 AdditionSet)
             if ((soundType & HitSoundType.Whistle) != 0)
-                PlaySpecificSample(additionSet, HitSoundType.Whistle, customIndex, finalVolume);
+                PlaySpecificSample(additionSet, HitSoundType.Whistle, customIndex, finalVolume, x);
             if ((soundType & HitSoundType.Finish) != 0)
-                PlaySpecificSample(additionSet, HitSoundType.Finish, customIndex, finalVolume);
+                PlaySpecificSample(additionSet, HitSoundType.Finish, customIndex, finalVolume, x);
             if ((soundType & HitSoundType.Clap) != 0)
-                PlaySpecificSample(additionSet, HitSoundType.Clap, customIndex, finalVolume);
+                PlaySpecificSample(additionSet, HitSoundType.Clap, customIndex, finalVolume, x);
         }
 
         // =========================================================
@@ -231,52 +298,27 @@ namespace OsuVR
                 nodeSamples = slider.NodeSamples[nodeIndex];
             }
 
-            // 最终音量 = TimingPoint音量 × 样本倍率
-            float volume = (slider.TimingPointVolume / 100f) * (slider.SampleVolume / 100f);
-
-            SampleSet sampleSet = slider.SampleSet;
-            if (sampleSet == SampleSet.None)
-                sampleSet = SampleSet.Normal;
-
-            SampleSet additionSet = slider.AdditionSet;
-            if (additionSet == SampleSet.None)
-                additionSet = sampleSet;
-
-            int customIndex = slider.CustomIndex;
+            // 路径点相对起点。尾音索引可能多一位，按实际跨数判断最后落在哪一端。
+            float x = slider.Position.x;
+            if ((Mathf.Min(nodeIndex, slider.SpanCount) & 1) != 0 && slider.PathPoints?.Count > 0)
+                x += slider.PathPoints[slider.PathPoints.Count - 1].x;
 
             // 如果有节点音效配置，使用节点的配置
             if (nodeSamples != null && nodeSamples.Count > 0)
             {
-                PlayNodeSamples(nodeSamples, volume);
+                float volume = (slider.TimingPointVolume / 100f) * (slider.SampleVolume / 100f);
+                PlayNodeSamples(nodeSamples, volume, x);
             }
             else
             {
-                // 回退：使用滑条默认音效
-                HitSoundType soundType = slider.HitSound;
-                if (soundType == HitSoundType.None)
-                    soundType = HitSoundType.Normal;
-                OsuVR.Storyboard.StoryboardRenderer.Instance?.NotifyHitSound(
-                    sampleSet,
-                    additionSet,
-                    soundType,
-                    customIndex
-                );
-
-                PlaySpecificSample(sampleSet, HitSoundType.Normal, customIndex, volume);
-
-                if ((soundType & HitSoundType.Whistle) != 0)
-                    PlaySpecificSample(additionSet, HitSoundType.Whistle, customIndex, volume);
-                if ((soundType & HitSoundType.Finish) != 0)
-                    PlaySpecificSample(additionSet, HitSoundType.Finish, customIndex, volume);
-                if ((soundType & HitSoundType.Clap) != 0)
-                    PlaySpecificSample(additionSet, HitSoundType.Clap, customIndex, volume);
+                PlayLayeredSamples(slider, x);
             }
         }
 
         /// <summary>
         /// 播放节点音效列表 (从 NodeSamples 解析)
         /// </summary>
-        private void PlayNodeSamples(List<HitSampleInfo> samples, float volume)
+        private void PlayNodeSamples(List<HitSampleInfo> samples, float volume, float x)
         {
             OsuVR.Storyboard.StoryboardRenderer.Instance?.NotifyHitSamples(samples);
             foreach (var sample in samples)
@@ -288,7 +330,7 @@ namespace OsuVR
 
                     float vol = bankSample.Volume > 0 ? bankSample.Volume / 100f : volume;
 
-                    PlaySpecificSample(set, type, bankSample.CustomSampleBank, vol);
+                    PlaySpecificSample(set, type, bankSample.CustomSampleBank, vol, x);
                 }
             }
         }
@@ -337,7 +379,10 @@ namespace OsuVR
             float finalVol = volume * masterVolume * sfxVolume;
             AudioClip clip = GetClip(set, HitSoundType.Normal, index, false, true);
             if (clip)
+            {
                 PlayOneShot(clip, finalVol);
+                RecordHit(HitSoundType.None, set, finalVol, 256f);
+            }
         }
 
         /// <summary>登记正在跟踪的滑条；共享循环音源只在最后一条退出时停止。</summary>
@@ -401,13 +446,21 @@ namespace OsuVR
         // 6. 底层播放工具
         // =========================================================
 
-        private void PlaySpecificSample(SampleSet set, HitSoundType type, int index, float volume)
+        private void PlaySpecificSample(
+            SampleSet set,
+            HitSoundType type,
+            int index,
+            float volume,
+            float x
+        )
         {
             AudioClip clip = GetClip(set, type, index);
             if (clip != null)
             {
                 // 应用谱面音量 × 主音量 × 音效音量
-                PlayOneShot(clip, volume * masterVolume * sfxVolume);
+                float level = volume * masterVolume * sfxVolume;
+                PlayOneShot(clip, level);
+                RecordHit(type, set, level, x);
             }
         }
 

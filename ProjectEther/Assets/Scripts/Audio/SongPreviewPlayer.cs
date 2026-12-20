@@ -175,6 +175,8 @@ namespace OsuVR
                 MusicManager.Instance.StopAndDestroy();
             previewSource.Play();
             previewPlaying = true;
+            if (StageLightingSystem.Instance != null)
+                StageLightingSystem.Instance.Atrium.Preview = previewSource;
             previewEndDspTime = AudioSettings.dspTime + duration;
             yield return FadeTo(1f, Mathf.Min(FadeInDuration, duration * 0.5f));
             selectionRoutine = null;
