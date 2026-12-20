@@ -23,6 +23,8 @@ namespace OsuVR
         private TextMeshProUGUI emptyMessage;
         private Button all;
         private Button favorites;
+        private Button recent;
+        private Button randomSong;
         private Button sort;
         private Button filter;
         private Button clearFilters;
@@ -85,10 +87,27 @@ namespace OsuVR
             this.background.Build();
             SongSelectionStyle.Fill(left, new Color32(23, 19, 32, 108));
             var title = left.Find("Title").GetComponent<TextMeshProUGUI>();
-            SongSelectionStyle.Place(title.rectTransform, 14, 8, 350, 38);
+            SongSelectionStyle.Place(title.rectTransform, 14, 8, 218, 38);
             SongSelectionStyle.ConfigureText(title, 24);
             title.color = MainMenuStyle.Foreground;
             Bind(title, "ui_library_title");
+            randomSong = LocalButton(
+                left,
+                "LibraryRandom",
+                "ui_library_random",
+                SelectRandom,
+                252,
+                5,
+                126,
+                36,
+                15,
+                MenuCue.None
+            );
+            MainMenuStyle.StyleAction(
+                randomSong,
+                MainMenuStyle.SelectedSurface,
+                MainMenuStyle.Cyan
+            );
             MainMenuStyle.HeaderSeam(left, 46, 14, 0.61f);
             BuildSearch(left);
             all = LocalButton(
@@ -113,13 +132,24 @@ namespace OsuVR
                 36,
                 14
             );
+            recent = LocalButton(
+                left,
+                "LibraryRecent",
+                "ui_library_recent",
+                owner.ShowRecentSongs,
+                176,
+                104,
+                94,
+                36,
+                14
+            );
             sort = LocalButton(
                 left,
                 "LibrarySort",
                 "ui_library_sort_title",
-                () => ToggleMenu(sortMenu, filterMenu),
+                ToggleSort,
                 176,
-                104,
+                146,
                 126,
                 36,
                 14,
@@ -131,25 +161,25 @@ namespace OsuVR
                 "ui_library_filter",
                 () => ToggleMenu(filterMenu, sortMenu),
                 308,
-                104,
+                146,
                 70,
                 36,
                 14,
                 MenuCue.None
             );
             count = SongSelectionStyle.Label(left, "LibraryResultCount", font, 13);
-            SongSelectionStyle.Place(count.rectTransform, 14, 146, 242, 28);
+            SongSelectionStyle.Place(count.rectTransform, 14, 146, 158, 36);
             count.color = MainMenuStyle.Muted;
             clearFilters = LocalButton(
                 left,
                 "ClearLibraryFilters",
                 "ui_library_clear",
                 owner.ClearLibraryFilters,
-                264,
-                146,
-                114,
-                28,
-                12,
+                276,
+                104,
+                102,
+                36,
+                13,
                 MenuCue.Reset
             );
 
@@ -157,7 +187,7 @@ namespace OsuVR
             scrollRect.anchorMin = Vector2.zero;
             scrollRect.anchorMax = Vector2.one;
             scrollRect.offsetMin = new Vector2(12, 60);
-            scrollRect.offsetMax = new Vector2(-12, -180);
+            scrollRect.offsetMax = new Vector2(-12, -188);
             SongSelectionStyle.Fill(scrollRect, Color.clear, true);
             var viewportImage = scroll.viewport.GetComponent<Image>();
             if (viewportImage != null)
@@ -314,6 +344,27 @@ namespace OsuVR
             keyboard.Show();
         }
 
+        private void SelectRandom()
+        {
+            sortMenu.gameObject.SetActive(false);
+            filterMenu.gameObject.SetActive(false);
+            keyboard?.Close();
+            owner.SelectRandomSong();
+        }
+
+        private void ToggleSort()
+        {
+            if (owner.LibraryQuery.RecentOnly)
+            {
+                filterMenu.gameObject.SetActive(false);
+                keyboard?.Close();
+                MenuSounds.Play(MenuCue.Step, "Song/RecentOrder");
+                owner.ReverseRecentOrder();
+                return;
+            }
+            ToggleMenu(sortMenu, filterMenu);
+        }
+
         private void ToggleMenu(RectTransform menu, RectTransform other)
         {
             bool show = !menu.gameObject.activeSelf;
@@ -327,7 +378,7 @@ namespace OsuVR
 
         private RectTransform Menu(RectTransform parent, string name, string heading, float height)
         {
-            var menu = SongSelectionStyle.Rect(parent, name, 12, 148, 366, height);
+            var menu = SongSelectionStyle.Rect(parent, name, 12, 188, 366, height);
             SongSelectionStyle.Fill(menu, MainMenuStyle.Surface, true);
             var text = SongSelectionStyle.Label(menu, "Heading", font, 18);
             SongSelectionStyle.Place(text.rectTransform, 14, 8, 280, 34);
@@ -922,9 +973,20 @@ namespace OsuVR
             empty.gameObject.SetActive(visibleCount == 0);
             clearEmptyFilters.gameObject.SetActive(totalCount > 0);
             importEmptyLibrary.gameObject.SetActive(totalCount == 0);
+            var query = owner.LibraryQuery;
+            bool noHistory =
+                query.RecentOnly
+                && !query.HasAttributeFilters
+                && string.IsNullOrWhiteSpace(query.SearchText);
             emptyMessage.text = LocalizationManager.GetText(
-                totalCount == 0 ? "ui_library_empty" : "ui_library_no_matches"
+                totalCount == 0 ? "ui_library_empty"
+                : noHistory ? "ui_library_recent_empty"
+                : "ui_library_no_matches"
             );
+            clearEmptyFilters.GetComponentInChildren<TextMeshProUGUI>(true).text =
+                LocalizationManager.GetText(
+                    noHistory ? "ui_library_browse_all" : "ui_library_clear"
+                );
         }
 
         public void RefreshSelected(BeatmapMetadata map)
@@ -1015,11 +1077,20 @@ namespace OsuVR
             clearFilters.gameObject.SetActive(visibleCount > 0 && query.HasFilters);
             resetFilters.gameObject.SetActive(totalCount > 0);
             RefreshEmptyState();
-            MainMenuStyle.StyleTab(all, !query.FavoritesOnly);
+            randomSong.interactable = visibleCount > 0;
+            randomSong.GetComponentInChildren<TextMeshProUGUI>().color =
+                visibleCount > 0 ? MainMenuStyle.Cyan : MainMenuStyle.Muted;
+            MainMenuStyle.StyleTab(all, !query.FavoritesOnly && !query.RecentOnly);
             MainMenuStyle.StyleTab(favorites, query.FavoritesOnly);
-            sort.GetComponentInChildren<TextMeshProUGUI>().text =
-                LocalizationManager.GetText(SortKey(query.SortMode))
-                + (query.Descending ? " ↓" : " ↑");
+            MainMenuStyle.StyleTab(recent, query.RecentOnly);
+            if (query.RecentOnly)
+                sortMenu.gameObject.SetActive(false);
+            sort.GetComponentInChildren<TextMeshProUGUI>().text = query.RecentOnly
+                ? LocalizationManager.GetText(
+                    query.OldestFirst ? "ui_library_oldest" : "ui_library_newest"
+                )
+                : LocalizationManager.GetText(SortKey(query.SortMode))
+                    + (query.Descending ? " ↓" : " ↑");
             filter.GetComponentInChildren<TextMeshProUGUI>().text =
                 LocalizationManager.GetText("ui_library_filter")
                 + (query.HasAttributeFilters ? " ●" : "");

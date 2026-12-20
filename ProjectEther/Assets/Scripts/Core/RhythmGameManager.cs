@@ -132,6 +132,7 @@ namespace OsuVR
         private int nextNoteIndex = 0;
         private Beatmap currentBeatmap;
         private string currentBeatmapPath;
+        private string playedBeatmapPath;
         private bool returningAfterLoadFailure;
         private Dictionary<HitObject, GameObject> activeNoteObjects =
             new Dictionary<HitObject, GameObject>();
@@ -440,6 +441,14 @@ namespace OsuVR
                 if (bufferStartDspTime > 0)
                 {
                     double currentDspTime = AudioSettings.dspTime;
+                    // 预约播放会提前报告 isPlaying，等音乐真正开始后才记入最近游玩。
+                    if (
+                        playedBeatmapPath == null
+                        && currentDspTime >= dspStartTime
+                        && musicSource != null
+                        && musicSource.isPlaying
+                    )
+                        playedBeatmapPath = currentBeatmapPath;
                     double elapsedBufferTime = currentDspTime - bufferStartDspTime;
 
                     // 倒计时 = 缓冲总时长(2倍准备时间 + spawnOffset) - 已过时间
@@ -657,6 +666,7 @@ namespace OsuVR
             isPlaying = true;
             isMusicPlaying = true;
             introSkipped = true;
+            playedBeatmapPath = currentBeatmapPath;
             EtherealEnvironment.Instance?.ResetBeatTiming(this);
             StoryboardRenderer.Instance?.SeekToMusicTime(currentMusicTimeMs);
             return true;
@@ -2187,11 +2197,25 @@ namespace OsuVR
             Debug.Log("游戏已停止");
         }
 
+        // 把文件操作留到离开演奏场景或应用转入后台。
+        private void SavePlayedSong()
+        {
+            if (playedBeatmapPath != null && SongHistoryStore.Open().Record(playedBeatmapPath))
+                playedBeatmapPath = null;
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused)
+                SavePlayedSong();
+        }
+
         /// <summary>
         /// 当组件被销毁时清理资源
         /// </summary>
         void OnDestroy()
         {
+            SavePlayedSong();
             // Phase 3: 释放 SoA NativeArray
             DisposeNoteData();
 
