@@ -176,13 +176,12 @@ namespace OsuVR
                 $"[RayController] {handPath} 扳机已绑定, action valid={triggerAction.enabled}"
             );
 
-            // 从 SettingsManager 加载持久化的控制器偏移量
+            // 先确认当前场景的手柄归属，再加载玩家校准。
+            RefreshAllCaches();
             LoadControllerOffset();
 
             // 监听场景加载事件，确保新场景的 UI 立即可检测
             UnityEngine.SceneManagement.SceneManager.sceneLoaded += OnSceneLoaded;
-
-            RefreshAllCaches();
         }
 
         void OnDestroy()
@@ -204,13 +203,14 @@ namespace OsuVR
         /// </summary>
         private void LoadControllerOffset()
         {
+            Vector3 offset;
             if (SettingsManager.Instance != null)
             {
                 var s = SettingsManager.Instance.Settings;
                 float rot = s.controllerRotationOffset;
                 float yOff = isRightHand ? s.rightControllerYOffset : s.leftControllerYOffset;
                 float zOff = isRightHand ? s.rightControllerZOffset : s.leftControllerZOffset;
-                directOffset = new Vector3(rot, yOff, zOff);
+                offset = new Vector3(rot, yOff, zOff);
             }
             else
             {
@@ -222,8 +222,12 @@ namespace OsuVR
                 float zOff = isRightHand
                     ? PlayerPrefs.GetFloat("Settings_RightCtrlZ", 0f)
                     : PlayerPrefs.GetFloat("Settings_LeftCtrlZ", 0f);
-                directOffset = new Vector3(rot, yOff, zOff);
+                offset = new Vector3(rot, yOff, zOff);
             }
+
+            var auto = cachedGameManager != null ? cachedGameManager.autoPlayManager : null;
+            if (auto == null || !auto.TryStorePlayerOffset(this, offset))
+                directOffset = offset;
         }
 
         /// <summary>

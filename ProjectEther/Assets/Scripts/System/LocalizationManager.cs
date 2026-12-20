@@ -398,7 +398,7 @@ namespace OsuVR
                 },
                 {
                     "ui_spinner_bonus_text",
-                    new[] { "+{0} Spinner Bonus", "+{0} 转盘奖励", "+{0} スピナーボーナス" }
+                    new[] { "{0} Spinner Bonus", "{0} 转盘奖励", "{0} スピナーボーナス" }
                 },
                 {
                     "ui_unknown_artist",
@@ -406,7 +406,7 @@ namespace OsuVR
                 },
                 { "ui_unknown_mapper", new[] { "Unknown", "未知", "不明" } },
                 { "ui_mapped_by", new[] { "Mapped by {0}", "谱师: {0}", "マッパー: {0}" } },
-                { "ui_mods_display", new[] { "Mods: {0}", "Mods: {0}", "モッド: {0}" } },
+                { "ui_mods_demo", new[] { "{0}  ·  Demo", "{0}  ·  演示", "{0}  ·  デモ" } },
                 {
                     "ui_beatmap_load_failed",
                     new[]
@@ -563,10 +563,6 @@ namespace OsuVR
                     "ui_library_score_multiplier",
                     new[] { "Score multiplier", "分数倍率", "スコア倍率" }
                 },
-                {
-                    "ui_library_auto_unranked",
-                    new[] { "Demo · Unranked", "演示 · 不计排名", "デモ・ランキング対象外" }
-                },
             };
             foreach (var entry in entries)
                 localizationDict.Add(entry.Key, entry.Value);
@@ -617,6 +613,19 @@ namespace OsuVR
         {
             LoadLanguage();
             OnLanguageChanged?.Invoke();
+        }
+
+        // Mod 面板已有独立倍率读数，选歌状态栏和结算页则把倍率放在同一行。
+        internal static string FormatModStatus(
+            string mods,
+            bool isAutoPlay,
+            float? multiplier = null
+        )
+        {
+            string label = multiplier.HasValue
+                ? FormattableString.Invariant($"{mods} ({multiplier.Value:F2}x)")
+                : mods;
+            return isAutoPlay ? string.Format(GetText("ui_mods_demo"), label) : label;
         }
 
         public static string GetText(string key)

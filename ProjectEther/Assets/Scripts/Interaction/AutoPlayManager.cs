@@ -7,11 +7,7 @@ namespace OsuVR
 {
     /// <summary>
     /// 自动演奏管理器：实现 AI 自动游玩功能，支持拟人化手部动作
-    /// 核心特性：
-    /// - 智能任务分配：根据音符位置和时间自动选择最优手
-    /// - 避障系统：防止手臂穿过滑条中段导致断连
-    /// - 拟人化运动：使用缓动函数模拟自然的手部移动
-    /// - 零帧瞬移：紧急避险时直接瞬移，不产生碰撞
+    /// 双手分配谱面任务，按音乐时间在待机、接球和跟随之间过渡。
     /// </summary>
     [DefaultExecutionOrder(-100)]
     public class AutoPlayManager : MonoBehaviour
@@ -32,7 +28,7 @@ namespace OsuVR
         [Tooltip("模拟头部高度（米），用于计算肩膀位置")]
         public float simulatedHeadHeight = 0.0f;
 
-        [Tooltip("手臂伸展长度（米），控制手能到达的最远距离")]
+        [Tooltip("手臂基础伸展长度（米），打击和出张时会继续前伸")]
         public float armExtension = 0.25f;
 
         /// <summary>
@@ -53,6 +49,7 @@ namespace OsuVR
             public HitObject currentTask;
 
             public Vector3 taskSourceAim;
+            public Vector3 taskTargetAim;
             public double taskApproachDuration;
 
             public Vector3 lastValidAimPos;
@@ -107,6 +104,17 @@ namespace OsuVR
                 return false;
             return (leftHand != null && leftHand.isControlled && leftHand.controller == ray)
                 || (rightHand != null && rightHand.isControlled && rightHand.controller == ray);
+        }
+
+        // 射线的 Start 或切场景回调可能晚于接管。保留新读到的校准值，交还手柄时再使用。
+        internal bool TryStorePlayerOffset(RayController ray, Vector3 offset)
+        {
+            if (!IsControlling(ray))
+                return false;
+
+            var hand = leftHand != null && leftHand.controller == ray ? leftHand : rightHand;
+            hand.userDirectOffset = offset;
+            return true;
         }
 
         private static bool HasNullRenderer(Renderer[] renderers)
@@ -320,7 +328,6 @@ namespace OsuVR
 
             TakeOverHand(hand);
             hand.transform.SetPositionAndRotation(position, rotation);
-            hand.lastValidAimPos = position;
         }
 
         private void TakeOverHand(AutoHand hand, bool keepWorldPose = false)
@@ -406,291 +413,84 @@ namespace OsuVR
             return headPos + new Vector3(sign * 0.2f, -0.25f, 0.0f);
         }
 
+        private static Vector2 HomePosition(bool right) => new Vector2(right ? 400f : 112f, 236f);
+
         /// <summary>
-        /// 三次缓动函数：平滑的加速-减速曲线，模拟自然的手部运动
+        /// 短间隔留在上一拍附近，空闲时逐渐收回本侧，另一只手的任务不改变待机姿势。
         /// </summary>
-        private float EasingInOutCubic(float t)
+        private static Vector3 GetHoverPose(AutoHand hand, double time)
         {
-            if (t <= 0)
-                return 0;
-            if (t >= 1)
-                return 1;
-            return t < 0.5f ? 4f * t * t * t : 1f - Mathf.Pow(-2f * t + 2f, 3f) / 2f;
+            bool right = hand.controller.isRightHand;
+            float phase = (float)(time * 0.0015) + (right ? 1.7f : 0f);
+            var home = CoordinateMapper.MapToWorld(
+                HomePosition(right)
+                    + new Vector2(10f * Mathf.Sin(phase), 12f * Mathf.Cos(phase * 1.3f))
+            );
+            if (hand.restAnchor == Vector3.zero)
+                return home;
+
+            float t = (float)(time - hand.lastHitEndTime - 90) / 540f;
+            return Vector3.Lerp(hand.restAnchor, home, Mathf.SmoothStep(0f, 1f, t));
         }
 
         /// <summary>
-        /// 智能警戒雷达：计算悬停姿态，检测并避开即将到来的音符
-        /// 核心算法：
-        /// - HitCircle：20cm 警戒圈，轻微避让
-        /// - Slider：45cm 警戒圈，严格防守防止刮断
-        /// - 提前 1.2 秒预警，确保有足够时间避险
+        /// 大跨度的摆臂略带弧度，赶拍和小幅连打走短路径。两端收敛到实际落点。
         /// </summary>
-        private Vector3 GetHoverPose(
-            AutoHand hand,
-            double time,
-            bool isLongBreak,
-            out bool isDodging
-        )
+        private static Vector3 Approach(AutoHand hand, double remaining)
         {
-            isDodging = false;
-            Vector3 baseWorld;
-
-            if (isLongBreak)
-            {
-                float baseX = hand.controller.isRightHand ? 480f : 32f;
-                baseWorld = CoordinateMapper.MapToWorld(new Vector2(baseX, 192f));
-            }
-            else
-            {
-                baseWorld = hand.restAnchor;
-                if (baseWorld == Vector3.zero)
-                    baseWorld = CoordinateMapper.MapToWorld(
-                        new Vector2(hand.controller.isRightHand ? 480f : 32f, 192f)
-                    );
-            }
-
-            if (_allNotes != null)
-            {
-                for (int i = _noteStartIndex; i < _allNotes.Count; i++)
-                {
-                    var danger = _allNotes[i];
-
-                    if (danger.StartTime > time + 1200)
-                        break;
-                    if (GetTaskEndTime(danger) < time)
-                        continue;
-
-                    if (hand.currentTask == danger || hand.taskQueue.Contains(danger))
-                        continue;
-
-                    // 分类处理 1：如果是普通圈 (HitCircle)，缩小警戒圈
-                    if (danger is HitCircle)
-                    {
-                        Vector3 p1 = CoordinateMapper.MapToWorld(danger.Position);
-                        // 普通圈警戒圈仅 20 厘米（微小避让，防止 Relax 提前吸附即可）
-                        if (Vector3.Distance(baseWorld, p1) < 0.2f)
-                        {
-                            isDodging = true;
-                            break;
-                        }
-                    }
-                    // 分类处理 2：如果是滑条 (Slider)，保持严密防守
-                    else if (danger is SliderObject s)
-                    {
-                        float minDist = float.MaxValue;
-
-                        if (
-                            _activeObjectsRef != null
-                            && _activeObjectsRef.TryGetValue(danger, out GameObject obj)
-                            && obj != null
-                        )
-                        {
-                            var renderers = GetSliderRenderers(obj);
-                            foreach (var r in renderers)
-                            {
-                                Vector3 closestPoint = r.bounds.ClosestPoint(baseWorld);
-                                float d = Vector3.Distance(baseWorld, closestPoint);
-                                if (d < minDist)
-                                    minDist = d;
-                            }
-                        }
-                        else
-                        {
-                            minDist = Mathf.Min(
-                                minDist,
-                                Vector3.Distance(baseWorld, CoordinateMapper.MapToWorld(s.Position))
-                            );
-                            minDist = Mathf.Min(
-                                minDist,
-                                Vector3.Distance(
-                                    baseWorld,
-                                    CoordinateMapper.MapToWorld(s.EndPosition)
-                                )
-                            );
-                        }
-
-                        // 滑条本体警戒圈依然保持 45 厘米，绝对防止中段刮断连击
-                        if (minDist < 0.45f)
-                        {
-                            isDodging = true;
-                            break;
-                        }
-                    }
-                }
-            }
-
-            if (isDodging)
-            {
-                float safeX = hand.controller.isRightHand ? 612f : -100f;
-                return CoordinateMapper.MapToWorld(new Vector2(safeX, -50f));
-            }
-
-            float scale = isLongBreak ? 1f : 0.4f;
-            float wanderX =
-                Mathf.Sin((float)time * 0.0015f) * (30f * scale)
-                + Mathf.Cos((float)time * 0.0009f) * (15f * scale);
-            float wanderY =
-                Mathf.Sin((float)time * 0.0019f) * (35f * scale)
-                + Mathf.Cos((float)time * 0.0011f) * (20f * scale);
-
-            Vector3 wanderWorld =
-                CoordinateMapper.MapToWorld(new Vector2(256 + wanderX, 192 + wanderY))
-                - CoordinateMapper.MapToWorld(new Vector2(256, 192));
-
-            return baseWorld + wanderWorld;
+            Vector3 target = hand.taskTargetAim;
+            float t = Mathf.SmoothStep(0f, 1f, 1f - (float)(remaining / hand.taskApproachDuration));
+            Vector3 aim = Vector3.Lerp(hand.taskSourceAim, target, t);
+            Vector3 delta = target - hand.taskSourceAim;
+            float swing =
+                Mathf.InverseLerp(0.15f, 0.85f, delta.magnitude)
+                * Mathf.InverseLerp(80f, 320f, (float)hand.taskApproachDuration);
+            float arc = 4f * t * (1f - t) * swing;
+            aim.y += arc * Mathf.Min(0.06f, Mathf.Abs(delta.x) * 0.07f);
+            aim.x += arc * (hand.controller.isRightHand ? 1f : -1f) * Mathf.Abs(delta.y) * 0.035f;
+            return aim;
         }
 
-        /// <summary>
-        /// 运动学引擎：更新手部位置和旋转
-        /// 核心特性：
-        /// - 真·0帧瞬移：避险时直接瞬移到安全位置
-        /// - 拟人化移动：使用 Lerp/Slerp 平滑过渡
-        /// - 自动触发判定：到达精确时间点时触发音符判定
-        /// </summary>
         private void UpdateHandMotion(AutoHand hand, double time)
         {
-            if (hand == null || hand.transform == null || hand.transform.Equals(null))
+            if (hand == null || hand.transform == null)
                 return;
             CheckTask(hand, time);
 
-            Vector3 shoulderPos = GetShoulderPos(hand);
-            Vector3 aimTarget = hand.lastValidAimPos;
-            bool isHitting = false;
-            bool shouldSnap = false;
-
-            if (hand.currentTask != null)
-            {
-                double timeUntilHit = hand.currentTask.StartTime - time;
-
-                if (hand.currentTask is SpinnerObject sp)
-                {
-                    if (time < sp.StartTime)
-                    {
-                        float t = 1f - (float)(timeUntilHit / hand.taskApproachDuration);
-                        t = EasingInOutCubic(Mathf.Clamp01(t));
-                        Vector3 center = CoordinateMapper.MapToWorld(new Vector2(256, 192));
-                        aimTarget = Vector3.Lerp(hand.taskSourceAim, center, t);
-                    }
-                    else
-                    {
-                        aimTarget = GetAimTarget(hand, time);
-                        if (time <= sp.EndTime)
-                            isHitting = true;
-                    }
-                }
-                else
-                {
-                    float approachDuration = (float)hand.taskApproachDuration;
-                    bool isLongBreak = timeUntilHit > 800;
-                    bool isDodging;
-                    Vector3 targetHover = GetHoverPose(hand, time, isLongBreak, out isDodging);
-
-                    // 距离目标还有 120ms 时，强行解除躲避状态，像闪电一样去接球
-                    bool forceDodge = isDodging && timeUntilHit > 120f;
-
-                    if (timeUntilHit > approachDuration || forceDodge)
-                    {
-                        if (forceDodge)
-                        {
-                            aimTarget = targetHover;
-                            shouldSnap = true;
-                        }
-                        else
-                        {
-                            aimTarget = Vector3.Lerp(
-                                hand.lastValidAimPos,
-                                targetHover,
-                                Time.deltaTime * 15f
-                            );
-                        }
-
-                        hand.taskSourceAim = aimTarget;
-                    }
-                    else if (timeUntilHit > 0)
-                    {
-                        float effectiveDuration = forceDodge ? 120f : approachDuration;
-                        if (effectiveDuration < 5f)
-                            effectiveDuration = 5f;
-
-                        float t = 1f - (float)(timeUntilHit / effectiveDuration);
-                        t = EasingInOutCubic(Mathf.Clamp01(t));
-
-                        Vector3 targetCircle = CoordinateMapper.MapToWorld(
-                            hand.currentTask.Position
-                        );
-                        aimTarget = Vector3.Lerp(hand.taskSourceAim, targetCircle, t);
-
-                        if (timeUntilHit <= 30)
-                            isHitting = true;
-                    }
-                    else
-                    {
-                        aimTarget = GetAimTarget(hand, time);
-                        if (hand.currentTask is HitCircle && Mathf.Abs((float)timeUntilHit) <= 30)
-                            isHitting = true;
-                        if (
-                            hand.currentTask is SliderObject s
-                            && time >= s.StartTime
-                            && time <= s.EndTime
-                        )
-                            isHitting = true;
-                    }
-                }
-            }
+            var task = hand.currentTask;
+            double remaining = task == null ? 0 : task.StartTime - time;
+            Vector3 aim;
+            if (task == null || remaining > hand.taskApproachDuration)
+                aim = GetHoverPose(hand, time);
+            else if (remaining > 0)
+                aim = Approach(hand, remaining);
             else
+                aim = GetAimTarget(hand, time);
+
+            hand.lastValidAimPos = aim;
+
+            // 出张时向前伸臂并轻转手腕。沿瞄准方向伸缩，保持射线落点不变。
+            float side = hand.controller.isRightHand ? 1f : -1f;
+            float cross = Mathf.SmoothStep(0f, 1f, -side * aim.x / 0.6f);
+            float strike = task == null ? 0f : Mathf.SmoothStep(1f, 0f, (float)remaining / 90f);
+            if (hand.restAnchor != Vector3.zero)
             {
-                bool isDodging;
-                Vector3 targetHover = GetHoverPose(hand, time, true, out isDodging);
-
-                if (isDodging)
-                {
-                    aimTarget = targetHover;
-                    shouldSnap = true;
-                }
-                else
-                {
-                    aimTarget = Vector3.Lerp(
-                        hand.lastValidAimPos,
-                        targetHover,
-                        Time.deltaTime * 15f
-                    );
-                }
-
-                hand.taskSourceAim = aimTarget;
-            }
-
-            hand.lastValidAimPos = aimTarget;
-
-            Vector3 dirToTarget = (aimTarget - shoulderPos).normalized;
-            Vector3 targetPos = shoulderPos + dirToTarget * armExtension;
-            Quaternion targetRot = Quaternion.LookRotation(dirToTarget);
-
-            if (isHitting)
-                targetPos += dirToTarget * 0.05f;
-
-            // 瞬移解禁：如果拉响了避难警报，直接用 `=` 赋值覆盖
-            // 这意味着手柄在当前帧会在屏幕中消失，并直接在绝对死角出现，绝不会发生沿途碰撞！
-            if (shouldSnap)
-            {
-                hand.transform.position = targetPos;
-                hand.transform.rotation = targetRot;
-            }
-            else
-            {
-                hand.transform.position = Vector3.Lerp(
-                    hand.transform.position,
-                    targetPos,
-                    Time.deltaTime * 120f
+                float release = Mathf.SmoothStep(
+                    1f,
+                    0f,
+                    (float)(time - hand.lastHitEndTime) / 120f
                 );
-                hand.transform.rotation = Quaternion.Slerp(
-                    hand.transform.rotation,
-                    targetRot,
-                    Time.deltaTime * 120f
-                );
+                strike = Mathf.Max(strike, release);
             }
 
-            // AutoPlay 直接触发判定，确保音效播放
-            // 只有手移动到位才会触发（位置判定仍然生效）
+            Vector3 shoulder = GetShoulderPos(hand);
+            Vector3 direction = (aim - shoulder).normalized;
+            float extension = armExtension + 0.05f * strike + 0.055f * cross;
+            Quaternion rotation =
+                Quaternion.LookRotation(direction)
+                * Quaternion.AngleAxis(side * cross * 9f, Vector3.forward);
+            hand.transform.SetPositionAndRotation(shoulder + direction * extension, rotation);
+
             TryTriggerHit(hand, time);
         }
 
@@ -782,28 +582,22 @@ namespace OsuVR
                 MarkTriggered(hand);
         }
 
-        /// <summary>
-        /// 目标解算：根据当前任务类型计算手应该瞄准的位置
-        /// - Spinner：绕中心旋转
-        /// - Slider：追踪滑条球的位置
-        /// - HitCircle：直接瞄准目标位置
-        /// </summary>
+        private static Vector3 SpinnerAim(AutoHand hand, double time)
+        {
+            Vector3 center = CoordinateMapper.MapToWorld(new Vector2(256, 192));
+            float angle = (float)(time * 0.05);
+            if (hand.controller.isRightHand)
+                angle += Mathf.PI;
+            return center + new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0) * 0.2f;
+        }
+
         private Vector3 GetAimTarget(AutoHand hand, double time)
         {
             if (hand.currentTask is SpinnerObject)
-            {
-                Vector3 center = CoordinateMapper.MapToWorld(new Vector2(256, 192));
-                float angle = (float)(time * 0.05f);
-                if (hand.controller.isRightHand)
-                    angle += Mathf.PI;
+                return SpinnerAim(hand, time);
 
-                return center + new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0) * 0.2f;
-            }
-            else if (hand.currentTask is SliderObject s)
+            if (hand.currentTask is SliderObject s)
             {
-                bool foundBall = false;
-                Vector3 ballPos = Vector3.zero;
-
                 if (
                     _activeObjectsRef != null
                     && _activeObjectsRef.TryGetValue(s, out GameObject obj)
@@ -819,33 +613,17 @@ namespace OsuVR
                             || r.gameObject.name.Contains("FollowBall")
                         )
                         {
-                            ballPos = r.transform.position;
-                            foundBall = true;
-                            break;
+                            return r.transform.position;
                         }
                     }
                 }
 
-                if (foundBall)
-                {
-                    hand.lastValidAimPos = ballPos;
-                    return ballPos;
-                }
-                else
-                {
-                    if (time >= s.StartTime && hand.lastValidAimPos != Vector3.zero)
-                    {
-                        return hand.lastValidAimPos;
-                    }
-                    Vector3 startPos = CoordinateMapper.MapToWorld(s.Position);
-                    hand.lastValidAimPos = startPos;
-                    return startPos;
-                }
+                // 跟随球暂时不可用时，首帧对准滑条头，回收时停在最后有效点。
+                if (time > s.StartTime + 25 && hand.lastValidAimPos != Vector3.zero)
+                    return hand.lastValidAimPos;
             }
 
-            Vector3 normalPos = CoordinateMapper.MapToWorld(hand.currentTask.Position);
-            hand.lastValidAimPos = normalPos;
-            return normalPos;
+            return CoordinateMapper.MapToWorld(hand.currentTask.Position);
         }
 
         /// <summary>
@@ -873,24 +651,25 @@ namespace OsuVR
 
             if (hand.currentTask == null && hand.taskQueue.Count > 0)
             {
-                hand.currentTask = hand.taskQueue.Dequeue();
+                var task = hand.taskQueue.Dequeue();
+                hand.currentTask = task;
+                hand.taskTargetAim =
+                    task is SpinnerObject
+                        ? SpinnerAim(hand, task.StartTime)
+                        : CoordinateMapper.MapToWorld(task.Position);
 
-                hand.taskSourceAim = hand.lastValidAimPos;
-
-                if (hand.taskSourceAim == Vector3.zero)
-                {
-                    hand.taskSourceAim = GetHoverPose(hand, time, true, out _);
-                }
-
-                double timeSinceLast = hand.currentTask.StartTime - hand.lastHitEndTime;
-                hand.taskApproachDuration = Mathf.Clamp((float)timeSinceLast, 80f, 500f);
+                // 按预计待机位到目标的距离提前起手。近点稍等，远点早出，连打只用本手实际剩余的时间。
+                Vector3 from = GetHoverPose(hand, System.Math.Max(time, task.StartTime - 300));
+                float distance = Vector3.Distance(from, hand.taskTargetAim);
+                float lead = Mathf.Lerp(180f, 500f, Mathf.InverseLerp(0.2f, 1f, distance));
+                hand.taskApproachDuration = Mathf.Clamp((float)(task.StartTime - time), 1f, lead);
+                hand.taskSourceAim = GetHoverPose(hand, task.StartTime - hand.taskApproachDuration);
             }
         }
 
         /// <summary>
         /// 读谱分配：扫描未分配的音符，智能分配给左右手
-        /// 核心优化：
-        /// - O(1) 时间复杂度：使用 _noteStartIndex 记录扫描进度
+        /// - 使用 _noteStartIndex 跳过已结束的旧段落
         /// - 防重复分配：使用 HashSet 记录已分配的音符
         /// - Spinner 双手处理：转盘需要双手同时参与
         /// </summary>
@@ -933,23 +712,27 @@ namespace OsuVR
                 if (note.StartTime > currentTime + 2000)
                     break;
 
-                // 核心防打架：只要在这个表里的，绝对不再看第二眼
+                // 只为预读窗口内尚未分配的音符安排任务。
                 if (note.StartTime >= currentTime - 20 && !_assignedNotes.Contains(note))
                 {
                     if (note is SpinnerObject)
                     {
                         leftHand.taskQueue.Enqueue(note);
                         rightHand.taskQueue.Enqueue(note);
-                        _assignedNotes.Add(note); // 记入生死簿
+                        _assignedNotes.Add(note);
                         lastAssignedNote = note;
+                        lastAssignedHand = null;
                     }
                     else
                     {
-                        AutoHand targetHand = ChooseHandPro(note);
+                        AutoHand targetHand = ChooseHandPro(
+                            note,
+                            i + 1 < _allNotes.Count ? _allNotes[i + 1] : null
+                        );
                         if (targetHand != null)
                         {
                             targetHand.taskQueue.Enqueue(note);
-                            _assignedNotes.Add(note); // 记入生死簿
+                            _assignedNotes.Add(note);
                             lastAssignedNote = note;
                             lastAssignedHand = targetHand;
                         }
@@ -963,101 +746,85 @@ namespace OsuVR
         }
 
         /// <summary>
-        /// 获取音符的结束位置：Slider 返回终点，其他返回起点
+        /// 看两手排到哪一拍，再比较接球的代价。滑条占手到真实尾拍，转盘后重新按侧起手。
         /// </summary>
-        private Vector2 GetNoteEndPosition(HitObject note)
+        private AutoHand ChooseHandPro(HitObject note, HitObject next)
         {
-            if (note is SliderObject s)
-                return s.EndPosition;
-            return note.Position;
+            var left = LastTask(leftHand);
+            var right = LastTask(rightHand);
+            double leftEnd = left == null ? double.NegativeInfinity : GetTaskEndTime(left);
+            double rightEnd = right == null ? double.NegativeInfinity : GetTaskEndTime(right);
+            if (leftEnd > note.StartTime || rightEnd > note.StartTime)
+                return leftEnd <= rightEnd ? leftHand : rightHand;
+
+            if (lastAssignedHand == null || note.StartTime - GetTaskEndTime(lastAssignedNote) > 800)
+                return note.Position.x < 256f ? leftHand : rightHand;
+
+            // 原地连打与滑条尾堆叠继续用原手，跨中线本身不触发换手。
+            if (Vector2.Distance(lastAssignedNote.EndPosition, note.Position) < 40f)
+                return lastAssignedHand;
+
+            float leftCost = ReachCost(left, false, note, next, note.StartTime - leftEnd);
+            float rightCost = ReachCost(right, true, note, next, note.StartTime - rightEnd);
+            return leftCost < rightCost ? leftHand : rightHand;
         }
 
-        /// <summary>
-        /// 智能手选择算法：根据音符位置、时间和上一音符信息选择最优手
-        /// 核心策略：
-        /// - 空闲优先：选择当前空闲的手
-        /// - 堆叠锁定：物理距离极近时强制使用同一只手
-        /// - 同 Combo 锁定：同一 Combo 内近距离音符优先用同一手
-        /// - 位置偏好：左侧音符倾向左手，右侧倾向右手
-        /// </summary>
-        private AutoHand ChooseHandPro(HitObject note)
+        private float ReachCost(
+            HitObject previous,
+            bool right,
+            HitObject note,
+            HitObject next,
+            double gap
+        )
         {
-            bool leftFree = IsHandFreeAt(leftHand, note.StartTime);
-            bool rightFree = IsHandFreeAt(rightHand, note.StartTime);
+            // 用谱面距离估计负担。休息越久，起点越靠近本侧待机位。
+            Vector2 home = HomePosition(right);
+            Vector2 from =
+                previous == null || previous is SpinnerObject
+                    ? home
+                    : Vector2.Lerp(
+                        previous.EndPosition,
+                        home,
+                        Mathf.InverseLerp(180f, 700f, (float)gap)
+                    );
+            float distance = Vector2.Distance(from, note.Position);
+            float urgency = Mathf.InverseLerp(300f, 60f, (float)gap);
+            float reach = (note.Position.x - 256f) * (right ? -1f : 1f);
+            float cost =
+                distance * Mathf.Lerp(0.8f, 1.6f, urgency) + Mathf.Max(0f, reach - 24f) * 0.85f;
 
-            if (leftFree && !rightFree)
-                return leftHand;
-            if (rightFree && !leftFree)
-                return rightHand;
-            if (!leftFree && !rightFree)
-                return GetLastEndTime(leftHand) <= GetLastEndTime(rightHand) ? leftHand : rightHand;
-
-            if (lastAssignedNote != null && lastAssignedHand != null)
+            if (previous == lastAssignedNote)
             {
-                // 测算距离时，用上一个物件的”结束坐标(EndPosition)”来测算
-                float distance = Vector2.Distance(
-                    GetNoteEndPosition(lastAssignedNote),
-                    note.Position
-                );
-                double timeDelta = note.StartTime - GetTaskEndTime(lastAssignedNote);
-
-                if (timeDelta > 800)
-                    return note.Position.x < 256 ? leftHand : rightHand;
-
-                // 终极堆叠锁定：只要物理距离极近 (< 40)，说明是滑条头尾堆叠或原地连打
-                // 无视一切 Combo 颜色，直接强制使用这只手，绝不打架！
-                if (distance < 40f && IsHandFreeAt(lastAssignedHand, note.StartTime))
-                {
-                    return lastAssignedHand;
-                }
-
-                // 常规同 Combo 锁定
-                if (lastAssignedNote.ComboIndex == note.ComboIndex)
-                {
-                    if (distance < 250 && IsHandFreeAt(lastAssignedHand, note.StartTime))
-                        return lastAssignedHand;
-                }
-                else
-                {
-                    if (distance < 100 && IsHandFreeAt(lastAssignedHand, note.StartTime))
-                        return lastAssignedHand;
-                }
-
-                return lastAssignedHand == leftHand ? rightHand : leftHand;
+                // 同组短串顺势带过中线。若下一拍马上折回原处，留原手等回拍。
+                float carry = note.ComboIndex == previous.ComboIndex ? 80f : 40f;
+                cost -= carry * Mathf.InverseLerp(180f, 60f, distance);
+                if (
+                    next != null
+                    && !(next is SpinnerObject)
+                    && next.StartTime - GetTaskEndTime(previous) < 400
+                    && distance > 140f
+                    && Vector2.Distance(previous.EndPosition, next.Position) < 80f
+                )
+                    cost += 80f;
             }
-
-            return note.Position.x < 256 ? leftHand : rightHand;
+            return cost;
         }
 
-        /// <summary>
-        /// 检查手在指定时间是否空闲
-        /// </summary>
-        private bool IsHandFreeAt(AutoHand hand, double targetTime)
+        private static HitObject LastTask(AutoHand hand)
         {
-            return GetLastEndTime(hand) <= targetTime;
-        }
-
-        /// <summary>
-        /// 获取手最后任务的结束时间：遍历当前任务和队列找出最晚结束时间
-        /// </summary>
-        private double GetLastEndTime(AutoHand hand)
-        {
-            double lastTime = 0;
-            if (hand.currentTask != null)
-                lastTime = GetTaskEndTime(hand.currentTask);
-            foreach (var t in hand.taskQueue)
+            HitObject last = hand.currentTask;
+            foreach (var task in hand.taskQueue)
             {
-                double tEnd = GetTaskEndTime(t);
-                if (tEnd > lastTime)
-                    lastTime = tEnd;
+                if (last == null || GetTaskEndTime(task) >= GetTaskEndTime(last))
+                    last = task;
             }
-            return lastTime;
+            return last;
         }
 
         /// <summary>
         /// 获取任务的结束时间：Slider 返回 EndTime，Spinner 返回 EndTime，其他返回 StartTime
         /// </summary>
-        private double GetTaskEndTime(HitObject task)
+        private static double GetTaskEndTime(HitObject task)
         {
             if (task is SliderObject s)
                 return s.EndTime;
