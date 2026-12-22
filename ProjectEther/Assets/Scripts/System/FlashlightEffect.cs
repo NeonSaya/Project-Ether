@@ -203,7 +203,7 @@ namespace OsuVR
                 return;
 
             // 歌曲结束时，与休息模式一样放大视野
-            if (rhythmGameManager.isGameEnded)
+            if (rhythmGameManager.IsInOutro || rhythmGameManager.isGameEnded)
             {
                 if (!isInBreak)
                 {

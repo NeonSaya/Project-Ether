@@ -411,7 +411,16 @@ namespace OsuVR
                 }
 
                 // 解析滑条节点音效
-                if (parts.Length > 8 && !string.IsNullOrEmpty(parts[8]))
+                if (
+                    (parts.Length > 8 && !string.IsNullOrEmpty(parts[8]))
+                    || (
+                        parts.Length > 9
+                        && System.Array.Exists(
+                            parts[9].Split(PipeChar),
+                            set => set.Split(':').Length > 4
+                        )
+                    )
+                )
                 {
                     ParseSliderNodeSamples(slider, parts);
                 }
@@ -604,7 +613,7 @@ namespace OsuVR
             if (p.Length > 3 && float.TryParse(p[3], NumberStyles.Float, Inv, out float vol))
                 obj.SampleVolume = vol;
             if (p.Length > 4)
-                obj.AudioFilename = p[4];
+                obj.AudioFilename = p[4].Trim().Trim('"').Replace('\\', '/');
 
             // 兜底逻辑
             if (obj.SampleSet == SampleSet.None)
@@ -819,6 +828,7 @@ namespace OsuVR
             // 故事板主对象: Sprite, Animation, Sample (osu! v14+ 使用字符串名称)
             else if (
                 type == "4"
+                || type == "5"
                 || type == "6"
                 || type.Equals("Sprite", StringComparison.OrdinalIgnoreCase)
                 || type.Equals("Animation", StringComparison.OrdinalIgnoreCase)
@@ -1079,23 +1089,22 @@ namespace OsuVR
                 string[] nodeSoundTypes = null;
                 if (parts.Length > 8 && !string.IsNullOrEmpty(parts[8]))
                 {
-                    nodeSoundTypes = parts[8]
-                        .Split(PipeChar, StringSplitOptions.RemoveEmptyEntries);
+                    nodeSoundTypes = parts[8].Split(PipeChar);
                 }
 
                 // 解析第9个参数: 节点音效库
                 string[] nodeSampleSets = null;
                 if (parts.Length > 9 && !string.IsNullOrEmpty(parts[9]))
                 {
-                    nodeSampleSets = parts[9]
-                        .Split(PipeChar, StringSplitOptions.RemoveEmptyEntries);
+                    // 空项仍占一个节点位置，不能把后续文件音效提前。
+                    nodeSampleSets = parts[9].Split(PipeChar);
                 }
 
                 // 为每个节点创建音效列表
                 for (int i = 0; i < nodeCount; i++)
                 {
                     // 获取音效类型
-                    int soundType = 0;
+                    int soundType = nodeSoundTypes == null ? (int)slider.HitSound : 0;
                     if (nodeSoundTypes != null && i < nodeSoundTypes.Length)
                     {
                         int.TryParse(
@@ -1147,6 +1156,8 @@ namespace OsuVR
                             && int.TryParse(bankParts[3], NumberStyles.Integer, Inv, out int volume)
                         )
                             bankInfo.Volume = volume;
+                        if (bankParts.Length > 4)
+                            bankInfo.Filename = bankParts[4].Trim().Trim('"').Replace('\\', '/');
                     }
 
                     // 根据音效类型和音效库创建音效列表
@@ -1173,7 +1184,12 @@ namespace OsuVR
             {
                 // 使用自定义音效文件
                 samples.Add(
-                    new FileHitSampleInfo { Filename = bankInfo.Filename, Volume = bankInfo.Volume }
+                    new FileHitSampleInfo
+                    {
+                        Filename = bankInfo.Filename,
+                        Volume = bankInfo.Volume,
+                        Bank = bankInfo.Normal,
+                    }
                 );
             }
             else
@@ -1192,43 +1208,43 @@ namespace OsuVR
                         isLayered
                     )
                 );
+            }
 
-                // 添加其他音效类型
-                if ((soundType & (int)HitSoundType.Finish) != 0)
-                {
-                    samples.Add(
-                        new BankHitSampleInfo(
-                            BankHitSampleInfo.HIT_FINISH,
-                            bankInfo.Add,
-                            bankInfo.CustomSampleBank,
-                            bankInfo.Volume
-                        )
-                    );
-                }
+            // 文件替代基础音，附加的 Finish、Whistle、Clap 独立保留。
+            if ((soundType & (int)HitSoundType.Finish) != 0)
+            {
+                samples.Add(
+                    new BankHitSampleInfo(
+                        BankHitSampleInfo.HIT_FINISH,
+                        bankInfo.Add,
+                        bankInfo.CustomSampleBank,
+                        bankInfo.Volume
+                    )
+                );
+            }
 
-                if ((soundType & (int)HitSoundType.Whistle) != 0)
-                {
-                    samples.Add(
-                        new BankHitSampleInfo(
-                            BankHitSampleInfo.HIT_WHISTLE,
-                            bankInfo.Add,
-                            bankInfo.CustomSampleBank,
-                            bankInfo.Volume
-                        )
-                    );
-                }
+            if ((soundType & (int)HitSoundType.Whistle) != 0)
+            {
+                samples.Add(
+                    new BankHitSampleInfo(
+                        BankHitSampleInfo.HIT_WHISTLE,
+                        bankInfo.Add,
+                        bankInfo.CustomSampleBank,
+                        bankInfo.Volume
+                    )
+                );
+            }
 
-                if ((soundType & (int)HitSoundType.Clap) != 0)
-                {
-                    samples.Add(
-                        new BankHitSampleInfo(
-                            BankHitSampleInfo.HIT_CLAP,
-                            bankInfo.Add,
-                            bankInfo.CustomSampleBank,
-                            bankInfo.Volume
-                        )
-                    );
-                }
+            if ((soundType & (int)HitSoundType.Clap) != 0)
+            {
+                samples.Add(
+                    new BankHitSampleInfo(
+                        BankHitSampleInfo.HIT_CLAP,
+                        bankInfo.Add,
+                        bankInfo.CustomSampleBank,
+                        bankInfo.Volume
+                    )
+                );
             }
 
             return samples;

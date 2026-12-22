@@ -97,6 +97,14 @@ namespace OsuVR
         [Tooltip("游戏是否已结束")]
         public bool isGameEnded = false;
 
+        // 判定结束后谱面时钟继续推进。完成转场请求时才置 isGameEnded。
+        public bool IsInOutro { get; private set; }
+        internal double OutroStartTimeMs { get; private set; }
+        private double outroEndMs;
+        private BeatmapSamplePlayer fileSamples;
+        private const double ResultsDelayMs = 1000d;
+        private const double MinimumOutroSkipMs = 1000d;
+
         [Header("调试信息")]
         [SerializeField]
         private int totalNotes = 0;
@@ -272,15 +280,11 @@ namespace OsuVR
         /// </summary>
         private void InitializeAudioSource()
         {
-            // 如果没有分配musicSource，尝试获取组件
             if (musicSource == null)
-            {
                 musicSource = GetComponent<AudioSource>();
-                if (musicSource == null)
-                {
-                    musicSource = gameObject.AddComponent<AudioSource>();
-                }
-            }
+            // 场景把 AudioSource 配在玩法管理器上。仅音乐需要跨场景，提前使用独立子物体。
+            if (musicSource == null || musicSource.gameObject == gameObject)
+                musicSource = MusicManager.CreateMusicSource(transform, musicSource);
 
             // 设置AudioSource属性
             musicSource.playOnAwake = false;
@@ -322,63 +326,71 @@ namespace OsuVR
             }
 
             // 游戏进行中或缓冲期内都要生成音符（缓冲期生成早期音符的缩圈）
-            if (isPlaying || isBufferPhase)
+            if (!isGameEnded && (isPlaying || isBufferPhase))
             {
-                SpawnNotes();
+                fileSamples?.Advance(currentMusicTimeMs, speedMultiplier);
+                if (!IsInOutro)
+                    SpawnNotes();
                 CheckGameEnd();
             }
         }
 
         /// <summary>
-        /// 检查游戏是否结束
-        /// 条件：所有音符已判定完成（与原版 osu! 一致）
+        /// 全部物件判完后，等待启用的故事板结束。视频和背景跟随播放，不延长尾奏。
         /// </summary>
         private void CheckGameEnd()
         {
-            if (isGameEnded)
+            if (!isPlaying || nextNoteIndex < hitObjects.Count || activeNotes != 0)
                 return;
-            if (!isPlaying)
-                return; // 缓冲期内不检查游戏结束
 
-            // 所有音符已生成且已判定 = 游戏结束
-            // 不需要等歌曲播放完毕，打完最后一个note就结算
-            bool allNotesProcessed = nextNoteIndex >= hitObjects.Count;
-            bool allNotesCleared = activeNotes == 0;
-
-            if (allNotesProcessed && allNotesCleared)
+            if (!IsInOutro)
             {
-                StartCoroutine(EndGameCoroutine());
+                IsInOutro = true;
+                OutroStartTimeMs = outroEndMs = currentMusicTimeMs;
+                var settings = SettingsManager.Instance?.Settings;
+                if (
+                    settings == null
+                    || (settings.enableStoryboard && settings.enableStoryboardPlayback)
+                )
+                {
+                    double lastEvent = StoryboardRenderer.Instance?.LatestEventTimeMs ?? 0d;
+                    outroEndMs = System.Math.Max(outroEndMs, lastEvent);
+                    outroEndMs = System.Math.Max(outroEndMs, fileSamples?.LastEventMs ?? 0d);
+                }
+
+                // 与暂停共用交还逻辑，让玩家能用真实手柄点跳过。重试会重新接管。
+                if (useAutoPlay && autoPlayManager != null)
+                    autoPlayManager.OnGamePaused();
             }
+
+            if (currentMusicTimeMs >= outroEndMs + ResultsDelayMs)
+                ShowResults();
         }
 
-        /// <summary>
-        /// 结束游戏协程：等待2秒后跳转结算场景
-        /// 音乐继续播放，保持余韵感
-        /// </summary>
-        private IEnumerator EndGameCoroutine()
+        public bool TryGetOutroSkipTarget(out double targetTimeMs)
         {
-            if (isGameEnded)
-                yield break;
+            targetTimeMs = outroEndMs - MinimumOutroSkipMs;
+            return IsInOutro && isPlaying && !isGameEnded && GetCurrentMusicTimeMs() < targetTimeMs;
+        }
 
+        public bool TrySkipOutro()
+        {
+            if (!TryGetOutroSkipTarget(out _))
+                return false;
+            ShowResults();
+            return true;
+        }
+
+        private void ShowResults()
+        {
             isGameEnded = true;
-            // 隐藏全息幕布并释放 Storyboard + Video 渲染资源
-            HolographicScreenManager.Instance?.Hide();
-            StoryboardRenderer.Instance?.UnloadAll();
-            // 注意：不设置 isPlaying = false，让音乐继续播放
+            IsInOutro = false;
 
-            Debug.Log("[RhythmGame] 游戏结束！等待2秒后显示结算...");
-
-            // 等待2秒，让玩家有余韵感
-            yield return new WaitForSeconds(2f);
-
-            // 让音乐跨场景继续播放
-            if (musicSource != null && musicSource.isPlaying)
+            // 跳过只推进页面，不跳转音轨。幕布随场景卸载，避免淡出前闪黑。
+            if (musicSource != null && musicSource.isPlaying && MusicManager.Instance != null)
             {
-                if (MusicManager.Instance != null)
-                {
-                    MusicManager.Instance.SetAudioSource(musicSource);
-                    MusicManager.Instance.SetPersist(true);
-                }
+                MusicManager.Instance.SetAudioSource(musicSource);
+                MusicManager.Instance.SetPersist(true);
             }
 
             if (scoreManager != null && currentBeatmap != null)
@@ -669,6 +681,7 @@ namespace OsuVR
             playedBeatmapPath = currentBeatmapPath;
             EtherealEnvironment.Instance?.ResetBeatTiming(this);
             StoryboardRenderer.Instance?.SeekToMusicTime(currentMusicTimeMs);
+            fileSamples?.Seek(currentMusicTimeMs);
             return true;
         }
 
@@ -757,6 +770,7 @@ namespace OsuVR
 
                 // --- 全息幕布：嗅探 → 解析 → 渲染 → 投影 ---
                 var mediaScan = MediaAssetScanner.Scan(currentBeatmap, absoluteOsuFilePath);
+                List<SBSample> storyboardSamples = null;
 
                 if (
                     mediaScan.HasVideo
@@ -801,6 +815,7 @@ namespace OsuVR
                         if (osbData != null && inlineData != null)
                         {
                             sbData = inlineData;
+                            sbData.Samples.AddRange(osbData.Samples);
                             for (int i = 0; i < 5; i++)
                             {
                                 foreach (var elem in osbData.Layers[i])
@@ -816,6 +831,8 @@ namespace OsuVR
                         }
                     }
 
+                    if (SettingsManager.Instance?.Settings?.enableStoryboard != false)
+                        storyboardSamples = sbData?.Samples;
                     var renderer = StoryboardRenderer.Instance;
                     bool widescreen = currentBeatmap.General.WidescreenStoryboard;
 
@@ -879,7 +896,12 @@ namespace OsuVR
 
                 if (AudioManager.Instance != null)
                 {
-                    AudioManager.Instance.LoadBeatmapSamples(beatmapFolder);
+                    AudioManager.Instance.LoadBeatmapSamples(
+                        beatmapFolder,
+                        storyboardSamples,
+                        hitObjects
+                    );
+                    fileSamples = AudioManager.Instance.FileSamples;
                 }
 
                 // Phase 3: SoA 扁平化 + Burst 预计算 (在所有谱面处理完成后)
@@ -1024,6 +1046,9 @@ namespace OsuVR
             musicSource.volume = 1;
             SettingsManager.Instance?.ApplyMusicVolume(musicSource);
 
+            // 外部音效与主音轨并行加载。预约 DSP 起点前保证首个事件已经可用。
+            while (fileSamples != null && fileSamples.IsLoading)
+                yield return null;
             Debug.Log($"[Audio] 预热完成: {clip.name} ({clip.length:F1}s)");
 
             StartGame();
@@ -1185,6 +1210,8 @@ namespace OsuVR
             isPlaying = false;
             isMusicPlaying = false;
             isGameEnded = false;
+            IsInOutro = false;
+            OutroStartTimeMs = outroEndMs = 0d;
             pauseStartDspTime = 0;
             introSkipped = false;
             EtherealEnvironment.Instance?.ResetBeatTiming(this);
@@ -1255,6 +1282,7 @@ namespace OsuVR
                 musicSource.Pause();
             }
 
+            fileSamples?.SetPaused(true);
             // 同步清掉旧射线状态，快速暂停/恢复也不能跨暂停累计判定。
             foreach (var noteObject in activeNoteObjects.Values)
             {
@@ -1303,6 +1331,7 @@ namespace OsuVR
 
             if (musicSource != null)
                 musicSource.UnPause();
+            fileSamples?.SetPaused(false);
 
             Debug.Log("游戏已恢复");
         }
@@ -1314,6 +1343,7 @@ namespace OsuVR
         {
             StopGame();
             StoryboardRenderer.Instance?.ResetForRetry();
+            fileSamples?.Seek(double.NegativeInfinity);
 
             // Auto 模式重试：重置 AutoPlayManager 状态
             if (useAutoPlay && autoPlayManager != null)
@@ -2218,6 +2248,8 @@ namespace OsuVR
         void OnDestroy()
         {
             SavePlayedSong();
+            if (AudioManager.Instance != null && AudioManager.Instance.FileSamples == fileSamples)
+                AudioManager.Instance.UnloadBeatmapSamples();
             // Phase 3: 释放 SoA NativeArray
             DisposeNoteData();
 
@@ -2235,10 +2267,8 @@ namespace OsuVR
 
             ClearAllNotes();
 
-            if (musicSource != null && musicSource.isPlaying)
-            {
+            if (musicSource != null && musicSource != MusicManager.Instance?.GetAudioSource())
                 musicSource.Stop();
-            }
         }
 
         /// <summary>

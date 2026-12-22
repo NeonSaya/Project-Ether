@@ -241,6 +241,8 @@ namespace OsuVR.Storyboard
         // ---- 状态 ----
         bool isRendering;
 
+        internal double LatestEventTimeMs { get; private set; }
+
         // ---- Origin 偏移缓存 ----
         static readonly Vector2[] OriginOffsets = new Vector2[]
         {
@@ -388,6 +390,19 @@ namespace OsuVR.Storyboard
                     textureIndexMap,
                     textureDimensions
                 );
+                // 复用已展开循环的时间轴。只在加载时计算一次，不在判定帧遍历精灵。
+                for (int i = 0; i < _flatTimeline.SpriteCount; i++)
+                {
+                    var sprite = _flatTimeline.Sprites[i];
+                    // 静态纹理缺失或动画没有一帧能解码时，没有可供观看的尾奏。
+                    if (
+                        sprite.TexWidth > 0
+                        && sprite.TexHeight > 0
+                        && sprite.EndTime > LatestEventTimeMs
+                        && !double.IsInfinity(sprite.EndTime)
+                    )
+                        LatestEventTimeMs = sprite.EndTime;
+                }
                 triggerRuntime = new SBTriggerRuntime(storyboard);
                 SBDebugLog.Mem($"DOD 扁平化完成: {_flatTimeline.SpriteCount} sprites");
 
@@ -454,6 +469,7 @@ namespace OsuVR.Storyboard
         public void UnloadStoryboard()
         {
             isRendering = false;
+            LatestEventTimeMs = 0d;
 
             // 确保 Job 完成
             if (_jobScheduled)

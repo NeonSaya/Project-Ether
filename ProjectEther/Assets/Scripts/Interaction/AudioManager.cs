@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using OsuVR.Storyboard.Data;
 using UnityEngine;
 using UnityEngine.Networking;
 
@@ -132,6 +133,15 @@ namespace OsuVR
             InitializeAudioSources();
         }
 
+        private void OnDestroy()
+        {
+            // 重进场景时会销毁多余实例，只有当前实例负责释放其加载的文件。
+            if (Instance != this)
+                return;
+            Instance = null;
+            UnloadBeatmapSamples();
+        }
+
         private void InitializeAudioSources()
         {
             AudioSettings.GetDSPBufferSize(out int bufferLength, out _);
@@ -171,7 +181,20 @@ namespace OsuVR
         /// <summary>
         /// 加载谱面文件夹中的自定义音效
         /// </summary>
-        public void LoadBeatmapSamples(string mapFolderPath)
+        public void LoadBeatmapSamples(
+            string mapFolderPath,
+            List<SBSample> events = null,
+            IReadOnlyList<HitObject> objects = null
+        )
+        {
+            UnloadBeatmapSamples();
+            FileSamples = BeatmapSamplePlayer.Create(this, events, objects);
+            _loadSamplesCoroutine = StartCoroutine(LoadSamplesRoutine(mapFolderPath));
+        }
+
+        internal BeatmapSamplePlayer FileSamples { get; private set; }
+
+        internal void UnloadBeatmapSamples()
         {
             foreach (var clip in beatmapSkinCache.Values)
             {
@@ -186,13 +209,16 @@ namespace OsuVR
                 StopCoroutine(_loadSamplesCoroutine);
                 _loadSamplesCoroutine = null;
             }
-            _loadSamplesCoroutine = StartCoroutine(LoadSamplesRoutine(mapFolderPath));
+            FileSamples?.Clear();
+            FileSamples = null;
         }
 
         private Coroutine _loadSamplesCoroutine;
 
         private IEnumerator LoadSamplesRoutine(string folder)
         {
+            if (FileSamples != null)
+                yield return FileSamples.Load(folder);
             // Android 文件系统大小写敏感：".WAV" 用 "*.wav" 模式匹配不到，改为全量枚举+忽略大小写过滤
             string[] files = Directory.GetFiles(folder);
             foreach (var filePath in files)
@@ -263,8 +289,8 @@ namespace OsuVR
                 customIndex
             );
 
-            // 始终播放 Normal (底鼓)
-            PlaySpecificSample(set, HitSoundType.Normal, customIndex, finalVolume, x);
+            if (!TryPlayFile(hitObject.AudioFilename, set, finalVolume, x))
+                PlaySpecificSample(set, HitSoundType.Normal, customIndex, finalVolume, x);
 
             // 叠加附加音效 (使用 AdditionSet)
             if ((soundType & HitSoundType.Whistle) != 0)
@@ -298,7 +324,7 @@ namespace OsuVR
                 nodeSamples = slider.NodeSamples[nodeIndex];
             }
 
-            // 路径点相对起点。尾音索引可能多一位，按实际跨数判断最后落在哪一端。
+            // 路径点相对起点，节点奇偶决定在路径的哪一端发声。
             float x = slider.Position.x;
             if ((Mathf.Min(nodeIndex, slider.SpanCount) & 1) != 0 && slider.PathPoints?.Count > 0)
                 x += slider.PathPoints[slider.PathPoints.Count - 1].x;
@@ -323,7 +349,14 @@ namespace OsuVR
             OsuVR.Storyboard.StoryboardRenderer.Instance?.NotifyHitSamples(samples);
             foreach (var sample in samples)
             {
-                if (sample is BankHitSampleInfo bankSample)
+                if (sample is FileHitSampleInfo file)
+                {
+                    float vol = file.Volume > 0 ? file.Volume / 100f : volume;
+                    var set = ConvertBankToSampleSet(file.Bank);
+                    if (!TryPlayFile(file.Filename, set, vol, x))
+                        PlaySpecificSample(set, HitSoundType.Normal, 0, vol, x);
+                }
+                else if (sample is BankHitSampleInfo bankSample)
                 {
                     SampleSet set = ConvertBankToSampleSet(bankSample.Bank);
                     HitSoundType type = ConvertNameToHitSoundType(bankSample.Name);
@@ -445,6 +478,20 @@ namespace OsuVR
         // =========================================================
         // 6. 底层播放工具
         // =========================================================
+
+        private bool TryPlayFile(string name, SampleSet set, float volume, float x)
+        {
+            if (
+                string.IsNullOrEmpty(name)
+                || FileSamples == null
+                || !FileSamples.TryGetClip(name, out var clip)
+            )
+                return false;
+            float level = Mathf.Clamp01(volume) * masterVolume * sfxVolume;
+            PlayOneShot(clip, level);
+            RecordHit(HitSoundType.Normal, set, level, x);
+            return true;
+        }
 
         private void PlaySpecificSample(
             SampleSet set,

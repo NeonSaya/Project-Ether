@@ -2012,8 +2012,8 @@ namespace OsuVR
                             )
                                 tailHitHandMask = lastEffectiveTrackingHandMask;
                             NotifyHitForHandMask(tailHitHandMask);
-                            // Tail 使用节点索引 = RepeatCount + 1
-                            int tailNodeIndex = sliderData.RepeatCount + 1;
+                            // 头节点为 0，最后一跨结束时的节点索引就是跨数。
+                            int tailNodeIndex = sliderData.SpanCount;
                             if (AudioManager.Instance != null)
                                 AudioManager.Instance.PlaySliderNodeSound(
                                     sliderData,

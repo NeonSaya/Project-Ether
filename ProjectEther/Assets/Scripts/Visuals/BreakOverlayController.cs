@@ -73,6 +73,7 @@ namespace OsuVR
             // 暂停保留画面并冻结动画；开局缓冲、停止与结算不是谱面休息。
             if (
                 gameManager == null
+                || gameManager.IsInOutro
                 || gameManager.isGameEnded
                 || (!gameManager.isPlaying && !gameManager.IsPaused)
             )
