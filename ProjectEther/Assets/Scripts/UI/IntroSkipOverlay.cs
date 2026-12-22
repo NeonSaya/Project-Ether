@@ -28,7 +28,6 @@ namespace OsuVR
         private FeatheredShadowGraphic backing;
         private Image buttonFace;
         private Material labelOutline;
-        private Material iconOutline;
         private RectTransform content;
         private RectTransform progress;
         private Button skipButton;
@@ -68,8 +67,6 @@ namespace OsuVR
         {
             if (labelOutline != null)
                 Destroy(labelOutline);
-            if (iconOutline != null)
-                Destroy(iconOutline);
         }
 
         private void Update()
@@ -268,13 +265,7 @@ namespace OsuVR
             label.fontSizeMax = 34f;
             label.color = MainMenuStyle.Foreground;
             labelOutline = GameplayUiStyle.OutlineHint(label);
-            var icon = CreateText(buttonRect, 30f, new Vector2(52f, 54f), new Vector2(152f, 14f));
-            icon.richText = false;
-            icon.font = MainMenuStyle.DisplayFont ?? icon.font;
-            icon.fontStyle = FontStyles.Normal;
-            icon.text = ">>";
-            icon.color = MainMenuStyle.Cyan;
-            iconOutline = GameplayUiStyle.OutlineHint(icon);
+            MenuControlIcon.Create(buttonRect, MenuSymbol.Skip, MainMenuStyle.Cyan, 38f, 152f, 14f);
 
             var accent = UILayoutHelper.CreatePanel(
                 buttonRect,

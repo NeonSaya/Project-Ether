@@ -32,8 +32,8 @@ namespace OsuVR
         private RectTransform progressBar;
         private TextMeshProUGUI remainingText;
         private TextMeshProUGUI accuracyText;
-        private TextMeshProUGUI leftArrow;
-        private TextMeshProUGUI rightArrow;
+        private MenuControlIcon leftArrow;
+        private MenuControlIcon rightArrow;
         private HUDFollower follower;
         private bool hasAlignedHeight;
         private int lastRemainingSeconds = -1;
@@ -159,7 +159,9 @@ namespace OsuVR
             float arrowX = 360f + 12f * (1f - attention) + 24f * slide;
             leftArrow.rectTransform.anchoredPosition = new Vector2(-arrowX, -18f);
             rightArrow.rectTransform.anchoredPosition = new Vector2(arrowX, -18f);
-            leftArrow.alpha = rightArrow.alpha = 0.45f + 0.3f * attention;
+            float alpha = 0.45f + 0.3f * attention;
+            leftArrow.canvasRenderer.SetAlpha(alpha);
+            rightArrow.canvasRenderer.SetAlpha(alpha);
 
             UpdateAccuracy();
         }
@@ -239,18 +241,22 @@ namespace OsuVR
             remainingText.color = MainMenuStyle.Foreground;
             remainingText.rectTransform.anchoredPosition = new Vector2(0f, 44f);
 
-            leftArrow = CreateText(46f, 80f);
+            leftArrow = MenuControlIcon.Create(
+                content,
+                MenuSymbol.Down,
+                MainMenuStyle.Foreground,
+                42
+            );
             leftArrow.name = "LeftAttentionArrow";
-            leftArrow.fontStyle = FontStyles.Bold;
-            leftArrow.text = ">";
-            leftArrow.richText = false;
-            leftArrow.rectTransform.sizeDelta = new Vector2(70f, 80f);
-            rightArrow = CreateText(46f, 80f);
+            leftArrow.rectTransform.localRotation = Quaternion.Euler(0, 0, 90);
+            rightArrow = MenuControlIcon.Create(
+                content,
+                MenuSymbol.Down,
+                MainMenuStyle.Foreground,
+                42
+            );
             rightArrow.name = "RightAttentionArrow";
-            rightArrow.fontStyle = FontStyles.Bold;
-            rightArrow.text = "<";
-            rightArrow.richText = false;
-            rightArrow.rectTransform.sizeDelta = new Vector2(70f, 80f);
+            rightArrow.rectTransform.localRotation = Quaternion.Euler(0, 0, -90);
 
             progressBar = UILayoutHelper.CreatePanel(
                 content,

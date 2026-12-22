@@ -99,6 +99,9 @@ namespace OsuVR
         private Coroutine animationRoutine;
         private ResultScreenView resultView;
         private Vector3 rankRestScale = Vector3.one;
+        private const float AdvanceDelay = 5f;
+        private float remaining;
+        private bool suspended;
 
         // =========================================================
         // 生命周期
@@ -130,6 +133,7 @@ namespace OsuVR
 
         void OnDisable()
         {
+            CancelAdvance();
             LocalizationManager.OnLanguageChanged -= OnLanguageChanged;
             if (animationRoutine == null)
                 return;
@@ -169,6 +173,7 @@ namespace OsuVR
 
         private void OnLanguageChanged()
         {
+            resultView?.UpdateAdvance(remaining, AdvanceDelay, true);
             if (currentResult != null)
             {
                 SetSongInfo(currentResult);
@@ -267,6 +272,10 @@ namespace OsuVR
             if (animationRoutine != null)
                 StopCoroutine(animationRoutine);
             currentResult = result;
+            var next = GameContext.Instance?.NextSong();
+            remaining = resultView != null && result.isAutoPlay && next != null ? AdvanceDelay : 0f;
+            resultView?.ShowNext(next, PlayNext, CancelAdvance);
+            resultView?.UpdateAdvance(remaining, AdvanceDelay, true);
             animationRoutine = StartCoroutine(ShowResultCoroutine(result));
         }
 
@@ -729,9 +738,55 @@ namespace OsuVR
         // 按钮事件
         // =========================================================
 
-        /// <summary>
-        /// 重试按钮点击：停止音乐，重新游玩同一张谱面
-        /// </summary>
+        private void OnApplicationPause(bool paused) => suspended = paused;
+
+        // 转场黑幕退去后再计时，应用失焦或暂停期间保留取消时间。
+        private void LateUpdate()
+        {
+            if (
+                remaining <= 0
+                || suspended
+                || IsSceneTransitioning()
+                || (!Application.isFocused && !Application.isBatchMode)
+                || resultPanel == null
+                || !resultPanel.activeInHierarchy
+            )
+                return;
+            remaining = Mathf.Max(0f, remaining - Mathf.Min(Time.unscaledDeltaTime, .25f));
+            if (remaining <= 0f)
+                PlayNext();
+            else
+                resultView.UpdateAdvance(remaining, AdvanceDelay);
+        }
+
+        private void CancelAdvance()
+        {
+            if (remaining <= 0)
+                return;
+            remaining = 0;
+            resultView?.UpdateAdvance(0, AdvanceDelay);
+        }
+
+        private void PlayNext()
+        {
+            var context = GameContext.Instance;
+            var transition = VRSceneTransitionManager.Instance;
+            if (context == null || transition == null || transition.IsTransitioning)
+                return;
+            remaining = 0f;
+            var next = context.NextSong();
+            if (next == null)
+            {
+                resultView?.ShowNext(null, null, null);
+                return;
+            }
+            MenuSounds.Play(MenuCue.Confirm, "Result/Next");
+            MusicManager.Instance?.StopAndDestroy();
+            context.SelectForPlay(next);
+            transition.TransitionToScene(context.GameSceneName);
+        }
+
+        /// <summary>重试按钮点击：停止音乐，重新游玩同一张谱面。</summary>
         private void OnRetryClicked()
         {
             if (IsSceneTransitioning())

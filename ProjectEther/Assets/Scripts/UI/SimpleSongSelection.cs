@@ -71,6 +71,14 @@ namespace OsuVR
         private bool selectionHiddenByQuery;
         private SongFavoritesStore favoritesStore;
         private SongHistoryStore historyStore;
+        private SongPlaylistStore playlistStore;
+        internal SongPlaylistStore Playlists => playlistStore ??= SongPlaylistStore.Open();
+        internal bool InPlaylist =>
+            GameContext.Instance != null && GameContext.Instance.PlaylistName != null;
+        internal int PlaylistIndex =>
+            InPlaylist ? Playlists.IndexOf(GameContext.Instance.PlaylistName) : -1;
+        internal int PlaylistItem => InPlaylist ? visibleSets.IndexOf(selectedSet) : -1;
+        internal BeatmapMetadata SelectedMap => selectedDifficulty;
         private SongHistoryStore History => historyStore ??= SongHistoryStore.Open();
         private SongSelectionView libraryView;
         private bool refreshQueryOnEnable;
@@ -225,7 +233,15 @@ namespace OsuVR
         private void OnSongListScrolled(Vector2 position)
         {
             if (songListInitialized && !restoringScrollPosition && GameContext.Instance != null)
-                GameContext.Instance.SongSelectionScrollPosition = Mathf.Clamp01(position.y);
+                SaveScroll(position.y);
+        }
+
+        private void SaveScroll(float value)
+        {
+            if (InPlaylist)
+                GameContext.Instance.PlaylistScroll = Mathf.Clamp01(value);
+            else
+                GameContext.Instance.SongSelectionScrollPosition = Mathf.Clamp01(value);
         }
 
         private void SaveSongSelectionState()
@@ -234,15 +250,15 @@ namespace OsuVR
                 return;
 
             var context = GameContext.Instance;
-            if (!selectionHiddenByQuery)
+            if (InPlaylist)
+                context.PlaylistMap = selectedSet?.Difficulties[0].OsuFilePath;
+            else if (!selectionHiddenByQuery)
             {
                 context.SongSelectionBeatmapPath = selectedDifficulty?.OsuFilePath;
                 context.SongSelectionFolderPath = selectedSet?.FolderPath;
             }
             if (!restoringScrollPosition && cachedScrollRect != null)
-                context.SongSelectionScrollPosition = Mathf.Clamp01(
-                    cachedScrollRect.verticalNormalizedPosition
-                );
+                SaveScroll(cachedScrollRect.verticalNormalizedPosition);
         }
 
         private void PlaySelectedPreview()
@@ -451,10 +467,16 @@ namespace OsuVR
         private void RenderLibrary(bool resetScroll, bool closeMods, bool preferLastPlayed = false)
         {
             var context = GameContext.Instance;
+            int listIndex = PlaylistIndex;
+            if (listIndex < 0)
+                context.PlaylistName = null;
             string beatmapPath = context.SongSelectionBeatmapPath;
             string folderPath = context.SongSelectionFolderPath;
-            pendingScrollPosition = resetScroll ? 1f : context.SongSelectionScrollPosition;
-            context.SongSelectionScrollPosition = pendingScrollPosition;
+            pendingScrollPosition =
+                resetScroll ? 1f
+                : InPlaylist ? context.PlaylistScroll
+                : context.SongSelectionScrollPosition;
+            SaveScroll(pendingScrollPosition);
             restoringScrollPosition = true;
             if (resetScroll)
                 revealSelectedRow = false;
@@ -493,8 +515,15 @@ namespace OsuVR
                 SettingsManager.Instance != null
                 && SettingsManager.Instance.Settings != null
                 && SettingsManager.Instance.Settings.displayOriginalLanguage;
-            var catalog = LibraryQuery.RecentOnly ? History.InPlayOrder(beatmapSets) : beatmapSets;
-            visibleSets = LibraryQuery.Apply(catalog, IsFavorite, originalLanguage);
+            if (InPlaylist)
+                visibleSets = Playlists.Rows(listIndex, beatmapSets);
+            else
+            {
+                var catalog = LibraryQuery.RecentOnly
+                    ? History.InPlayOrder(beatmapSets)
+                    : beatmapSets;
+                visibleSets = LibraryQuery.Apply(catalog, IsFavorite, originalLanguage);
+            }
 
             if (beatmapSets.Count == 0)
             {
@@ -522,6 +551,8 @@ namespace OsuVR
                         () => ToggleFavorite(set.FolderPath),
                         titleText != null ? titleText.font : null
                     );
+                    if (InPlaylist)
+                        view.ShowPlaylistPosition(songItemViews.Count + 1, set.Missing);
                     songItemViews.Add(view);
                 }
                 else
@@ -531,6 +562,21 @@ namespace OsuVR
             }
 
             libraryView?.RefreshLibrary(visibleSets.Count, beatmapSets.Count);
+            if (InPlaylist)
+            {
+                var row =
+                    visibleSets.Find(set => set.Difficulties[0].OsuFilePath == context.PlaylistMap)
+                    ?? visibleSets.Find(set => !set.Missing)
+                    ?? (visibleSets.Count == 0 ? null : visibleSets[0]);
+                if (row != null)
+                {
+                    SelectBeatmap(row, row.Difficulties[0], false, closeMods);
+                    revealSelectedRow = true;
+                }
+                else
+                    ClearSelection();
+                return;
+            }
             foreach (var set in visibleSets)
             {
                 var difficulty = set.Difficulties.Find(diff => diff.OsuFilePath == beatmapPath);
@@ -557,6 +603,43 @@ namespace OsuVR
             selectionHiddenByQuery = remembered != null;
             ClearSelection();
             SaveSongSelectionState();
+        }
+
+        internal void PlaylistAdded() =>
+            ShowToast(LocalizationManager.GetText("ui_playlist_added"));
+
+        internal void OpenPlaylist(int index)
+        {
+            if (!InPlaylist)
+                CommitPendingSearch();
+            SaveSongSelectionState();
+            var context = GameContext.Instance;
+            context.PlaylistName = index < 0 ? null : Playlists.Lists[index].Name;
+            context.PlaylistMap = null;
+            context.PlaylistScroll = 1f;
+            RenderLibrary(false, true);
+        }
+
+        internal void ReloadPlaylist(int index, int nextItem = -1)
+        {
+            var context = GameContext.Instance;
+            context.PlaylistName = Playlists.Lists[index].Name;
+            if (nextItem >= 0)
+                context.PlaylistMap = Playlists.MapPath(index, nextItem);
+            RenderLibrary(false, false);
+        }
+
+        internal IReadOnlyList<BeatmapSet> PlaylistRows => visibleSets;
+
+        internal void MovePlaylistItem(int offset)
+        {
+            int from = PlaylistItem;
+            if (from < 0 || (uint)(from + offset) >= visibleSets.Count)
+                return;
+            if (Playlists.MoveMap(PlaylistIndex, from, from + offset))
+                ReloadPlaylist(PlaylistIndex, from + offset);
+            else
+                ShowToast(LocalizationManager.GetText("ui_playlist_error"));
         }
 
         public void SetSearch(string value)
@@ -652,6 +735,14 @@ namespace OsuVR
             ApplyLibraryQuery(true);
         }
 
+        public void SetMediaFilters(bool storyboard, bool video)
+        {
+            CommitPendingSearch();
+            LibraryQuery.WithStoryboard = storyboard;
+            LibraryQuery.WithVideo = video;
+            ApplyLibraryQuery(true);
+        }
+
         public void ClearLibraryFilters()
         {
             libraryView?.TakePendingSearch();
@@ -678,7 +769,7 @@ namespace OsuVR
                 Favorites.IsFavorite(folderPath) ? MenuCue.Select : MenuCue.Deselect,
                 folderPath
             );
-            if (LibraryQuery.FavoritesOnly)
+            if (!InPlaylist && LibraryQuery.FavoritesOnly)
                 ApplyLibraryQuery(false);
             else
             {
@@ -690,7 +781,7 @@ namespace OsuVR
         }
 
         private BeatmapMetadata DefaultDifficulty(BeatmapSet set) =>
-            GameContext.Instance != null && LibraryQuery.RecentOnly
+            GameContext.Instance != null && !InPlaylist && LibraryQuery.RecentOnly
                 ? History.PreferredDifficulty(set)
                 : set.GetDefaultDifficulty();
 
@@ -707,6 +798,15 @@ namespace OsuVR
         )
         {
             selectionHiddenByQuery = false;
+            if (set.Missing)
+            {
+                ClearSelection();
+                selectedSet = set;
+                UpdateSelectionHighlight(set);
+                libraryView?.RefreshSelected(null);
+                SaveSongSelectionState();
+                return;
+            }
             selectedSet = set;
             selectedDifficulty = difficulty;
             PlaySelectedPreview();
@@ -780,7 +880,14 @@ namespace OsuVR
 
             foreach (var view in songItemViews)
             {
-                if (view.Metadata != null && view.Metadata.FolderPath == set.FolderPath)
+                if (
+                    view.Metadata != null
+                    && (
+                        InPlaylist
+                            ? view.Metadata == set.Difficulties[0]
+                            : view.Metadata.FolderPath == set.FolderPath
+                    )
+                )
                 {
                     view.SetSelected(true);
                     currentSelectedView = view;
@@ -1098,6 +1205,7 @@ namespace OsuVR
         void UpdateModDisplay()
         {
             EnsureGameContext();
+            libraryView?.RefreshPlayAction();
 
             var mods = GameContext.Instance.SelectedMods;
             var effects = new ModEffectsApplier(mods);
@@ -1224,6 +1332,14 @@ namespace OsuVR
 
         public void OnPlayButtonClicked()
         {
+            if (
+                VRSceneTransitionManager.Instance != null
+                && VRSceneTransitionManager.Instance.IsTransitioning
+            )
+            {
+                songPreviewPlayer?.StopPreview();
+                return;
+            }
             if (selectedDifficulty == null)
             {
                 ShowToast(LocalizationManager.GetText("ui_select_song_prompt"));
@@ -1236,12 +1352,17 @@ namespace OsuVR
 
             EnsureGameContext();
 
-            GameContext.Instance.SelectedBeatmapPath = selectedDifficulty.OsuFilePath;
-            GameContext.Instance.CurrentBeatmapPath = selectedDifficulty.OsuFilePath;
+            if (InPlaylist && !System.IO.File.Exists(selectedDifficulty.OsuFilePath))
+            {
+                ShowToast(LocalizationManager.GetText("ui_playlist_missing"));
+                RefreshSongList();
+                return;
+            }
             SaveSongSelectionState();
 
             if (Application.CanStreamedLevelBeLoaded(gameSceneName))
             {
+                GameContext.Instance.BeginSong(selectedDifficulty, InPlaylist ? visibleSets : null);
                 MenuSounds.Play(MenuCue.Confirm, "Song/Play");
                 if (songPreviewPlayer != null)
                     songPreviewPlayer.StopPreview();

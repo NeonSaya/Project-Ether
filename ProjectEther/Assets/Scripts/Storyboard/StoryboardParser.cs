@@ -113,7 +113,10 @@ namespace OsuVR.Storyboard
         /// <summary>
         /// 递归替换行中的 $variable 引用 (防循环引用)
         /// </summary>
-        static string SubstituteVariables(string line, Dictionary<string, string> variables)
+        internal static string SubstituteVariables(
+            string line,
+            Dictionary<string, string> variables
+        )
         {
             if (string.IsNullOrEmpty(line) || !line.Contains("$"))
                 return line;

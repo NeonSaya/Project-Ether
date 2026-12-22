@@ -20,6 +20,14 @@ namespace OsuVR
         private readonly CanvasGroup[] judgements = new CanvasGroup[4];
         private readonly CanvasGroup retryButton;
         private readonly CanvasGroup backButton;
+        private readonly RectTransform resultPanel;
+        private RectTransform nextPanel;
+        private TextMeshProUGUI nextTitle;
+        private TextMeshProUGUI nextLabel;
+        private Button nextButton;
+        private Button cancelButton;
+        private RectTransform timer;
+        private int shownSeconds = -1;
 
         internal static ResultScreenView Build(ResultScreenController owner)
         {
@@ -30,6 +38,7 @@ namespace OsuVR
 
         private ResultScreenView(ResultScreenController owner, RectTransform panel)
         {
+            resultPanel = panel;
             // 保留原有 85% 展示比例，入场时画布尺寸固定。
             panel.localScale *= 0.85f;
             var image = panel.GetComponent<Image>();
@@ -157,6 +166,91 @@ namespace OsuVR
             }
             retryButton = Button(owner.buttonRetry, "ui_retry", 56, 300, retry: true);
             backButton = Button(owner.buttonBackToMenu, "ui_song_select", 372, 316, retry: false);
+        }
+
+        internal void ShowNext(
+            BeatmapMetadata map,
+            UnityEngine.Events.UnityAction play,
+            UnityEngine.Events.UnityAction cancel
+        )
+        {
+            if (map == null)
+            {
+                if (nextPanel != null)
+                    nextPanel.gameObject.SetActive(false);
+                return;
+            }
+            if (nextPanel == null)
+            {
+                nextPanel = MenuPageStyle.Rect(resultPanel, "NextSongPanel", 710, 452, 434, 115);
+                var strip = MenuPageStyle.Rect(nextPanel, "NextSongStrip", 0, 0, 434, 47);
+                SongSelectionStyle.Fill(strip, new Color32(18, 15, 27, 182));
+                nextTitle = SongSelectionStyle.Label(
+                    strip,
+                    "NextSongTitle",
+                    MenuPageStyle.Font,
+                    16
+                );
+                SongSelectionStyle.Place(nextTitle.rectTransform, 14, 0, 406, 47);
+                nextButton = SongSelectionStyle.Button(
+                    nextPanel,
+                    "PlaylistNext",
+                    "",
+                    MenuPageStyle.Font,
+                    play,
+                    0,
+                    57,
+                    434,
+                    58,
+                    20,
+                    MenuCue.None
+                );
+                nextLabel = nextButton.GetComponentInChildren<TextMeshProUGUI>(true);
+                MenuPageStyle.Stretch(nextLabel.rectTransform);
+                MainMenuStyle.StyleAction(
+                    nextButton,
+                    MainMenuStyle.SelectedSurface,
+                    MainMenuStyle.Cyan
+                );
+                cancelButton = SongSelectionStyle.Button(
+                    nextPanel,
+                    "CancelAutoNext",
+                    "",
+                    MenuPageStyle.Font,
+                    cancel,
+                    260,
+                    57,
+                    174,
+                    58,
+                    17,
+                    MenuCue.Back
+                );
+                cancelButton
+                    .GetComponentInChildren<TextMeshProUGUI>(true)
+                    .gameObject.AddComponent<LocalizedText>()
+                    .SetKey("ui_playlist_cancel_auto");
+                timer = MenuPageStyle.Rect(strip, "AdvanceTime", 0, 45, 434, 2);
+                SongSelectionStyle.Fill(timer, MainMenuStyle.Cyan);
+            }
+            bool original = SettingsManager.Instance?.Settings?.displayOriginalLanguage ?? false;
+            nextTitle.text = $"{map.GetDisplayTitle(original)}   /   {map.Version}";
+            nextPanel.gameObject.SetActive(true);
+        }
+
+        internal void UpdateAdvance(float remaining, float duration, bool force = false)
+        {
+            if (nextPanel == null || !nextPanel.gameObject.activeSelf)
+                return;
+            int seconds = Mathf.CeilToInt(remaining);
+            timer.localScale = new Vector3(remaining / duration, 1f, 1f);
+            if (!force && shownSeconds == seconds)
+                return;
+            shownSeconds = seconds;
+            bool auto = seconds > 0;
+            cancelButton.gameObject.SetActive(auto);
+            ((RectTransform)nextButton.transform).sizeDelta = new Vector2(auto ? 248 : 434, 58);
+            nextLabel.text =
+                LocalizationManager.GetText("ui_playlist_next") + (auto ? $"   ·   {seconds}" : "");
         }
 
         internal void SetOpening(float title, float seam, float score, float retry, float back)
