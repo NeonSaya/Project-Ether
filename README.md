@@ -160,9 +160,9 @@ Android 构建已配置为使用自定义签名：keystore 放在 Unity 的用�
 
 游戏的场景流转顺序非常清晰：
 1. `MainMenuScene` (主界面): 调整语言、画面亮度，最重要的是可以在这里根据你的 VR 串流情况微调音频延迟。
-2. `SongSelectScene` (选歌界面): 射线上下滑动列表，曲库只列出 osu! Standard 难度；右侧面板可开启 AutoPlay 看神仙打架，或开启其他高难 Mod。
+2. `SongSelectScene` (选歌界面) — 曲库只列出 osu! Standard 难度。可以搜索、筛选、翻看收藏和最近游玩，也可以随机选一首试听。选好难度后，在右侧开启 AutoPlay 看演示，或搭配其他 Mod 自己上场。
 3. `GameScene` (演奏核心): 想休息一下？按左手柄的 `X` 或右手柄的 `A` 打开暂停面板。再按一次，倒计时三秒后继续。手柄上的 `Menu` / `Options`（设备支持时）和键盘 `Esc` 也能暂停和继续。
-4. `ResultScene` (结算大厅): 看看你的高光时刻，统计图表会告诉你哪里打早了、哪里打晚了，最终拿走属于你的 S 评价。
+4. `ResultScene` (结算大厅) — 查看评级、分数、准确率、最大连击和各档判定次数。想再来一遍就点重试，也可以回到选歌页换首歌。
 
 **独创的 Relax 交互机制诀窍**：
 * 整个打歌过程中，**你完全不需要按下手柄上的任何物理按键**（仅在菜单点选时需要扣动扳机 Trigger）。
@@ -196,61 +196,45 @@ A: 我们的 SB 引擎参考了 osu!lazer 和 storybrew 的开源实现，力求
 
 ## 📅 未来开发蓝图 (To-Do List)
 
-目前的 UI、特效以及全局背景仍处于“毛坯房”阶段。在基础打歌玩法已经定型的前提下，我们未来的重心将完全转向**视听演出的极致 VR 化**与**多端适配**。为了让庞大的愿景落地，我们把开发计划拆解成了以下可行的小步目标：
+我们希望你戴上头显，既能亲手打完一首歌，也能坐下来，从前奏看到片尾。
+
+> 只给正式发布的功能打勾。「待发布」表示已合入源码，尚未发版。
 
 ### 阶段一：视觉特效重构与画面张力提升
-- [x] **URP 后期管线基础配置**: 已完成 URP High Fidelity 渲染管线配置（HDR, MSAA 4x, 4096 阴影分辨率），启用 Bloom 泛光与 Vignette 暗角；Tonemapping 当前档位是 Neutral，更进一步的 ACES 调色已列入候选。
-- [x] **物件渐入动画**: 游玩物件（音符、滑条等）已实现淡入与淡出效果，提升视觉流畅度与沉浸感；这里的范围是演出物件，不包括场景里的所有对象。
-- [x] **打击反馈大换血**: 已实现纯代码驱动的高性能粒子特效系统 (`CodeOnlyVFX`)，支持对象池复用与 HDR 高亮爆发效果。
-- [x] **精细化判定表现**: 已实现判定可视化器 (`JudgementVisualizer`)，为 300/100/50/Miss 四种判定结果配置独立颜色编码与弹出渐隐动画。
-- [x] **后期处理深度定制**: 目前保持现状。`X-PostProcessing-Library` 只作为效果与参数的参考——它面向 Editor、跑在旧版 PPv2 栈上；将来需要新的后处理时，按 URP 管线自行实现，不整体搬入第三方滤镜包。
+- [x] **画面与判定** — URP 泛光与暗角、音符淡入淡出、击打粒子和四档判定动画。
+- [ ] **转盘缩圈与震动（待发布）** — 半透明圆面向中心收拢，指环和进度浮在上层。哪只手带动转盘，哪只手就有持续震动。
 
-### 阶段二：数据驱动的音频可视化舞台 (Audio $\rightarrow$ Visual) — 🟢 视听闭环已达成
-这是本项目的杀手锏。核心逻辑：`音频数据化 (FFT 快速傅里叶变换) -> 数据流全面驱动视觉 (Shader 参数 & 粒子速率)`。
-- [x] **精准音频频段捕获**: 接入 Keijiro 的 `Lasp`，实时获取低延迟的多频段 FFT 音频数据流。（`#if LASP` 宏已在 Standalone 启用，要真正吃到系统捕获还需在场景里配置分析组件）
-- [x] **建立全局视觉通道**: 引入 VRChat 社区的 `AudioLink`，通过反射式集成建立音频数据控制全局 Shader 材质变幻与环境光照的基础通道。
-- [x] **128 点频谱可视化**。`EtherealEnvironment` 读取 AudioLink DFT，缺少信号时回退到低、中、高三频段。默认打歌舞台把频谱铺在直线灯带和双弧灯槽上。
-- [x] **BPM 精准同步与 Kiai 检测**: 实现基于谱面 BPM 的精准节拍同步（二分查找 TimingPoints），解析并响应 Kiai 时段，让 Kiai 时光影爆发更具冲击力。
-- [x] **代码驱动环境粒子**: 实现纯代码运算的环境粒子系统（11 层粒子），为后续 GPU 粒子方案提供低配兜底。
-- [x] **URP 材质全面清洗**: 将工程中所有 `Shader.Find("Standard")` 替换为 `Universal Render Pipeline/Lit`，统一 `_Color` → `_BaseColor` 属性名，地板材质配置为深邃空灵镜面效果 (高 Metallic/Smoothness + 微弱 Emission)。
-- [x] **立体舞台与击打灯光**。Blender 制作的侧台与双弧共用原有四档画质。中、高、超高档分别启用 2、4、6 盏实时灯，高、超高档接入 `Effekseer`。
-- [x] **环形大厅**。主菜单、手柄展台、选歌、设置、制作人员与结算共用星空和暗镜面地台。两翼的 16 段灯槽读取试听音频，四档都有环绕星尘，高、超高档另有持续升起的光尘和评级时的粒子喷发。
-- [ ] **继续拓展大型动态舞台**，探索随音乐编排的 MMD 风格演出。
+### 阶段二：数据驱动的音频可视化舞台 (Audio $\rightarrow$ Visual)
+- [x] **打歌舞台** — 128 点频谱沿直线灯带和双弧展开。实时灯光和 Effekseer 粒子按画质档位启用，响应节拍、击打和 Kiai。
+- [x] **环形大厅** — 从主菜单到结算共用星空与暗镜面地台，试听点亮两翼，出成绩时灯光跟着评级换色。
+- [ ] **Storyboard 与舞台联动** — 让两侧灯光随片尾画面淡出，转场时沿外弧点亮少量光尘，留出中央读谱区。
+- [ ] **大型动态舞台** — 探索随音乐编排的 MMD 风格演出。
 
-### 阶段三：osu! 经典特性 VR 重塑 — 🟢 Storyboard 引擎已上线
-- [x] **Storyboard 全指令解析**: 完整支持 Sprite、Animation、Loop、Trigger 及 Fade/Move/Scale/Rotate/Color/Parameter 全部指令。
-- [x] **GPU 实例化渲染**: 精灵不进场景层级，一次程序化实例绘制提交，Alpha Blend 与 Additive 双通道渲染。
-- [x] **多线程时间轴求值**: 参考 osu!lazer 与 storybrew 的命令评估逻辑，时间轴求值与矩阵计算交给 Burst Job；主线程负责批次组织与绘制提交。
-- [x] **视频背景播放**: 支持 `.mp4` / `.webm` / `.mov` 视频作为背景，通过 `VideoPlayer` + `Graphics.Blit` 渲染到全息幕布；遇到 `.avi` 等格式会优雅跳过并回退背景图。Android 视频播放已验证可用，更多编码与设备的验证正按实际环境持续推进。
-- [x] **三层合成渲染**: 背景图 / 视频 / SB 三层独立合成，SB Background 层可自动替代谱面背景图，设置面板统一控制全局亮度与透明度。
-- [x] **重试与触发局态**: 暂停菜单 Retry 会清空触发链、待处理触发与视频同步状态，无需重新解码纹理；已撤销的触发记录会在渲染前稳定回收。
-- [x] **有效触发历史的长期上界**: 目前保持现状。触发记录会随命中持续累积，不过在正常游玩长度下增长可以忽略；将来在长谱面上观察到卡顿或内存增长时，再处理裁剪。
-- [ ] **Effekseer 特效演出**: 利用 `Effekseer` 制作与 Storyboard 联动的华丽粒子特效。
+### 阶段三：osu! 经典特性 VR 重塑
+- [x] **Storyboard 与视频** — 支持独立的 `.osb` 和 `.osu` 里的内联动画。背景图、视频与 Storyboard 合成后统一调节亮度和透明度。
+- [ ] **跳过尾奏（待发布）** — 结算会等到 Storyboard 最后一个可播放的事件，纯视频不会延长等待。点「跳过尾奏」后，音乐在结算页继续播放。
+- [ ] **谱面音效（待发布）** — 支持 Storyboard 定时 `Sample` 和物件自定义击打音。击打音文件缺失时回退到皮肤音效。
 
-> **关于 Storyboard 还原度：** 本引擎参考 osu!lazer 与 storybrew 的开源实现，在 Unity URP 管线下尽可能还原 osu! 原版 Storyboard 的视觉风格与合成逻辑。受引擎架构差异影响，极少数场景会与原版存在像素级出入，但绝大多数谱面都能获得贴合原版的观赏体验。我们将持续对齐上游更新，逐步提升还原精度。
+### 阶段四：多平台设备全面适配 (PC / Quest / Pico)
+- [x] **双平台构建** — 支持 Windows PC VR 和 Android 一体机。PC 可将 `.osz` 放入 Songs 目录，一体机可用系统文件选择器导入。
+- [ ] **真机验证** — 逐台检查手柄输入、震动、视频解码、音画同步和长时间游玩的帧时间。
 
-### 阶段四：多平台设备全面适配 (PC / Quest / Pico) — 🟢 双平台构建已打通
-- [x] **跨平台文件系统**: 所有文件 I/O 统一使用 `Application.persistentDataPath`，支持 .osz 拖放导入 (PC) 与 Android 原生文件选择器。
-- [x] **Android 图形 API**: 按 Vulkan 优先 + IL2CPP + ARM64 配置，ComputeBuffer / GPU Instancing 走这条路径；具体设备上的驱动差异将随实测逐一适配。
-- [x] **Shader 反剔除**: Dummy Material 资源偷渡法 + Always Included Shaders 双重保护，确保自定义 Shader 不被构建剔除。
-- [x] **OpenXR 双平台**: PC (OpenXR) + Android (Oculus + OpenXR) 双 Loader 配置齐全；各机型的控制器映射正逐台确认中，Android OpenXR 路径的控制器 Profile 也将在适配完成时开启。
-- [ ] **国产设备专属调优**: 针对 Pico 4 等国内主流头显设备，适配专属的控制器高模显示与契合其振动马达特性的精准触觉反馈。
+### 阶段五：多线程全局优化
+- [x] **渲染与粒子** — Jobs 和 Burst 并行计算 Storyboard 时间轴、矩阵和环境粒子颜色。GPU 按绘制顺序分批渲染精灵实例。
+- [x] **音符与射线** — 用 `NativeArray` 存放音符时间，二分查找生成范围，双手射线复用命中缓冲区。
 
-### 阶段五：多线程全局优化 — 🟢 核心管线已上线
-- [x] **Storyboard 时间轴多线程化**: 时间轴求值与矩阵计算走 Burst 并行，结果写入 Persistent NativeArray；绘制前通过 `ComputeBuffer.SetData` 上传实例数据。
-- [x] **粒子颜色计算 Job 化**: `CodeDrivenAmbientParticles` 的 12000 粒子 HSV + 闪烁计算剥离至 Burst Job。
-- [x] **音符 SoA 扁平化**: `NativeArray<double>` spawnTimes / startTimes 由主线程填充，生成时用二分查找框定区间；架构保持轻量，`worldPositions` 数组与加载期 Burst 坐标预计算均在评估清单中按需引入。
-- [x] **二分搜索替代线性扫描**: `SpawnNotes` 中 O(log N) 上界查找替代 while 循环。
-- [x] **碰撞检测自定义化**: 目前保持现状。每只手每帧一次 `SphereCastNonAlloc`；实测在现有谱面规模下不构成瓶颈，等真的出现性能问题再换实现。
+### 阶段六：曲库与沉浸式播放
+- [x] **选歌与试听** — 支持搜索、排序、筛选、收藏、最近游玩和随机选歌，返回时保留浏览位置。
+- [ ] **媒体标识与筛选** — 按难度标出 Storyboard、视频和静态背景，方便挑选想看的演出。
+- [ ] **下一首与歌单** — 从结算页按当前列表顺序接着打，也可以自建歌单，开启 AutoPlay 连播。
+- [ ] **沉浸式观赏** — 隐藏分数、判定提示和音符，只留下音乐、谱师的画面和身边的舞台。
+- [ ] **本地成绩（构想）** — 按难度和 Mod 保存个人最佳与历史成绩，单独记录 AutoPlay 演示。
 
-### 阶段？？？：星河彼岸 — 🔭 远眺 Unity 6
+### 阶段？？？：星河彼岸 — 🔭 Unity 6
 
-> 这不是路线图上的必选项，更像一个放在远处的念想。从 Unity 2022 LTS 到 Unity 6，意味着 Render Graph、GPU Resident Drawer 等新一代渲染栈的全面就绪。我们有计划将 Project Ether 迁入新引擎，在保持现有风格与体验的前提下，走进下一个技术世代。启程之日尚未写进日历，但方向已经在星图上。
-
-- [ ] **引擎升级至 Unity 6**：从 Unity 2022.3.22f1 LTS 迁移，完成 API 适配、包依赖更新与废弃接口替换。动身前先在独立分支留下 Unity 2022 双平台构建、判定、媒体播放与帧时间的可复测基线，版本号也等验证通过后再定。
-- [ ] **URP Render Graph 适配**：把全息幕布、SB 实例化渲染与后处理逐步迁入 Render Graph。目前 SB 走的是图外 `Graphics.ExecuteCommandBuffer` + 自有 RT，全息幕布是 MeshRenderer 加材质——工作量远不止改几个 API 名，回退开销也将以实测数据说话。
-- [ ] **GPU Resident Drawer 与 STP**：GPU Resident Drawer 服务于符合条件的普通场景 MeshRenderer，Storyboard 的程序化实例绘制将继续走自己的专属通道；STP 的版本与 XR 支持单独评估——Unity 6.0 的兼容表中它标注为不支持，我们将等待合适的时机再让它与 MSAA 同台竞技。
-- [ ] **全链路回归与双平台验证**：升级后覆盖核心玩法判定、谱面解析、Storyboard 全指令渲染及 PC VR / Standalone VR 双平台构建，确保功能无退化、性能不低于当前基线。
+- [ ] **引擎迁移（测试中）** — [`unity6-beta`](https://github.com/NeonSaya/Project-Ether/tree/unity6-beta) 已能在 Unity 6 编辑器中游玩，URP 和 Effekseer 已启用 Render Graph。正式版仍使用 Unity 2022 LTS。
+- [ ] **渲染优化** — 评估将 Storyboard 合成移入 Render Graph 的收益，以及 GPU Resident Drawer 和 STP 在 VR 中的适用性。
+- [ ] **双平台回归** — 用同一批谱面在 PC VR 和一体机上对比 Unity 2022 和 Unity 6 的判定、媒体播放、画质和帧时间。
 
 ---
 

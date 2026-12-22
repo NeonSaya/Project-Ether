@@ -161,9 +161,9 @@ To ensure complete data flow and initialization, **you must always start your jo
 
 The scenes flow in this order:
 1. `MainMenuScene` (Main Interface): Adjust language, screen brightness, and most importantly, fine-tune audio latency based on your VR streaming situation.
-2. `SongSelectScene` (Song Selection): Ray scrolls through the list, which lists osu! Standard difficulties only; the right panel enables AutoPlay to watch pros play, or enables other high-difficulty Mods.
+2. `SongSelectScene` (Song Selection) — The library lists osu! Standard difficulties. Search, filter, browse Favorites or Recent, or pick a random song to preview. Choose a difficulty, then turn on AutoPlay to watch a demonstration or select other Mods and play it yourself.
 3. `GameScene` (Gameplay Core): Need a break? Press `X` on the left controller or `A` on the right to open the pause panel. Press again to resume after a three-second countdown. You can also use `Menu` or `Options` where supported, or `Esc` on the keyboard.
-4. `ResultScene` (Results Lobby): Review your highlight moments; the charts show where you hit early and where you hit late, and then you claim your well-deserved S rating.
+4. `ResultScene` (Results Lobby) — Check your grade, score, accuracy, max combo and judgement counts. Retry the beatmap or return to song selection.
 
 **Tips for the Relax interaction mechanism**:
 * Throughout the entire gameplay, **you never need to press any physical buttons on the controllers** (trigger pulling is only needed for menu selection).
@@ -197,61 +197,45 @@ A: Our SB engine references osu!lazer and storybrew's open-source implementation
 
 ## 🚀 To-Do List
 
-The current UI, effects, and global backgrounds are still in a "raw concrete" stage. With the core gameplay mechanics now established, our future focus will shift entirely to **ultimate VR audiovisual performance** and **multi-platform adaptation**. To bring this grand vision to life, we've broken down the development plan into the following achievable milestones:
+We want you to be able to play every note yourself or sit back and watch the performance from the first beat to the closing credits.
 
-### Phase 1: Visual Effects Refactoring & Visual Impact Enhancement
-- [x] **URP Post-Processing Pipeline Configuration**: Completed the URP High Fidelity configuration (HDR, MSAA 4x, 4096 shadow resolution) with Bloom and Vignette enabled; Tonemapping currently sits on Neutral, with ACES reserved as a future toggle.
-- [x] **Object Fade-In Animation**: Playable objects (notes, sliders and friends) have fade-in and fade-out effects for visual fluidity and immersion; the scope is performance objects, not every object in the scene.
-- [x] **Hit Feedback Overhaul**: Implemented a pure code-driven high-performance particle effects system (`CodeOnlyVFX`), supporting object pool reuse and HDR highlight burst effects.
-- [x] **Refined Judgement Visualization**: Implemented `JudgementVisualizer` with independent color coding and pop-up fade animations for 300/100/50/Miss judgement results.
-- [x] **Advanced Post-Processing Customization**: Keeping the current state for now. `X-PostProcessing-Library` stays a reference for effects and their parameters, since it is Editor-only and built on the legacy PPv2 stack; new post-processing gets written for URP directly instead of importing that pack.
+> Only released features get a check mark. “Awaiting release” means the code has been merged but hasn’t shipped yet.
 
-### Phase 2: Data-Driven Audio Visualization Stage (Audio $\rightarrow$ Visual) — 🟢 Audiovisual Loop Achieved
-This is the project's killer feature. Core logic: `Audio digitization (FFT) -> Data stream fully drives visuals (Shader parameters & particle velocity)`.
-- [x] **Precise Audio Band Capture**: Integrated Keijiro's `Lasp` for real-time, ultra-low-latency multi-band FFT audio data streaming. (The `#if LASP` macro is defined for Standalone, and system capture also needs an analyser component configured in the scene.)
-- [x] **Established Global Visual Channel**: Integrated VRChat community's powerful `AudioLink`, establishing a fundamental channel for audio data to control global Shader material transitions and ambient lighting through reflective integration.
-- [x] **128-point spectrum lighting**. `EtherealEnvironment` reads the AudioLink DFT and falls back to bass, mid and treble. The default gameplay stage maps the spectrum onto the floor rails and overhead arcs.
-- [x] **BPM Precise Sync & Kiai Detection**: Implemented precise beat synchronization based on beatmap BPM (binary search TimingPoints), parsing and responding to Kiai sections for more impactful light and shadow bursts during Kiai.
-- [x] **Code-Driven Environment Particles**: Implemented a pure code computation environment particle system (11 particle layers), providing a low-end fallback for future GPU particle solutions.
-- [x] **URP Material Full Cleanup**: Replaced all `Shader.Find("Standard")` with `Universal Render Pipeline/Lit`, unified `_Color` → `_BaseColor` property names, configured floor material for a deep, ethereal mirror effect (high Metallic/Smoothness + subtle Emission).
-- [x] **3D stage and hit lighting**. The side platforms and arcs modelled in Blender use the four existing graphics presets. Medium, High and Ultra use 2, 4 and 6 realtime lights respectively. High and Ultra also use `Effekseer`.
-- [x] **Circular hall**. The main menu, controller showcase, song library, settings, credits and results share a star field and dark reflective floor. Song previews drive 16 frequency bands on each side. All four presets show orbiting dust. High and Ultra add rising particles and a short burst when the grade appears.
-- [ ] **Expand the dynamic stage** with MMD-style performances choreographed to the music.
+### Phase 1: Visual Effects and Hit Feedback
+- [x] **Visuals and judgements** — URP bloom and vignette, note fades, hit particles and distinct animations for all four judgement results.
+- [ ] **Spinner countdown and haptics (Awaiting release)** — A translucent disc shrinks behind the cursor rings and progress indicator. Each hand feels sustained feedback as it contributes to the spin.
 
-### Phase 3: osu! Classic Features VR Revamp — 🟢 Storyboard Engine Live
-- [x] **Storyboard Full-Command Parsing**: Complete support for Sprite, Animation, Loop, Trigger and all Fade/Move/Scale/Rotate/Color/Parameter commands.
-- [x] **GPU Instanced Rendering**: Sprites stay out of the scene hierarchy and are submitted as instanced draws, with Alpha Blend and Additive dual-channel rendering.
-- [x] **Multithreaded Timeline Evaluation**: Referencing osu!lazer and storybrew's command evaluation logic, timeline evaluation and matrix computation run in Burst jobs; the main thread still organises batches and submits draws.
-- [x] **Video Background Playback**: Supports `.mp4` / `.webm` / `.mov` background video, rendered to the holographic screen via `VideoPlayer` + `Graphics.Blit`; unsupported extensions such as `.avi` are skipped and fall back to the background image. Android video playback verified working; more codecs and devices are still being validated on real hardware.
-- [x] **Three-Layer Compositing**: Background image / video / SB three-layer independent compositing, SB Background layer can automatically replace the beatmap background, settings panel controls global brightness and opacity uniformly.
-- [x] **Retry and Trigger State**: Retrying from the pause menu clears the trigger chains, pending triggers and video sync state without re-decoding textures, and revoked trigger records are reclaimed before rendering.
-- [x] **Long-Term Bound on Live Trigger History**: Keeping the current state for now. Trigger records accumulate as notes are hit, but the growth is negligible over a normal play session; pruning gets revisited if a long map ever stutters or shows memory growth on device.
-- [ ] **Effekseer Effect Sequences**: Use `Effekseer` to create spectacular particle effects linked with Storyboard.
+### Phase 2: Data-Driven Audio Visualization Stage (Audio $\rightarrow$ Visual)
+- [x] **Gameplay stage** — A 128-point spectrum runs along the floor lights and twin arcs. Higher graphics presets add realtime lighting and Effekseer particles that respond to the beat, hits and Kiai.
+- [x] **Circular hall** — The menus and results share a star field and a dark reflective floor. Previews light up both sides of the hall, and the colours change with your grade.
+- [ ] **Storyboard cues** — Dim the side lights as the outro fades. Let a few particles catch the light along the outer arc during transitions, keeping the centre clear for notes.
+- [ ] **Larger stage productions** — Explore MMD-style performances choreographed to the music.
 
-> **Regarding Storyboard Fidelity:** This engine references osu!lazer and storybrew's open-source implementations, restoring osu!'s original Storyboard visual style and compositing logic as faithfully as possible under Unity URP pipeline. Due to engine architecture differences, pixel-perfect consistency is not guaranteed, but for the vast majority of beatmaps, a viewing experience closely matching the original can be provided. We will continue to align with upstream updates, progressively improving restoration accuracy.
+### Phase 3: Classic osu! Features in VR
+- [x] **Storyboard and video** — Read `.osb` files and animations embedded in `.osu` files. Adjust brightness and opacity after combining the background, video and Storyboard.
+- [ ] **Skippable outros (Awaiting release)** — Results wait for the last playable Storyboard event. A video alone won’t delay results. Select “Skip Outro” to see your score while the music keeps playing.
+- [ ] **Beatmap sounds (Awaiting release)** — Play timed Storyboard `Sample` events and custom hit sounds for individual objects. Missing hit sound files fall back to the skin’s sounds.
 
-### Phase 4: Multi-Platform Device Adaptation (PC / Quest / Pico) — 🟢 Dual-Platform Build Ready
-- [x] **Cross-Platform File System**: All file I/O unified using `Application.persistentDataPath`, supporting .osz drag-and-drop import (PC) and Android native file picker.
-- [x] **Android Graphics API**: Configured around Vulkan priority + IL2CPP + ARM64, with ComputeBuffer / GPU Instancing riding that path; driver differences on individual devices are being ironed out through real hardware testing.
-- [x] **Shader Anti-Culling**: Dummy Material resource smuggling + Always Included Shaders dual protection, ensuring custom Shaders are not stripped from builds.
-- [x] **OpenXR Dual Platform**: PC (OpenXR) + Android (Oculus + OpenXR) dual Loader configuration is in place; per-device controller mapping continues to be verified, and controller profiles on the Android OpenXR path are slated for a future update.
-- [ ] **Pico and China-Market Headset Optimization**: Dedicated high-poly controller models and haptics tuned to the vibration motors of mainstream China-market headsets such as the Pico 4.
+### Phase 4: Platform Support (PC / Quest / Pico)
+- [x] **PC and standalone builds** — Import `.osz` files from the Songs folder on Windows PC VR or through the system file picker on standalone Android headsets.
+- [ ] **Headset testing** — Check controller input, haptics, video decoding, audio sync and frame times over extended play sessions on each device.
 
-### Phase 5: Global Multithreading Optimization — 🟢 Core Pipeline Live
-- [x] **Storyboard Timeline Multithreading**: Timeline evaluation and matrix computation are Burst-parallelized and written into Persistent NativeArrays; the draw path still calls `ComputeBuffer.SetData` to upload instance data.
-- [x] **Particle Color Calculation Job-ified**: `CodeDrivenAmbientParticles` 12000 particle HSV + flicker calculation offloaded to Burst Job.
-- [x] **Note SoA Flattening**: `NativeArray<double>` spawnTimes / startTimes are filled on the main thread, and spawning narrows the range with a binary search; Burst precomputation of note positions at load time stays on the evaluation list.
-- [x] **Binary Search Replaces Linear Scan**: `SpawnNotes` uses O(log N) upper bound search replacing while loops.
-- [x] **Custom Collision Detection**: Keeping the current state for now. Each hand fires one `SphereCastNonAlloc` per frame, which measurements show is not a bottleneck at current beatmap scales; the implementation changes only if a real performance problem appears.
+### Phase 5: Multithreading and Performance
+- [x] **Rendering and particles** — Jobs and Burst process the Storyboard timeline, matrices and ambient particle colours in parallel. GPU instancing draws sprites in batches that preserve draw order.
+- [x] **Notes and rays** — Store note times in `NativeArray` buffers, find the spawn range by binary search and reuse hit buffers for both controller rays.
 
-### Phase ???: Beyond the Stars — 🔭 Looking Toward Unity 6
+### Phase 6: Song Library and Immersive Playback
+- [x] **Song selection and previews** — Search, sort, filter, browse Favorites or Recent, or pick a random song. The library remembers your position when you return.
+- [ ] **Media labels and filters** — Show which difficulties have Storyboards, videos or static backgrounds and filter by media type.
+- [ ] **Next song and playlists** — Continue down the current list from the results screen, or build a playlist and turn on continuous AutoPlay.
+- [ ] **Immersive viewing** — Hide the score, judgements and notes to enjoy the music, the mapper’s visuals and the stage around you.
+- [ ] **Local scores (under consideration)** — Save personal bests and score history by difficulty and Mods, separate from AutoPlay demonstrations.
 
-> This is not a mandatory item on the roadmap, more like a distant aspiration. From Unity 2022 LTS to Unity 6 means the full readiness of next-generation rendering stacks like Render Graph and GPU Resident Drawer. We plan to migrate Project Ether to the new engine, maintaining the existing style and experience while stepping into the next technological generation. When exactly we'll embark is still being charted, but the direction is already on the star map.
+### Phase ???: Beyond the Stars — 🔭 Unity 6
 
-- [ ] **Engine Upgrade to Unity 6**: Migrate from Unity 2022.3.22f1 LTS, completing API adaptation, package dependency updates and deprecated API replacement. Before setting off, capture a reproducible Unity 2022 baseline for both platform builds, judgement, media playback and frame times on a separate branch, and settle the target version only after it passes.
-- [ ] **URP Render Graph Adaptation**: Move the holographic screen, SB instanced rendering and post-processing into Render Graph step by step. SB currently records its own RT work outside the graph through `Graphics.ExecuteCommandBuffer`, and the holographic screen is a MeshRenderer with shared materials, so this is far more than renaming a few APIs, and the first step is measuring whether there is real fallback overhead.
-- [ ] **GPU Resident Drawer & STP**: GPU Resident Drawer only helps eligible ordinary scene MeshRenderers — Storyboard draws through procedural instancing and will chart its own path. STP needs its own version and XR support assessment: the Unity 6.0 compatibility table marks it unsupported, so it stays on the watch list rather than the MSAA replacement slot.
-- [ ] **Full Pipeline Regression & Dual-Platform Verification**: After upgrade, cover core gameplay judgement, beatmap parsing, Storyboard full-command rendering, and PC VR / Standalone VR dual-platform builds, ensuring no functionality regression and performance no lower than current baseline.
+- [ ] **Engine migration (in testing)** — [`unity6-beta`](https://github.com/NeonSaya/Project-Ether/tree/unity6-beta) is playable in the Unity 6 editor with Render Graph enabled for URP and Effekseer. The public release still uses Unity 2022 LTS.
+- [ ] **Rendering** — Measure the benefits of moving Storyboard compositing into Render Graph and assess GPU Resident Drawer and STP for VR.
+- [ ] **Cross-platform testing** — Play the same beatmaps in Unity 2022 and Unity 6 on PC VR and standalone headsets to compare judgements, media playback, image quality and frame times.
 
 ---
 
