@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.IO;
 using UnityEngine;
 
 namespace OsuVR
@@ -44,6 +46,45 @@ namespace OsuVR
 
         /// <summary>本次运行的搜索、排序和筛选条件。</summary>
         public SongLibraryQuery SongSelectionQuery { get; } = new SongLibraryQuery();
+
+        // 歌单单独记住选中行与滚动位置，不覆盖曲库的搜索条件和返回书签。
+        internal string PlaylistName;
+        internal string PlaylistMap;
+        internal float PlaylistScroll = 1f;
+        private readonly List<BeatmapMetadata> playOrder = new List<BeatmapMetadata>();
+
+        // 仅从歌单启动时保存这一轮的播放顺序。重试留在当前难度，最近游玩不参与排序。
+        internal void BeginSong(BeatmapMetadata map, IReadOnlyList<BeatmapSet> playlist)
+        {
+            playOrder.Clear();
+            if (PlaylistName != null && playlist != null)
+                foreach (var row in playlist)
+                    if (!row.Missing)
+                        playOrder.Add(row.Difficulties[0]);
+            SelectForPlay(map);
+        }
+
+        internal BeatmapMetadata NextSong()
+        {
+            if (PlaylistName == null || playOrder.Count == 0)
+                return null;
+            int current = playOrder.FindIndex(map => map.OsuFilePath == CurrentBeatmapPath);
+            if (current < 0)
+                return null;
+            for (int i = current + 1; i < playOrder.Count; ++i)
+                if (File.Exists(playOrder[i].OsuFilePath))
+                    return playOrder[i];
+            return null;
+        }
+
+        internal void SelectForPlay(BeatmapMetadata map)
+        {
+            ClearResult();
+            ShouldRetry = false;
+            SelectedBeatmapPath = CurrentBeatmapPath = map.OsuFilePath;
+            if (PlaylistName != null)
+                PlaylistMap = map.OsuFilePath;
+        }
 
         // =========================================================
         // Mod 系统
@@ -145,6 +186,8 @@ namespace OsuVR
             UnityEngine.SceneManagement.LoadSceneMode mode
         )
         {
+            if (scene.name == SongSelectSceneName || scene.name == MenuSceneName)
+                playOrder.Clear();
             // 如果是重试，清除标记
             if (scene.name == GameSceneName && ShouldRetry)
             {

@@ -1081,14 +1081,13 @@ namespace OsuVR
                 return dropdownListClone.GetComponentInChildren<ScrollRect>();
 
             bool hasLibrary = cachedSongSelection != null && cachedSongSelection.isActiveAndEnabled;
-            // 排序、筛选和键盘本身没有滚动列表，打开时不滚动底层列表。
-            if (hasLibrary && cachedSongSelection.HasOpenLibraryOverlay)
-                return null;
-
             var hovered =
                 currentUIHoverObject != null
                     ? currentUIHoverObject.GetComponentInParent<ScrollRect>()
                     : null;
+            // 弹层只允许射线所指的歌单列表响应，不能穿过遮罩滚动曲库。
+            if (hasLibrary && cachedSongSelection.HasOpenLibraryOverlay)
+                return hovered == cachedSongSelection.PlaylistScroll ? hovered : null;
             if (hovered != null)
                 return hovered;
 

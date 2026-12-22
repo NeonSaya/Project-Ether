@@ -45,6 +45,8 @@ namespace OsuVR
         public bool FavoritesOnly;
         public bool RecentOnly;
         public bool OldestFirst;
+        public bool WithStoryboard;
+        public bool WithVideo;
         public SongBpmRange BpmRange;
         public SongLengthRange LengthRange;
         public SongApproachRange ApproachRange;
@@ -52,7 +54,9 @@ namespace OsuVR
         public bool HasAttributeFilters =>
             BpmRange != SongBpmRange.Any
             || LengthRange != SongLengthRange.Any
-            || ApproachRange != SongApproachRange.Any;
+            || ApproachRange != SongApproachRange.Any
+            || WithVideo
+            || WithStoryboard;
         public bool HasFilters =>
             !string.IsNullOrWhiteSpace(SearchText)
             || FavoritesOnly
@@ -64,6 +68,7 @@ namespace OsuVR
             SearchText = "";
             FavoritesOnly = false;
             RecentOnly = false;
+            WithStoryboard = WithVideo = false;
             BpmRange = SongBpmRange.Any;
             LengthRange = SongLengthRange.Any;
             ApproachRange = SongApproachRange.Any;
@@ -81,6 +86,13 @@ namespace OsuVR
             foreach (var source in catalog)
             {
                 if (FavoritesOnly && (isFavorite == null || !isFavorite(source.FolderPath)))
+                    continue;
+                // 媒体属于整套谱面，其余属性仍需由同一难度满足。
+                if (
+                    (WithVideo || WithStoryboard)
+                    && !(WithVideo && source.HasVideo)
+                    && !(WithStoryboard && source.HasStoryboard)
+                )
                     continue;
                 var visible = new BeatmapSet
                 {
@@ -151,9 +163,25 @@ namespace OsuVR
 
         private int Compare(BeatmapSet left, BeatmapSet right, bool originalLanguage)
         {
-            var a = left.GetDefaultDifficulty();
-            var b = right.GetDefaultDifficulty();
-            int primary = SortMode switch
+            int primary = CompareTracks(
+                left.GetDefaultDifficulty(),
+                right.GetDefaultDifficulty(),
+                SortMode,
+                originalLanguage
+            );
+            if (primary != 0)
+                return Descending ? -primary : primary;
+            return StringComparer.Ordinal.Compare(left.FolderPath, right.FolderPath);
+        }
+
+        internal static int CompareTracks(
+            BeatmapMetadata a,
+            BeatmapMetadata b,
+            SongSortMode mode,
+            bool originalLanguage
+        )
+        {
+            return mode switch
             {
                 SongSortMode.Artist => StringComparer.OrdinalIgnoreCase.Compare(
                     a.GetDisplayArtist(originalLanguage),
@@ -166,9 +194,6 @@ namespace OsuVR
                     b.GetDisplayTitle(originalLanguage)
                 ),
             };
-            if (primary != 0)
-                return Descending ? -primary : primary;
-            return StringComparer.Ordinal.Compare(left.FolderPath, right.FolderPath);
         }
 
         private static string Normalize(string text) =>

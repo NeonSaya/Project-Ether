@@ -19,9 +19,11 @@ namespace OsuVR
         private bool _isSelected = false;
         private bool hovered;
         private int difficultyCount;
+        private int playlistPosition;
+        private bool missing;
         private TextMeshProUGUI metadataText;
         private Button favoriteButton;
-        private TextMeshProUGUI favoriteText;
+        private MenuControlIcon favoriteIcon;
 
         private Image selectionMark;
 
@@ -155,7 +157,12 @@ namespace OsuVR
             MenuControlSound.Watch(favoriteButton, $"Favorite/{_metadata?.OsuFilePath}");
             favoriteRect.anchorMin = favoriteRect.anchorMax = new Vector2(1, 1);
             favoriteRect.anchoredPosition = new Vector2(-48, -24);
-            favoriteText = favoriteButton.GetComponentInChildren<TextMeshProUGUI>();
+            favoriteIcon = MenuControlIcon.Create(
+                favoriteButton.transform,
+                MenuSymbol.Favorite,
+                MainMenuStyle.Muted,
+                23
+            );
             var divider = SongSelectionStyle.Rect(transform, "Divider", 0, 91, 342, 1);
             divider.anchorMax = new Vector2(1, 1);
             divider.sizeDelta = new Vector2(0, 1);
@@ -189,10 +196,10 @@ namespace OsuVR
 
         public void SetFavorite(bool value)
         {
-            if (favoriteText == null)
+            if (favoriteIcon == null)
                 return;
-            favoriteText.text = value ? "★" : "☆";
-            favoriteText.color = value ? MainMenuStyle.Rose : MainMenuStyle.Muted;
+            favoriteIcon.SetSymbol(value ? MenuSymbol.Favorited : MenuSymbol.Favorite);
+            favoriteIcon.color = value ? MainMenuStyle.Rose : MainMenuStyle.Muted;
             MainMenuStyle.StyleButton(
                 favoriteButton,
                 value ? MainMenuStyle.RoseSurface : MainMenuStyle.Surface,
@@ -215,7 +222,18 @@ namespace OsuVR
                 titleText.text = _metadata.GetDisplayTitle(useOriginalLanguage);
             if (artistText)
                 artistText.text = _metadata.GetDisplayArtist(useOriginalLanguage);
-            if (metadataText != null)
+            if (metadataText != null && playlistPosition > 0)
+            {
+                metadataText.text =
+                    $"{playlistPosition:00}   /   "
+                    + (
+                        missing
+                            ? LocalizationManager.GetText("ui_playlist_missing")
+                            : _metadata.Version
+                    );
+                metadataText.color = missing ? MainMenuStyle.Rose : MainMenuStyle.Cyan;
+            }
+            else if (metadataText != null)
                 metadataText.text = string.Format(
                     LocalizationManager.GetText("ui_library_row_metadata"),
                     _metadata.BPM.ToString(
@@ -225,6 +243,14 @@ namespace OsuVR
                     _metadata.GetDisplayLength(),
                     difficultyCount
                 );
+        }
+
+        internal void ShowPlaylistPosition(int position, bool unavailable)
+        {
+            playlistPosition = position;
+            missing = unavailable;
+            favoriteButton.gameObject.SetActive(!missing);
+            RefreshDisplay();
         }
     }
 }

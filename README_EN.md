@@ -226,8 +226,8 @@ We want you to be able to play every note yourself or sit back and watch the per
 
 ### Phase 6: Song Library and Immersive Playback
 - [x] **Song selection and previews** — Search, sort, filter, browse Favorites or Recent, or pick a random song. The library remembers your position when you return.
-- [ ] **Media labels and filters** — Show which difficulties have Storyboards, videos or static backgrounds and filter by media type.
-- [ ] **Next song and playlists** — Continue down the current list from the results screen, or build a playlist and turn on continuous AutoPlay.
+- [ ] **Media filters** — Find beatmap sets with a Storyboard or video. Selecting both includes sets with either.
+- [ ] **Custom playlists** — Add and reorder individual difficulties. Only playlists offer Next Song on the results screen, keeping your Mods. AutoPlay continues after a five-second countdown you can cancel.
 - [ ] **Immersive viewing** — Hide the score, judgements and notes to enjoy the music, the mapper’s visuals and the stage around you.
 - [ ] **Local scores (under consideration)** — Save personal bests and score history by difficulty and Mods, separate from AutoPlay demonstrations.
 

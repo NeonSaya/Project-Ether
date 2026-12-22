@@ -1,4 +1,7 @@
+using System;
+using System.Collections.Generic;
 using System.IO;
+using OsuVR.Storyboard.Data;
 using UnityEngine;
 
 namespace OsuVR.Storyboard
@@ -21,6 +24,131 @@ namespace OsuVR.Storyboard
 
         /// <summary>Unity VideoPlayer 跨平台可解码的格式（Windows WMF / Android MediaCodec 均保证）</summary>
         static readonly string[] SupportedVideoExtensions = { ".mp4", ".webm", ".mov" };
+
+        internal static bool HasVideoFile(string folder, string name) =>
+            !string.IsNullOrEmpty(name)
+            && Array.Exists(
+                SupportedVideoExtensions,
+                ext => name.EndsWith(ext, StringComparison.OrdinalIgnoreCase)
+            )
+            && HasAsset(folder, name);
+
+        internal static bool IsVisual(string type) =>
+            type == "4"
+            || type == "6"
+            || type.Equals("Sprite", StringComparison.OrdinalIgnoreCase)
+            || type.Equals("Animation", StringComparison.OrdinalIgnoreCase);
+
+        private static string FindStoryboard(string folder)
+        {
+            string first = null;
+            foreach (string file in Directory.EnumerateFiles(folder))
+                if (
+                    file.EndsWith(".osb", StringComparison.OrdinalIgnoreCase)
+                    && (first == null || StringComparer.OrdinalIgnoreCase.Compare(file, first) < 0)
+                )
+                    first = file;
+            return first;
+        }
+
+        // 只在首次启用筛选时检查。找到一张可用图就退出，不解析整条演出时间轴。
+        internal static bool HasVisualStoryboard(BeatmapSet set)
+        {
+            try
+            {
+                var osb = FindStoryboard(set.FolderPath);
+                if (osb != null && ContainsVisual(set.FolderPath, osb, true))
+                    return true;
+                foreach (var map in set.Difficulties)
+                    if (
+                        map.HasInlineVisual
+                        && ContainsVisual(set.FolderPath, map.OsuFilePath, false)
+                    )
+                        return true;
+            }
+            catch (Exception ex)
+                when (ex is IOException
+                    || ex is UnauthorizedAccessException
+                    || ex is ArgumentException
+                )
+            {
+                Debug.LogWarning($"[MediaScanner] 无法检查故事板: {ex.Message}");
+            }
+            return false;
+        }
+
+        private static bool ContainsVisual(string folder, string path, bool shared)
+        {
+            var variables = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var missing = new HashSet<string>(StringComparer.Ordinal);
+            bool events = shared;
+            bool definitions = false;
+            foreach (string line in File.ReadLines(path))
+            {
+                if (line.Length == 0 || line[0] == ' ' || line[0] == '_' || line[0] == '/')
+                    continue;
+                if (line[0] == '[')
+                {
+                    definitions = line.Trim()
+                        .Equals("[Variables]", StringComparison.OrdinalIgnoreCase);
+                    events = line.Trim().Equals("[Events]", StringComparison.OrdinalIgnoreCase);
+                    continue;
+                }
+                if (definitions && line[0] == '$')
+                {
+                    int eq = line.IndexOf('=');
+                    if (eq > 1)
+                        variables[line.Substring(0, eq).Trim()] = line.Substring(eq + 1).Trim();
+                }
+                if (!events)
+                    continue;
+                string expanded = StoryboardParser.SubstituteVariables(line, variables);
+                int comma = expanded.IndexOf(',');
+                if (comma < 1 || !IsVisual(expanded.Substring(0, comma).Trim()))
+                    continue;
+                var parts = StoryboardParser.SplitCsv(expanded);
+                if (
+                    parts.Count < 6
+                    || (
+                        Enum.TryParse(parts[1].Trim(), true, out SBLayer layer)
+                        && layer == SBLayer.Fail
+                    )
+                )
+                    continue;
+                string name = parts[3].Trim().Trim('"');
+                string type = parts[0].Trim();
+                if (type == "6" || type.Equals("Animation", StringComparison.OrdinalIgnoreCase))
+                    name = SBStoryboardAnimation.FramePath(name, 0);
+                if (missing.Add(name) && HasAsset(folder, name))
+                    return true;
+            }
+            return false;
+        }
+
+        private static bool HasAsset(string folder, string name)
+        {
+            if (string.IsNullOrWhiteSpace(name) || string.IsNullOrEmpty(folder))
+                return false;
+            string path = name.Trim().Replace('\\', '/');
+            if (
+                path.StartsWith("/")
+                || path.Contains(':')
+                || Array.IndexOf(path.Split('/'), "..") >= 0
+            )
+                return false;
+            try
+            {
+                return File.Exists(StoryboardRenderer.ResolveStoryboardAssetPath(folder, path));
+            }
+            catch (System.Exception ex)
+                when (ex is IOException
+                    || ex is System.UnauthorizedAccessException
+                    || ex is System.ArgumentException
+                )
+            {
+                return false;
+            }
+        }
 
         /// <summary>
         /// 扫描谱面目录，检测可用的媒体资产
@@ -66,20 +194,11 @@ namespace OsuVR.Storyboard
             // 2. 扫描目录中的 .osb 文件
             try
             {
-                var files = new System.Collections.Generic.List<string>();
-                foreach (string file in Directory.GetFiles(folder))
-                    if (
-                        Path.GetExtension(file)
-                            .Equals(".osb", System.StringComparison.OrdinalIgnoreCase)
-                    )
-                        files.Add(file);
-                files.Sort(System.StringComparer.OrdinalIgnoreCase);
-                string[] osbFiles = files.ToArray();
-                if (osbFiles.Length > 0)
+                result.OsbPath = FindStoryboard(folder);
+                if (result.OsbPath != null)
                 {
                     result.HasStoryboard = true;
-                    result.OsbPath = osbFiles[0];
-                    Debug.Log($"[MediaScanner] 检测到 .osb: {Path.GetFileName(osbFiles[0])}");
+                    Debug.Log($"[MediaScanner] 检测到 .osb: {Path.GetFileName(result.OsbPath)}");
                 }
             }
             catch (System.Exception e)

@@ -19,6 +19,8 @@ namespace OsuVR
         public string Version;
         public string AudioFilename;
         public string BackgroundFilename;
+        public string VideoFilename;
+        public bool HasInlineVisual;
         public string FolderPath;
         public string OsuFilePath;
         public float BPM = 120f;
@@ -61,7 +63,16 @@ namespace OsuVR
         public string Artist;
         public string FolderPath;
         public string BackgroundPath;
+        internal bool Missing;
         public List<BeatmapMetadata> Difficulties = new List<BeatmapMetadata>();
+        private bool? hasVideo;
+        private bool? hasStoryboard;
+        internal bool HasStoryboard =>
+            hasStoryboard ??= Storyboard.MediaAssetScanner.HasVisualStoryboard(this);
+        internal bool HasVideo =>
+            hasVideo ??= Difficulties.Exists(map =>
+                Storyboard.MediaAssetScanner.HasVideoFile(FolderPath, map.VideoFilename)
+            );
 
         public BeatmapMetadata GetDefaultDifficulty()
         {
@@ -109,7 +120,7 @@ namespace OsuVR
             public List<SongIndexEntry> entries = new List<SongIndexEntry>();
         }
 
-        private const int IndexCacheVersion = 4; // 版本 3 无法区分默认元数据和无效谱面
+        private const int IndexCacheVersion = 5; // 仅缓存谱面声明，媒体文件可在导入后单独变化。
         private static string IndexCachePath =>
             Path.Combine(Application.persistentDataPath, "song_index.json");
 
@@ -618,7 +629,12 @@ namespace OsuVR
             if (parts.Count < 3)
                 return;
 
-            if (parts[0].Trim() == "0" && parts[1].Trim() == "0")
+            string type = parts[0].Trim();
+            if (type == "1" || type.Equals("Video", StringComparison.OrdinalIgnoreCase))
+                meta.VideoFilename = parts[2].Trim().Trim('"');
+            else if (Storyboard.MediaAssetScanner.IsVisual(type))
+                meta.HasInlineVisual = true;
+            else if (type == "0" && parts[1].Trim() == "0")
             {
                 string filename = parts[2].Trim('"');
                 meta.BackgroundFilename = filename;

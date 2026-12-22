@@ -127,6 +127,11 @@ namespace OsuVR
                     new[] { "Restricted visibility area", "有限的可见区域", "視界が制限される" }
                 },
                 { "ui_retry", new[] { "RETRY", "重试", "リトライ" } },
+                { "ui_playlist_next", new[] { "NEXT SONG", "下一首", "次の曲" } },
+                {
+                    "ui_playlist_cancel_auto",
+                    new[] { "Cancel timer", "取消连播", "連続再生を停止" }
+                },
                 { "ui_skip_intro", new[] { "SKIP INTRO", "跳过前奏", "イントロをスキップ" } },
                 { "ui_skip_outro", new[] { "SKIP OUTRO", "跳过尾奏", "アウトロをスキップ" } },
                 { "ui_score", new[] { "Score", "分数", "スコア" } },
@@ -475,8 +480,8 @@ namespace OsuVR
                     new[] { "Browse all songs", "浏览全部曲目", "すべての曲を見る" }
                 },
                 { "ui_library_random", new[] { "Random song", "随机选歌", "ランダム選曲" } },
-                { "ui_library_newest", new[] { "Newest first ↓", "最新优先 ↓", "新しい順 ↓" } },
-                { "ui_library_oldest", new[] { "Oldest first ↑", "最早优先 ↑", "古い順 ↑" } },
+                { "ui_library_newest", new[] { "Newest first", "最新优先", "新しい順" } },
+                { "ui_library_oldest", new[] { "Oldest first", "最早优先", "古い順" } },
                 {
                     "ui_library_recent_empty",
                     new[]
@@ -499,13 +504,164 @@ namespace OsuVR
                 { "ui_library_keys", new[] { "Keys", "键盘", "入力" } },
                 { "ui_library_clear", new[] { "Clear filters", "清除筛选", "条件をクリア" } },
                 { "ui_library_filter", new[] { "Filter", "筛选", "絞込" } },
+                {
+                    "ui_media_any",
+                    new[] { "Media · match either", "媒体 · 满足任一项", "メディア · いずれか" }
+                },
+                { "ui_media_sb", new[] { "Storyboard", "有 SB", "SB あり" } },
+                { "ui_media_video", new[] { "Video", "有视频", "動画あり" } },
+                { "ui_playlists", new[] { "My playlists", "我的歌单", "マイリスト" } },
+                {
+                    "ui_playlist_search",
+                    new[] { "Search playlists", "搜索歌单名称", "リスト名を検索" }
+                },
+                { "ui_playlist_manual", new[] { "Manual order", "手动顺序", "手動順" } },
+                { "ui_playlist_name_asc", new[] { "Name A–Z", "名称升序", "名前の昇順" } },
+                { "ui_playlist_name_desc", new[] { "Name Z–A", "名称降序", "名前の降順" } },
+                { "ui_playlist_sort_tracks", new[] { "Sort tracks", "曲目排序", "曲順の変更" } },
+                { "ui_playlist_preview", new[] { "Order preview", "顺序预览", "曲順プレビュー" } },
+                { "ui_playlist_cancel", new[] { "Cancel", "取消", "キャンセル" } },
+                {
+                    "ui_playlist_sort_hint",
+                    new[]
+                    {
+                        "Saving replaces the current order and changes which track plays next.",
+                        "确认后将保存新顺序，下一首和连播都会按新顺序播放。",
+                        "保存すると曲順が変わり、次の曲や連続再生にも反映されます。",
+                    }
+                },
+                {
+                    "ui_playlist_save_order",
+                    new[] { "Save new order", "确认并保存", "曲順を保存" }
+                },
+                {
+                    "ui_playlist_count",
+                    new[] { "{0} / {1} playlists", "{0} / {1} 张歌单", "{0} / {1} リスト" }
+                },
+                {
+                    "ui_playlist_no_match",
+                    new[]
+                    {
+                        "No matching playlists",
+                        "没有匹配的歌单",
+                        "該当するリストがありません",
+                    }
+                },
+                { "ui_playlist_enter", new[] { "Playlists", "进入歌单", "リストへ" } },
+                { "ui_playlist_exit", new[] { "Library", "返回曲库", "曲一覧へ" } },
+                { "ui_playlist_mode", new[] { "PLAYLIST", "歌单模式", "リストモード" } },
+                { "ui_playlist_manage", new[] { "Manage", "管理歌单", "リストを管理" } },
+                { "ui_playlist_play", new[] { "START PLAYLIST", "歌单演奏", "リスト演奏" } },
+                { "ui_playlist_auto", new[] { "AUTO-PLAY LIST", "歌单连播", "連続再生" } },
+                {
+                    "ui_playlist_open_row",
+                    new[] { "{0}   ·   Open", "{0} 首   ·   进入", "{0} 曲   ·   開く" }
+                },
+                {
+                    "ui_playlist_add_row",
+                    new[] { "{0}   ·   Add", "{0} 首   ·   加入", "{0} 曲   ·   追加" }
+                },
+                { "ui_playlist_add", new[] { "Add to playlist", "加入歌单", "リストに追加" } },
+                { "ui_playlist_added", new[] { "Added to playlist", "已加入歌单", "追加済み" } },
+                {
+                    "ui_playlist_pick",
+                    new[]
+                    {
+                        "Open a playlist, then choose a song to start from.",
+                        "点选歌单进入歌单模式，再选择从哪首开始。",
+                        "リストを開いて、再生を始める曲を選んでください。",
+                    }
+                },
+                {
+                    "ui_playlist_first",
+                    new[]
+                    {
+                        "Create a playlist, then pick a difficulty in your library and select Add to playlist.",
+                        "新建歌单后，回曲库选好难度，点击「加入歌单」。",
+                        "リストを作成し、曲一覧で難易度を選んで「リストに追加」を押してください。",
+                    }
+                },
+                { "ui_playlist_new", new[] { "New playlist", "新建歌单", "新しいリスト" } },
+                { "ui_playlist_rename", new[] { "Rename", "改名", "名前変更" } },
+                { "ui_playlist_name", new[] { "Playlist name", "歌单名称", "リスト名" } },
+                {
+                    "ui_playlist_name_hint",
+                    new[]
+                    {
+                        "Enter a name · up to 32 characters",
+                        "输入歌单名称，最多 32 个字符",
+                        "リスト名を入力してください（32 文字以内）",
+                    }
+                },
+                {
+                    "ui_playlist_invalid",
+                    new[]
+                    {
+                        "Enter a name that isn't already in use",
+                        "请输入未使用的歌单名称",
+                        "使用されていない名前を入力してください",
+                    }
+                },
+                { "ui_playlist_save", new[] { "Save", "保存", "保存" } },
+                { "ui_playlist_delete", new[] { "Delete", "删除", "削除" } },
+                {
+                    "ui_playlist_delete_confirm",
+                    new[]
+                    {
+                        "Delete this playlist?",
+                        "删除这张歌单？",
+                        "このリストを削除しますか？",
+                    }
+                },
+                {
+                    "ui_playlist_keep_maps",
+                    new[]
+                    {
+                        "All beatmaps will stay in your library.",
+                        "曲库里的谱面会保留。",
+                        "譜面はライブラリに残ります。",
+                    }
+                },
+                {
+                    "ui_playlist_remove_confirm",
+                    new[]
+                    {
+                        "Remove this difficulty from the playlist?",
+                        "从歌单移除这个难度？",
+                        "この難易度をリストから外しますか？",
+                    }
+                },
+                { "ui_playlist_up", new[] { "Move up", "上移", "上へ" } },
+                { "ui_playlist_down", new[] { "Move down", "下移", "下へ" } },
+                { "ui_playlist_remove", new[] { "Remove", "移除", "外す" } },
+                {
+                    "ui_playlist_missing",
+                    new[] { "Missing beatmap", "谱面已失效", "譜面が見つかりません" }
+                },
+                {
+                    "ui_playlist_position",
+                    new[] { "Track   {0} / {1}", "曲目   {0} / {1}", "曲順   {0} / {1}" }
+                },
+                {
+                    "ui_playlist_error",
+                    new[] { "Couldn't update playlist", "无法更新歌单", "リストを更新できません" }
+                },
+                {
+                    "ui_playlist_empty",
+                    new[]
+                    {
+                        "Add a difficulty from your library",
+                        "去曲库选择难度，加入歌单",
+                        "ライブラリから難易度を追加してください",
+                    }
+                },
                 { "ui_library_sort", new[] { "Sort by", "排序方式", "並び順" } },
                 { "ui_library_sort_title", new[] { "Title", "曲名", "曲名" } },
                 { "ui_library_sort_artist", new[] { "Artist", "艺术家", "アーティスト" } },
                 { "ui_library_sort_bpm", new[] { "BPM", "BPM", "BPM" } },
                 { "ui_library_sort_length", new[] { "Length", "时长", "長さ" } },
-                { "ui_library_ascending", new[] { "Ascending ↑", "升序 ↑", "昇順 ↑" } },
-                { "ui_library_descending", new[] { "Descending ↓", "降序 ↓", "降順 ↓" } },
+                { "ui_library_ascending", new[] { "Ascending", "升序", "昇順" } },
+                { "ui_library_descending", new[] { "Descending", "降序", "降順" } },
                 { "ui_library_any", new[] { "Any", "不限", "すべて" } },
                 { "ui_library_bpm", new[] { "BPM", "BPM", "BPM" } },
                 { "ui_library_length", new[] { "Length", "时长", "長さ" } },
@@ -532,8 +688,8 @@ namespace OsuVR
                     new[] { "Import settings", "前往导入", "譜面の追加へ" }
                 },
                 { "ui_library_difficulty", new[] { "DIFFICULTY", "选择难度", "難易度" } },
-                { "ui_library_favorite_add", new[] { "☆ Favorite", "☆ 收藏", "☆ お気に入り" } },
-                { "ui_library_favorite_remove", new[] { "★ Favorited", "★ 已收藏", "★ 登録済み" } },
+                { "ui_library_favorite_add", new[] { "Favorite", "收藏", "お気に入り" } },
+                { "ui_library_favorite_remove", new[] { "Favorited", "已收藏", "登録済み" } },
                 {
                     "ui_library_favorite_failed",
                     new[]
@@ -571,8 +727,8 @@ namespace OsuVR
                     }
                 },
                 { "ui_library_play", new[] { "PLAY", "开始演奏", "プレイ" } },
-                { "ui_library_scroll_up", new[] { "▲ Up", "▲ 向上", "▲ 上へ" } },
-                { "ui_library_scroll_down", new[] { "▼ Down", "▼ 向下", "▼ 下へ" } },
+                { "ui_library_scroll_up", new[] { "Up", "向上", "上へ" } },
+                { "ui_library_scroll_down", new[] { "Down", "向下", "下へ" } },
                 { "ui_library_paste", new[] { "Paste", "粘贴", "貼り付け" } },
                 { "ui_library_space", new[] { "Space", "空格", "スペース" } },
                 { "ui_library_backspace", new[] { "Backspace", "退格", "削除" } },
