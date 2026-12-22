@@ -8,7 +8,7 @@ using UnityEngine.XR;
 namespace OsuVR
 {
     /// <summary>
-    /// 可选的前奏跳过入口：右下侧低干扰提示，悬停恢复清晰，绝不自动跳过。
+    /// 前奏和尾奏共用的跳过入口：右下侧低干扰提示，悬停恢复清晰，绝不自动跳过。
     /// </summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(Canvas), typeof(HUDFollower), typeof(GraphicRaycaster))]
@@ -41,6 +41,8 @@ namespace OsuVR
         private int hoverCount;
         private bool wasAvailable;
         private bool desktopMode;
+        private bool showingOutro;
+        private string SoundKey => showingOutro ? "Game/SkipOutro" : "Game/SkipIntro";
 
         private void Awake()
         {
@@ -73,9 +75,13 @@ namespace OsuVR
         private void Update()
         {
             bool desktop = !XRSettings.isDeviceActive;
-            if (desktopMode != desktop)
+            // 跳过后保留尾奏文案直至淡出，不能短暂闪回“跳过前奏”。
+            bool outro = gameManager != null && (gameManager.IsInOutro || gameManager.isGameEnded);
+            if (desktopMode != desktop || showingOutro != outro)
             {
                 desktopMode = desktop;
+                showingOutro = outro;
+                wasAvailable = false;
                 UpdateLabels();
             }
             if (overlayCanvas.worldCamera == null)
@@ -83,7 +89,12 @@ namespace OsuVR
 
             double targetTimeMs = 0;
             bool available =
-                gameManager != null && gameManager.TryGetIntroSkipTarget(out targetTimeMs);
+                gameManager != null
+                && (
+                    showingOutro
+                        ? gameManager.TryGetOutroSkipTarget(out targetTimeMs)
+                        : gameManager.TryGetIntroSkipTarget(out targetTimeMs)
+                );
             double nowMs = gameManager != null ? gameManager.GetCurrentMusicTimeMs() : 0;
             var beatmap = gameManager != null ? gameManager.GetCurrentBeatmap() : null;
             if (
@@ -92,7 +103,7 @@ namespace OsuVR
             )
             {
                 displayedBeatmap = beatmap;
-                displayStartTimeMs = nowMs;
+                displayStartTimeMs = showingOutro ? gameManager.OutroStartTimeMs : nowMs;
                 shownAt = Time.unscaledTime;
                 hoverCount = 0;
             }
@@ -145,9 +156,11 @@ namespace OsuVR
 
         private void RequestSkip()
         {
-            if (!group.interactable || gameManager == null || !gameManager.TrySkipIntro())
+            if (!group.interactable || gameManager == null)
                 return;
-            MenuSounds.Play(MenuCue.Confirm, "Game/SkipIntro");
+            if (!(showingOutro ? gameManager.TrySkipOutro() : gameManager.TrySkipIntro()))
+                return;
+            MenuSounds.Play(MenuCue.Confirm, SoundKey);
             group.interactable = false;
             group.blocksRaycasts = false;
             skipButton.interactable = false;
@@ -173,7 +186,9 @@ namespace OsuVR
         {
             if (label == null)
                 return;
-            label.text = LocalizationManager.GetText("ui_skip_intro");
+            label.text = LocalizationManager.GetText(
+                showingOutro ? "ui_skip_outro" : "ui_skip_intro"
+            );
         }
 
         private void CreateContent()
@@ -238,7 +253,7 @@ namespace OsuVR
             enter.callback.AddListener(_ =>
             {
                 if (hoverCount++ == 0 && skipButton.IsInteractable())
-                    MenuSounds.Play(MenuCue.Focus, "Game/SkipIntro");
+                    MenuSounds.Play(MenuCue.Focus, SoundKey);
             });
             events.triggers.Add(enter);
             var exit = new EventTrigger.Entry { eventID = EventTriggerType.PointerExit };

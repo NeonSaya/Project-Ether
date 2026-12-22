@@ -312,7 +312,7 @@ namespace OsuVR
         /// </summary>
         public void OnGameResumed()
         {
-            if (!isPaused)
+            if (!isPaused || (gameManager != null && gameManager.IsInOutro))
                 return;
             isPaused = false;
             ResumeHand(leftHand, leftPausePosition, leftPauseRotation);

@@ -19,9 +19,16 @@ namespace OsuVR
         [Header("Runtime Settings")]
         private bool hapticsEnabled = true;
         private float hapticIntensityMultiplier = 1.0f;
+        private readonly float[] impactUntil = new float[2];
 
         // 缓存设备列表，避免每帧 GC (垃圾回收)
         private List<InputDevice> devices = new List<InputDevice>();
+
+        private void OnDestroy()
+        {
+            if (Instance == this)
+                Instance = null;
+        }
 
         void Awake()
         {
@@ -50,16 +57,41 @@ namespace OsuVR
         // 核心底层方法
         // =========================================================
 
+#if UNITY_EDITOR
+        // 编辑器可在设备边界截取脉冲，检查手别、强度和时长，避免向真实手柄发送测试震动。
+        internal System.Action<XRNode, float, float> ImpulseOutput { get; set; }
+#endif
+
         /// <summary>
         /// 向指定节点 (左手/右手) 发送震动指令
         /// </summary>
-        private void SendHaptic(XRNode node, float intensity, float duration)
+        private void SendHaptic(
+            XRNode node,
+            float intensity,
+            float duration,
+            bool continuous = false
+        )
         {
             if (!hapticsEnabled)
                 return;
 
             intensity *= hapticIntensityMultiplier;
+            // 同一手的滑动、旋转微震不得冲掉刚发出的击打、Tick 或奖励。停振始终立即生效。
+            int hand = node == XRNode.RightHand ? 1 : 0;
+            if (intensity <= 0f)
+                impactUntil[hand] = 0f;
+            else if (!continuous)
+                impactUntil[hand] = Time.unscaledTime + duration;
+            else if (Time.unscaledTime < impactUntil[hand])
+                return;
 
+#if UNITY_EDITOR
+            if (ImpulseOutput != null)
+            {
+                ImpulseOutput(node, intensity, duration);
+                return;
+            }
+#endif
             InputDevices.GetDevicesAtXRNode(node, devices);
 
             foreach (var device in devices)
@@ -128,7 +160,7 @@ namespace OsuVR
         {
             XRNode node = isRightHand ? XRNode.RightHand : XRNode.LeftHand;
             // 持续震动其实是每帧发送一个极短的脉冲 (0.1s 是为了覆盖帧间隔)
-            SendHaptic(node, intensity, 0.1f);
+            SendHaptic(node, intensity, 0.1f, continuous: true);
         }
 
         // =========================================================

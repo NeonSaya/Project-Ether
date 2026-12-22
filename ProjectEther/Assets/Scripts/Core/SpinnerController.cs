@@ -71,7 +71,9 @@ namespace OsuVR
         private double cueFadeTime;
 
         // RPM 计算
-        private float rotationDeltaAccumulator = 0f;
+        private float leftRotation;
+        private float rightRotation;
+        private float fullSpeedRpm = 380f;
 
         // Bonus (奖励)
         private int bonusCount = 0;
@@ -129,11 +131,11 @@ namespace OsuVR
             float duration = (float)(data.EndTime - data.StartTime) / 1000f;
 
             // 2. 根据 OD 计算理论最大转速 (RPM)
-            float maxRPM = CalculateMaxRPM(od);
+            fullSpeedRpm = CalculateMaxRPM(od);
 
             // 3. 计算分数上限 (Max Angle)
             // 公式：最大总角度 = 持续时间 * (RPM / 60) * 360
-            this.maxPossibleRotation = duration * (maxRPM / 60f) * 360f;
+            this.maxPossibleRotation = duration * (fullSpeedRpm / 60f) * 360f;
 
             // 4. 计算 "通关" (Hit 300) 所需的角度
             // 在 osu! 中，通关通常比满分容易得多。
@@ -165,7 +167,7 @@ namespace OsuVR
             currentVisualRotation = 0f;
             targetVisualRotation = 0f;
             bonusCount = 0;
-            rotationDeltaAccumulator = 0f;
+            ResetRotationInput();
 
             RecycleHandTrails();
 
@@ -259,9 +261,12 @@ namespace OsuVR
             }
 
             // RPM 计算
-            float instantaneousRPM = (rotationDeltaAccumulator / Time.deltaTime) / 6f;
-            CurrentRPM = Mathf.Lerp(CurrentRPM, instantaneousRPM, Time.deltaTime * 5f);
-            rotationDeltaAccumulator = 0f;
+            float rotation = leftRotation + rightRotation;
+            if (Time.deltaTime > 0f)
+            {
+                float instantaneousRPM = rotation / (6f * Time.deltaTime);
+                CurrentRPM = Mathf.Lerp(CurrentRPM, instantaneousRPM, Time.deltaTime * 5f);
+            }
 
             if (meterImage && angleRequirement > 0)
             {
@@ -271,31 +276,30 @@ namespace OsuVR
                     meterImage.color = MainMenuStyle.Cyan;
             }
 
-            // 反馈音效和震动
-            if (IsActive && AudioManager.Instance != null && HapticManager.Instance != null)
+            // 总转速决定循环声，持续震动只发给本帧通过角度过滤的手。
+            bool spinning = CurrentRPM > 50f;
+            float intensity = Mathf.Clamp01(Progress);
+            if (AudioManager.Instance != null)
+                AudioManager.Instance.UpdateSpinnerLoop(spinning, intensity);
+            var haptics = HapticManager.Instance;
+            if (spinning && haptics != null && rotation > 0f)
             {
-                // 只有转起来才震动 (RPM > 50)
-                if (CurrentRPM > 50)
-                {
-                    float intensity = Mathf.Clamp01(Progress);
-
-                    if (HapticManager.Instance != null)
-                    {
-                        float hapticStr = Mathf.Lerp(
-                            HapticManager.Instance.profile.SpinnerMinIntensity,
-                            HapticManager.Instance.profile.SpinnerMaxIntensity,
-                            intensity
-                        );
-                        HapticManager.Instance.PlayContinuous(true, hapticStr);
-                    }
-
-                    AudioManager.Instance?.UpdateSpinnerLoop(true, intensity);
-                }
-                else
-                {
-                    AudioManager.Instance?.UpdateSpinnerLoop(false, 0);
-                }
+                // 保留进度带来的渐强，加速时提前增加少量反馈。双手按有效转角分担强度。
+                float speed = Mathf.InverseLerp(50f, fullSpeedRpm, CurrentRPM);
+                float level = Mathf.Lerp(intensity, speed, 0.35f);
+                var profile = haptics.profile;
+                float Strength(float angle) =>
+                    Mathf.Lerp(
+                        profile.SpinnerMinIntensity,
+                        profile.SpinnerMaxIntensity,
+                        level * Mathf.Sqrt(angle / rotation)
+                    );
+                if (leftRotation > 0f)
+                    haptics.PlayContinuous(false, Strength(leftRotation));
+                if (rightRotation > 0f)
+                    haptics.PlayContinuous(true, Strength(rightRotation));
             }
+            ResetRotationInput();
 
             // 奖励判定
             if (totalRotationAngle >= nextBonusThreshold)
@@ -535,7 +539,10 @@ namespace OsuVR
 
                     totalRotationAngle += validRotation;
                     targetVisualRotation += validRotation;
-                    rotationDeltaAccumulator += validRotation; // 喂给 RPM 计速器
+                    if (source.isRightHand)
+                        rightRotation += validRotation;
+                    else
+                        leftRotation += validRotation;
                 }
             }
             else
@@ -548,12 +555,17 @@ namespace OsuVR
             state.lastTime = currentTime;
         }
 
+        private void ResetRotationInput()
+        {
+            leftRotation = rightRotation = 0f;
+        }
+
         public void OnGamePaused()
         {
             // 保留已累计角度，只丢弃暂停前的输入轨迹和瞬时转速。
             RecycleHandTrails();
             isHovered = false;
-            rotationDeltaAccumulator = 0f;
+            ResetRotationInput();
             CurrentRPM = 0f;
             AudioManager.Instance?.UpdateSpinnerLoop(false, 0f);
         }

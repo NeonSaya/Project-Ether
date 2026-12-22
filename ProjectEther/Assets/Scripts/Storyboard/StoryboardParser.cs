@@ -193,7 +193,7 @@ namespace OsuVR.Storyboard
                         // 主对象行
                         currentLoop = null;
                         currentTrigger = null;
-                        currentElement = ParseElement(line);
+                        currentElement = ParseElement(line, storyboard);
                         if (currentElement != null)
                             storyboard.AddElement(currentElement);
                     }
@@ -295,13 +295,43 @@ namespace OsuVR.Storyboard
         //  元素解析
         // =====================================================
 
-        static SBElement ParseElement(string line)
+        static SBElement ParseElement(string line, SBStoryboard storyboard)
         {
             var parts = SplitCsv(line);
-            if (parts.Count < 6)
+            if (parts.Count < 4)
                 return null;
 
             string type = parts[0].Trim();
+            if (type == "5" || type.Equals("Sample", StringComparison.OrdinalIgnoreCase))
+            {
+                // 声音事件只有四或五列，必须先于图像的六列检查。项目没有失败状态。
+                if (
+                    !double.TryParse(
+                        parts[1],
+                        NumberStyles.Float,
+                        CultureInfo.InvariantCulture,
+                        out double time
+                    )
+                    || double.IsNaN(time)
+                    || double.IsInfinity(time)
+                    || !Enum.TryParse(parts[2].Trim(), true, out SBLayer sampleLayer)
+                    || sampleLayer == SBLayer.Fail
+                    || (uint)sampleLayer > (uint)SBLayer.Overlay
+                )
+                    return null;
+
+                string filename = parts[3].Trim().Trim('"').Replace('\\', '/');
+                float volume =
+                    parts.Count > 4 && !string.IsNullOrWhiteSpace(parts[4])
+                        ? Mathf.Clamp01(ParseFloat(parts[4]) / 100f)
+                        : 1f;
+                if (filename.Length > 0 && volume > 0)
+                    storyboard.Samples.Add(new SBSample(time, filename, volume));
+                return null;
+            }
+
+            if (parts.Count < 6)
+                return null;
 
             // 远古谱面可能缺少 Layer/Origin 声明，使用 osu! 官方默认值
             SBLayer layer = SBLayer.Background;
@@ -343,25 +373,6 @@ namespace OsuVR.Storyboard
                     frameDelay,
                     loopType
                 );
-            }
-            else if (type.Equals("Sample", StringComparison.OrdinalIgnoreCase))
-            {
-                // Sample,time,layer,"filepath",volume（依次为: 时间,图层,文件路径,音量）
-                double time = parts.Count > 1 ? ParseDouble(parts[1]) : 0;
-                SBLayer sampleLayer = SBLayer.Background;
-                if (parts.Count > 2)
-                    Enum.TryParse(parts[2].Trim(), true, out sampleLayer);
-                string samplePath = parts.Count > 3 ? parts[3].Trim().Trim('"') : "";
-                // Sample 作为 Sprite 处理，使用单帧
-                var elem = new SBStoryboardSprite(
-                    sampleLayer,
-                    SBOrigin.Centre,
-                    samplePath,
-                    Vector2.zero
-                );
-                // 在 time 时刻 FadeIn → FadeOut
-                elem.FadeCommands.Add(new SBFadeCommand(SBEasing.Linear, time, time, 1f, 1f));
-                return elem;
             }
 
             return null;

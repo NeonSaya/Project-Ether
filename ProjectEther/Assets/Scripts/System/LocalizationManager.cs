@@ -128,6 +128,7 @@ namespace OsuVR
                 },
                 { "ui_retry", new[] { "RETRY", "重试", "リトライ" } },
                 { "ui_skip_intro", new[] { "SKIP INTRO", "跳过前奏", "イントロをスキップ" } },
+                { "ui_skip_outro", new[] { "SKIP OUTRO", "跳过尾奏", "アウトロをスキップ" } },
                 { "ui_score", new[] { "Score", "分数", "スコア" } },
                 { "ui_accuracy", new[] { "Accuracy", "准确率", "精度" } },
                 { "ui_max_combo", new[] { "Max Combo", "最大连击", "最大コンボ" } },
