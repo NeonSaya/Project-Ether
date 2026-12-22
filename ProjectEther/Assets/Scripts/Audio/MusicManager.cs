@@ -65,6 +65,28 @@ namespace OsuVR
             audioSource = source;
         }
 
+        /// <summary>在开播前把主音乐独立出来，进入结算时直接保留正在播放的音源。</summary>
+        internal static AudioSource CreateMusicSource(Transform parent, AudioSource template)
+        {
+            var go = new GameObject("GameplayMusic");
+            go.transform.SetParent(parent, false);
+            var source = go.AddComponent<AudioSource>();
+            source.playOnAwake = false;
+            if (template != null)
+            {
+                source.outputAudioMixerGroup = template.outputAudioMixerGroup;
+                source.clip = template.clip;
+                source.pitch = template.pitch;
+                source.volume = template.volume;
+                source.mute = template.mute;
+                source.loop = template.loop;
+                source.spatialBlend = template.spatialBlend;
+                source.panStereo = template.panStereo;
+                source.priority = template.priority;
+            }
+            return source;
+        }
+
         /// <summary>
         /// 标记音乐需要跨场景保持
         /// </summary>
@@ -74,24 +96,12 @@ namespace OsuVR
 
             if (persist && audioSource != null)
             {
-                // 若音频源与其它管理器同对象（如 GameManager 上同时挂了 RhythmGameManager），
-                // 直接 DontDestroyOnLoad 会把整个管理器残留成僵尸对象（Update 空转、InputAction 不释放），
-                // 这里迁移到独立的持久化 GameObject，只保留音乐播放能力
-                bool sharedWithManager = audioSource.GetComponent<RhythmGameManager>() != null;
-                if (sharedWithManager)
+                // 外部传入共用音源时保留迁移兜底，不把玩法管理器带进结算。
+                if (audioSource.GetComponent<RhythmGameManager>() != null)
                 {
-                    var go = new GameObject("PersistedMusicSource");
-                    var newSource = go.AddComponent<AudioSource>();
-
-                    // 复制播放状态，保证音乐无缝延续
-                    newSource.clip = audioSource.clip;
-                    newSource.time = audioSource.time;
-                    newSource.pitch = audioSource.pitch;
-                    newSource.volume = audioSource.volume;
-                    newSource.loop = audioSource.loop;
-                    newSource.spatialBlend = audioSource.spatialBlend;
-                    newSource.priority = audioSource.priority;
-                    newSource.outputAudioMixerGroup = audioSource.outputAudioMixerGroup;
+                    var newSource = CreateMusicSource(null, audioSource);
+                    if (newSource.clip != null)
+                        newSource.timeSamples = audioSource.timeSamples;
 
                     bool wasPlaying = audioSource.isPlaying;
                     audioSource.Stop(); // 旧源停用，组件随 GameScene 卸载一并销毁
