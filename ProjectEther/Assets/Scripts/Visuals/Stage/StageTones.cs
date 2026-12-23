@@ -1,4 +1,5 @@
 using UnityEngine;
+using static OsuVR.SpectrumStageGeometry;
 
 namespace OsuVR
 {
@@ -77,8 +78,9 @@ namespace OsuVR
     internal sealed class StageBeamPalette
     {
         // 与 SpectrumStageGeometry 的灯位次序相同。内束靠近幕布，外束在台面两端。
-        private static readonly float[] Spread = { -.049f, .018f, -.083f, .061f, -.012f };
+        private static readonly float[] Spread = { -.053f, .034f, -.089f, .08f, -.009f };
         private readonly Color[] colors = new Color[Spread.Length * 2];
+        private readonly Color[] bands = new Color[Zones * 2];
         internal bool Active { get; private set; }
 
         internal void Update(Color left, Color right, bool active, bool soft, float reach)
@@ -86,7 +88,7 @@ namespace OsuVR
             Active = active;
             if (!active)
                 return;
-            float spread = soft ? .68f : .85f + .15f * reach;
+            float spread = soft ? .62f : .9f + .1f * reach;
             for (int side = 0; side < 2; side++)
             {
                 Color.RGBToHSV(
@@ -101,10 +103,40 @@ namespace OsuVR
                     float depth = i == 0 ? .75f : (i == 3 ? .91f : 1f);
                     colors[2 * i + side] = Color.HSVToRGB(
                         Mathf.Repeat(hue + offset, 1f),
-                        Mathf.Clamp(saturation * depth + .105f, .32f, .85f),
+                        Mathf.Clamp(saturation * depth + .145f, .36f, .85f),
                         value
                     );
                 }
+
+                // 从本侧外灯过渡到远弧。相邻灯槽略微错开，固定在灯位上，不随拍点轮换。
+                const int outerPair = 2;
+                for (int zone = 0; zone < Zones; zone++)
+                {
+                    float t = .06f + .88f * zone / (Zones - 1) + ((zone & 1) == 0 ? -.022f : .022f);
+                    bands[2 * zone + side] = Color.Lerp(
+                        colors[2 * outerPair + side],
+                        colors[2 * FarArcPair + side],
+                        t
+                    );
+                }
+            }
+        }
+
+        // 近弧和远弧反向取色，保留原来乐句、击打和幕布控制的明暗层次。
+        internal void TintZone(int slot, ref Color left, ref Color right)
+        {
+            int zone = (slot - Rail) % Zones;
+            if ((slot >= Wing && slot < Crown) || slot >= Horizon)
+                zone = Zones - 1 - zone;
+            left = Mix(left, bands[2 * zone]);
+            right = Mix(right, bands[2 * zone + 1]);
+
+            static Color Mix(Color source, Color accent)
+            {
+                var tint = Color.Lerp(source, accent, .48f);
+                tint *= source.maxColorComponent / Mathf.Max(.001f, tint.maxColorComponent);
+                tint.a = source.a;
+                return tint;
             }
         }
 

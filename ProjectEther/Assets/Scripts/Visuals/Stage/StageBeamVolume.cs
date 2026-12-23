@@ -44,7 +44,7 @@ namespace OsuVR
             StageChoreography motion
         )
         {
-            if (!profile.Active || !r.InGameplay || profile.Tier < 2)
+            if (!profile.Active || !r.OnStage || profile.Tier < 2)
             {
                 if (Mask != 0)
                     Hide();
