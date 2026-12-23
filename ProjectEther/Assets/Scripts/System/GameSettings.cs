@@ -87,6 +87,13 @@ namespace OsuVR
         [Tooltip("Display song names in original language (Unicode) instead of Romanized")]
         public bool displayOriginalLanguage = false;
 
+        [Header("演奏舞台")]
+        public bool dynamicStage = true;
+        public bool stageScenery = true;
+        public bool stageReflections = true;
+        public bool stageParticles = true;
+        public bool softStageLighting;
+
         [Tooltip("Enable background screen")]
         public bool enableStoryboard = true;
 
@@ -128,6 +135,11 @@ namespace OsuVR
             clone.controllerRotationOffset = this.controllerRotationOffset;
             clone.showAccuracy = this.showAccuracy;
             clone.displayOriginalLanguage = this.displayOriginalLanguage;
+            clone.dynamicStage = dynamicStage;
+            clone.stageScenery = stageScenery;
+            clone.stageReflections = stageReflections;
+            clone.stageParticles = stageParticles;
+            clone.softStageLighting = softStageLighting;
             clone.enableStoryboard = this.enableStoryboard;
             clone.enableStoryboardPlayback = this.enableStoryboardPlayback;
             clone.storyboardScreenDistance = this.storyboardScreenDistance;
@@ -159,6 +171,11 @@ namespace OsuVR
             controllerRotationOffset = other.controllerRotationOffset;
             showAccuracy = other.showAccuracy;
             displayOriginalLanguage = other.displayOriginalLanguage;
+            dynamicStage = other.dynamicStage;
+            stageScenery = other.stageScenery;
+            stageReflections = other.stageReflections;
+            stageParticles = other.stageParticles;
+            softStageLighting = other.softStageLighting;
             enableStoryboard = other.enableStoryboard;
             enableStoryboardPlayback = other.enableStoryboardPlayback;
             storyboardScreenDistance = other.storyboardScreenDistance;
@@ -187,6 +204,11 @@ namespace OsuVR
             controllerRotationOffset = 0f;
             showAccuracy = true;
             displayOriginalLanguage = false;
+            dynamicStage = true;
+            stageScenery = true;
+            stageReflections = true;
+            stageParticles = true;
+            softStageLighting = false;
             enableStoryboard = true;
             enableStoryboardPlayback = true;
             storyboardScreenDistance = 12.5f;

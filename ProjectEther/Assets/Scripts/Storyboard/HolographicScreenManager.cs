@@ -61,6 +61,43 @@ namespace OsuVR.Storyboard
             (overlayObject != null && overlayObject.activeInHierarchy)
             || (videoOverlayObject != null && videoOverlayObject.activeInHierarchy);
 
+        // 舞台只读最终显示层。已有 SB 合成时绝不再次混入视频和背景。
+        internal Texture GetStageImage(out Vector3 center, out float opacity, out bool storyboard)
+        {
+            center = default;
+            opacity = 0;
+            storyboard = false;
+            if (!_hasContent || !IsStoryboardEnabled())
+                return null;
+
+            float alpha = Mathf.Clamp01(GetScreenAlpha());
+            opacity = alpha * alpha;
+            if (opacity <= 0)
+                return null;
+            if (overlayObject != null && overlayObject.activeInHierarchy)
+            {
+                center = overlayObject.transform.position;
+                storyboard = true;
+                return overlayMaterial.mainTexture;
+            }
+            if (videoOverlayObject != null && videoOverlayObject.activeInHierarchy)
+            {
+                center = videoOverlayObject.transform.position;
+                return videoOverlayMaterial.mainTexture;
+            }
+            if (screenObject == null || !screenObject.activeInHierarchy)
+                return null;
+            center = screenObject.transform.position;
+            return backgroundTexture;
+        }
+
+        internal Vector3 StageWidth => transform.TransformVector(Vector3.right * ScreenWidth);
+        internal Vector3 StageHeight => transform.TransformVector(Vector3.up * ScreenHeight);
+        internal float StageOpacity =>
+            IsStoryboardEnabled()
+                ? Mathf.Clamp01(GetScreenAlpha()) * Mathf.Clamp01(GetScreenAlpha())
+                : 0f;
+
         // 模型有默认和近距两套姿态。按幕布视角插值，面板固定在世界中，不跟随头部转动。
         internal float GetStageProximity()
         {

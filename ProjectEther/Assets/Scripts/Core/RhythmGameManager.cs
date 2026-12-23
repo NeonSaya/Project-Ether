@@ -6,7 +6,6 @@ using OsuVR.Storyboard.Data;
 using Unity.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
-using UnityEngine.Networking;
 using UnityEngine.SceneManagement;
 
 namespace OsuVR
@@ -30,6 +29,7 @@ namespace OsuVR
 
         [Tooltip("音乐文件（会赋值给musicSource的clip）")]
         public AudioClip musicClip;
+        private BeatmapAudioRequest songRequest;
 
         [Header("音符预制体")]
         [Tooltip("打击圈预制体")]
@@ -698,6 +698,8 @@ namespace OsuVR
             // 0. 停止之前的游戏状态
             CancelInvoke(nameof(StartGame));
             StopAllCoroutines();
+            songRequest?.Dispose();
+            songRequest = null;
             if (isPlaying || isBufferPhase)
                 ClearAllNotes();
             isPlaying = false;
@@ -966,36 +968,30 @@ namespace OsuVR
                 )
             )
             {
-                // 转义文件名中的 URI 保留字符，不能直接拼接 file://。
-                string url = new System.Uri(candidate).AbsoluteUri;
                 string audioError;
-                using (var request = UnityWebRequestMultimedia.GetAudioClip(url, AudioType.UNKNOWN))
+                using (songRequest = new BeatmapAudioRequest(candidate, AudioType.UNKNOWN))
                 {
-                    yield return request.SendWebRequest();
-
-                    audioError =
-                        request.result == UnityWebRequest.Result.Success
-                            ? null
-                            : request.error ?? request.result.ToString();
-                    if (audioError == null)
+                    while (!songRequest.TryFinish(out clip))
+                        yield return null;
+                    audioError = songRequest.Error;
+                }
+                songRequest = null;
+                if (clip != null)
+                {
+                    try
                     {
-                        try
-                        {
-                            clip = DownloadHandlerAudioClip.GetContent(request);
-                            if (clip == null || clip.samples == 0 || !clip.LoadAudioData())
-                                audioError = "解码后没有可用的音频数据";
-                        }
-                        catch (System.Exception e)
-                        {
-                            audioError = e.Message;
-                        }
+                        if (!clip.LoadAudioData())
+                            audioError = "解码后没有可用的音频数据";
+                    }
+                    catch (System.Exception e)
+                    {
+                        audioError = e.Message;
                     }
                 }
-
                 if (audioError == null)
                 {
                     audioPath = candidate;
-                    Debug.Log($"[Audio] 已加载音频: {url}");
+                    Debug.Log($"[Audio] 已加载音频: {candidate}");
                     break;
                 }
 
@@ -2247,6 +2243,8 @@ namespace OsuVR
         /// </summary>
         void OnDestroy()
         {
+            songRequest?.Dispose();
+            songRequest = null;
             SavePlayedSong();
             if (AudioManager.Instance != null && AudioManager.Instance.FileSamples == fileSamples)
                 AudioManager.Instance.UnloadBeatmapSamples();

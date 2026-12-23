@@ -4,11 +4,12 @@ using UnityEngine;
 
 namespace OsuVR
 {
-    /// <summary>可用现有 UI 射线点击的搜索键盘，不依赖平台软键盘。</summary>
+    /// <summary>曲库搜索与歌单命名共用的射线键盘，不依赖平台软键盘。</summary>
     public sealed class SongSearchKeyboard : MonoBehaviour
     {
         private TMP_InputField input;
         private TextMeshProUGUI heading;
+        private string headingKey;
         private UnityEngine.UI.Button paste;
         private UnityEngine.UI.Button space;
         private UnityEngine.UI.Button backspace;
@@ -16,9 +17,15 @@ namespace OsuVR
 
         public event System.Action VisibilityChanged;
 
-        public void Build(Transform parent, TMP_InputField field, TMP_FontAsset font)
+        public void Build(
+            Transform parent,
+            TMP_InputField field,
+            TMP_FontAsset font,
+            string titleKey = "ui_library_search"
+        )
         {
             input = field;
+            headingKey = titleKey;
             transform.SetParent(parent, false);
             var rect = (RectTransform)transform;
             SongSelectionStyle.Place(rect, 24, 326, 702, 278);
@@ -149,9 +156,9 @@ namespace OsuVR
             );
             value = value.Replace('\r', ' ').Replace('\n', ' ');
             string next = text.Remove(start, end - start).Insert(start, value);
-            if (next.Length > 128)
+            if (input.characterLimit > 0 && next.Length > input.characterLimit)
             {
-                next = next.Substring(0, 128);
+                next = next.Substring(0, input.characterLimit);
                 if (char.IsHighSurrogate(next[next.Length - 1]))
                     next = next.Substring(0, next.Length - 1);
             }
@@ -192,7 +199,7 @@ namespace OsuVR
         {
             if (heading == null)
                 return;
-            heading.text = LocalizationManager.GetText("ui_library_search");
+            heading.text = LocalizationManager.GetText(headingKey);
             paste.GetComponentInChildren<TextMeshProUGUI>().text = LocalizationManager.GetText(
                 "ui_library_paste"
             );

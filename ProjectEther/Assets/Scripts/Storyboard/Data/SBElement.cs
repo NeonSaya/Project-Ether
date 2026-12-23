@@ -113,12 +113,14 @@ namespace OsuVR.Storyboard.Data
         /// <summary>
         /// 构建第 frameIndex 帧的图片路径 (osu! 规范: 将文件名末尾数字替换)
         /// </summary>
-        public string BuildFramePath(int frameIndex)
+        public string BuildFramePath(int frameIndex) => FramePath(ImagePath, frameIndex);
+
+        internal static string FramePath(string imagePath, int frameIndex)
         {
-            int dotIdx = ImagePath.LastIndexOf('.');
+            int dotIdx = imagePath.LastIndexOf('.');
             if (dotIdx < 0)
-                return ImagePath + frameIndex;
-            return ImagePath.Substring(0, dotIdx) + frameIndex + ImagePath.Substring(dotIdx);
+                return imagePath + frameIndex;
+            return imagePath.Substring(0, dotIdx) + frameIndex + imagePath.Substring(dotIdx);
         }
     }
 

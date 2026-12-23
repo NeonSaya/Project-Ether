@@ -10,6 +10,8 @@ namespace OsuVR
 
         private readonly Light[] spots = new Light[MaxLights];
         private bool inAtrium;
+        internal StageBeamPalette Beams { get; set; }
+        internal StageChoreography Motion { get; set; }
 
         internal void Mount(int index, GameObject mount)
         {
@@ -123,7 +125,7 @@ namespace OsuVR
                 bool isLeft = (i & 1) == 0;
                 float sign = isLeft ? -1f : 1f;
                 int side = i & 1;
-                float wave = Mathf.Sin((phase + sign * .074f) * Mathf.PI * 2f);
+                float wave = Motion?.Deck(side, phase) ?? 0;
                 var color = isLeft ? left : right;
                 var hits = isLeft ? leftHits : rightHits;
                 Vector3 origin,
@@ -143,7 +145,12 @@ namespace OsuVR
                 else
                 {
                     // 真实聚光灯和空气中的光锥共用起止点。按距离平方补偿远处的入射光。
-                    int pair = i < 4 ? 0 : 3;
+                    int pair =
+                        i < 4
+                            ? SpectrumStageGeometry.NearArcPair
+                            : SpectrumStageGeometry.FarArcPair;
+                    if (Beams != null)
+                        color = Beams.Get(side, pair, color);
                     origin =
                         sockets[SpectrumStageGeometry.FirstFan + pair * 2 + side]
                         + Vector3.up * .008f;

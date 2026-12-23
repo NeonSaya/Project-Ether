@@ -1,0 +1,9 @@
+{
+    "name": "ProjectEther.StageMusic",
+    "rootNamespace": "OsuVR",
+    "references": [
+        "Unity.Burst",
+        "Unity.Mathematics"
+    ],
+    "allowUnsafeCode": true
+}

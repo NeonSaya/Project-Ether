@@ -197,7 +197,7 @@ A: Our SB engine references osu!lazer and storybrew's open-source implementation
 
 ## 🚀 To-Do List
 
-We want you to be able to play every note yourself or sit back and watch the performance from the first beat to the closing credits.
+Whether you play each note or turn on AutoPlay, the stage should feel like it belongs to the song from intro to outro.
 
 > Only released features get a check mark. “Awaiting release” means the code has been merged but hasn’t shipped yet.
 
@@ -208,13 +208,18 @@ We want you to be able to play every note yourself or sit back and watch the per
 ### Phase 2: Data-Driven Audio Visualization Stage (Audio $\rightarrow$ Visual)
 - [x] **Gameplay stage** — A 128-point spectrum runs along the floor lights and twin arcs. Higher graphics presets add realtime lighting and Effekseer particles that respond to the beat, hits and Kiai.
 - [x] **Circular hall** — The menus and results share a star field and a dark reflective floor. Previews light up both sides of the hall, and the colours change with your grade.
-- [ ] **Storyboard cues** — Dim the side lights as the outro fades. Let a few particles catch the light along the outer arc during transitions, keeping the centre clear for notes.
-- [ ] **Larger stage productions** — Explore MMD-style performances choreographed to the music.
+- [ ] **Dynamic stage (Awaiting release)** — Manual play and AutoPlay share the same stage. Timbre and harmony shape the palette and distant lights. Beams fan out as a melody returns. Charts without media get the full show. Reflections use only the final composite of the video and Storyboard.
+- [ ] **Storyboard transitions** — Dim the side lights as the outro fades. Let a few particles catch the light along the outer arc during transitions, keeping the centre clear for notes.
+- [ ] **Stage alternatives (To evaluate)** — Compare the same song and viewpoint in Unity 2022 for visual quality, occlusion, stereo comfort and frame time. Replace existing effects only where the comparison shows a clear benefit.
+  - **S** — Compare local scattering with Unity URP Volumetric Light and try using Sonosthesia to reshape distant scenery in time with the music.
+  - **A** — Evaluate StageLightManeuver for group choreography and Unity Splines for light trails in 3D.
+  - **B** — Evaluate UnitySSGIURP for indirect lighting and dark reflective surfaces.
 
 ### Phase 3: Classic osu! Features in VR
 - [x] **Storyboard and video** — Read `.osb` files and animations embedded in `.osu` files. Adjust brightness and opacity after combining the background, video and Storyboard.
 - [ ] **Skippable outros (Awaiting release)** — Results wait for the last playable Storyboard event. A video alone won’t delay results. Select “Skip Outro” to see your score while the music keeps playing.
 - [ ] **Beatmap sounds (Awaiting release)** — Play timed Storyboard `Sample` events and custom hit sounds for individual objects. Missing hit sound files fall back to the skin’s sounds.
+- [ ] **Local audio compatibility (Awaiting release)** — Support `+` in paths and keep empty WAV samples silent. If an MP3’s Xing header reports zero frames, verify the audio frames and correct only a temporary copy.
 
 ### Phase 4: Platform Support (PC / Quest / Pico)
 - [x] **PC and standalone builds** — Import `.osz` files from the Songs folder on Windows PC VR or through the system file picker on standalone Android headsets.
@@ -226,16 +231,15 @@ We want you to be able to play every note yourself or sit back and watch the per
 
 ### Phase 6: Song Library and Immersive Playback
 - [x] **Song selection and previews** — Search, sort, filter, browse Favorites or Recent, or pick a random song. The library remembers your position when you return.
-- [ ] **Media labels and filters** — Show which difficulties have Storyboards, videos or static backgrounds and filter by media type.
-- [ ] **Next song and playlists** — Continue down the current list from the results screen, or build a playlist and turn on continuous AutoPlay.
-- [ ] **Immersive viewing** — Hide the score, judgements and notes to enjoy the music, the mapper’s visuals and the stage around you.
+- [ ] **Media filters (Awaiting release)** — Find beatmap sets with a Storyboard or video. Selecting both includes sets with either.
+- [ ] **Custom playlists (Awaiting release)** — Add and sort individual difficulties. Only playlists offer Next Song and carry Mods over. AutoPlay continues after a five-second countdown on the results screen. You can cancel it, and playback stops at the last song.
 - [ ] **Local scores (under consideration)** — Save personal bests and score history by difficulty and Mods, separate from AutoPlay demonstrations.
 
 ### Phase ???: Beyond the Stars — 🔭 Unity 6
 
 - [ ] **Engine migration (in testing)** — [`unity6-beta`](https://github.com/NeonSaya/Project-Ether/tree/unity6-beta) is playable in the Unity 6 editor with Render Graph enabled for URP and Effekseer. The public release still uses Unity 2022 LTS.
 - [ ] **Rendering** — Measure the benefits of moving Storyboard compositing into Render Graph and assess GPU Resident Drawer and STP for VR.
-- [ ] **Cross-platform testing** — Play the same beatmaps in Unity 2022 and Unity 6 on PC VR and standalone headsets to compare judgements, media playback, image quality and frame times.
+- [ ] **Cross-platform testing** — Play the same beatmaps in Unity 2022 and Unity 6 on PC VR and standalone headsets to compare judgements, media playback, stage effects and frame times.
 
 ---
 
@@ -261,13 +265,23 @@ This project's transformation from cocoon to butterfly would not be possible wit
 * **[storybrew](https://github.com/Damnae/storybrew)**: Reference benchmark for Storyboard editor and rendering simulation. Its command timeline system, easing function implementation, Loop/Trigger runtime parsing, and Sprite compositing logic helped us calibrate every detail of the rendering pipeline.
 * **[osu-droid](https://github.com/osudroid/osu-droid)**: Its battle-tested C# open-source parsing code provided critical and irreplaceable reference for our independently written zero-error top-tier beatmap parser (`OsuParser`).
 * **[OsuParsers](https://github.com/mrflashstudio/OsuParsers)**: Lightweight .osu/.osb file format parsing library. Its clear decoder architecture and data model design provided important cross-reference for our beatmap parser completion and validation.
-* **[Lasp](https://github.com/keijiro/Lasp) (by Keijiro Takahashi)**: Keijiro's ultra-low-latency audio analysis library, and the foundation of our real-time high-precision FFT capture.
-* **[AudioLink](https://github.com/llealloo/vrc-udon-audio-link)**: Built by the VRChat community, and the reason this project can drive visuals from audio ("Audio-Reactive Visuals").
+* **[StbImageSharp](https://github.com/StbSharp/StbImageSharp)** (StbImageSharpTeam) — Decodes Storyboard images and animation frames in C#. [Unlicense](ProjectEther/Assets/Plugins/StbImageSharp/NOTICE.md)
+* **[Lasp](https://github.com/keijiro/Lasp)** (Keijiro Takahashi) — The stage uses the FFT code from Lasp 2.1.8 to analyse the distribution of pitches in each song. [Unlicense](ProjectEther/Assets/Scripts/Visuals/Stage/Music/Lasp/LICENSE.txt)
+* **[AudioLink](https://github.com/llealloo/audiolink)** (llealloo) — The live spectrum drives the lights along the floor rails and twin arcs.
+* **[KlakMath](https://github.com/keijiro/KlakMath)** (Keijiro Takahashi) — The spotlights use `CdsTween` to change direction smoothly as the beams converge and fan out. [Unlicense](ProjectEther/Assets/Plugins/KlakMath/LICENSE.txt)
+* **[VideoAreaLight](https://github.com/towneh/VideoAreaLight)** (Matt Town) — The specular lighting code from `RectAreaLight.hlsl` brings the screen’s colours onto the reflective floor. [MIT](ProjectEther/Assets/Shader/Stage/Upstream/LICENSE.txt)
 * **[X-PostProcessing-Library](https://github.com/QianMo/X-PostProcessing-Library) (by QianMo)**: A library of URP post-processing filters that raised the visual ceiling for this project. In fond remembrance of QianMo.
-* **[Effekseer](https://effekseer.github.io/)**: An extremely powerful and cross-platform open-source particle effect editing tool, the core arsenal for building our anime-style dynamic interactive stage.
+* **[Effekseer](https://effekseer.github.io/)** — Powers drifting motes, hit sparks and Kiai bursts on stage.
 * **[Graphy](https://github.com/Tayx94/graphy) (Tayx94 / Martín Pane) [MIT]**: FPS, Memory, and Audio stats and graphs for the floor performance monitor, using v4.0.0 pinned to commit [`1068f3de2bc9f1e4a905150abd59f31e6dead679`](https://github.com/Tayx94/graphy/commit/1068f3de2bc9f1e4a905150abd59f31e6dead679).
 * **[Unity](https://unity.com/)**: Thanks to the official **XR Interaction Toolkit**, **Universal Render Pipeline** and **VFX Graph**, enabling every ordinary indie developer to single-handedly create 3D immersive worlds with exceptional fluidity and visual fidelity.
 * **Oxanium SemiBold (Severin Meyer, SIL OFL 1.1)** is used for the game title, gameplay HUD, pause and result display text. [Font project](https://github.com/sevmeyer/oxanium) · [Bundled license](ProjectEther/Assets/Resources/MainMenu/Oxanium-OFL.txt)
+
+**Stage design references**
+
+* **[pychorus](https://github.com/vivjay30/pychorus)** (vivjay30) — Its approach to chroma and time-lag similarity informed our C# implementation for detecting repeated phrases. [MIT](ProjectEther/Assets/Scripts/Visuals/Stage/Music/pychorus-LICENSE.txt)
+* **[Unity StageLightManeuver](https://github.com/murasaqi/Unity_StageLightManeuver)** (murasaqi) — A reference for grouping lights and blending cues between groups.
+* **[Unity URP Volumetric Light](https://github.com/CristianQiu/Unity-URP-Volumetric-Light)** (CristianQiu) — Informed the light scattering inside individual beams.
+* **[Volumetric Lines](https://github.com/johannesugb/VolumetricLinesUnity)** (johannesugb) — A reference for drawing slender beams with low-polygon geometry.
 
 ---
 

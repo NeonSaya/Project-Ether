@@ -196,7 +196,7 @@ A: 我们的 SB 引擎参考了 osu!lazer 和 storybrew 的开源实现，力求
 
 ## 📅 未来开发蓝图 (To-Do List)
 
-我们希望你戴上头显，既能亲手打完一首歌，也能坐下来，从前奏看到片尾。
+无论亲手演奏还是开启 AutoPlay，我们都希望你能从前奏到片尾，看到一场属于这首歌的演出。
 
 > 只给正式发布的功能打勾。「待发布」表示已合入源码，尚未发版。
 
@@ -207,13 +207,18 @@ A: 我们的 SB 引擎参考了 osu!lazer 和 storybrew 的开源实现，力求
 ### 阶段二：数据驱动的音频可视化舞台 (Audio $\rightarrow$ Visual)
 - [x] **打歌舞台** — 128 点频谱沿直线灯带和双弧展开。实时灯光和 Effekseer 粒子按画质档位启用，响应节拍、击打和 Kiai。
 - [x] **环形大厅** — 从主菜单到结算共用星空与暗镜面地台，试听点亮两翼，出成绩时灯光跟着评级换色。
-- [ ] **Storyboard 与舞台联动** — 让两侧灯光随片尾画面淡出，转场时沿外弧点亮少量光尘，留出中央读谱区。
-- [ ] **大型动态舞台** — 探索随音乐编排的 MMD 风格演出。
+- [ ] **动态舞台（待发布）** — 普通游玩和 AutoPlay 共用舞台。音色与和声影响配色和远景，旋律回归时灯束重新展开。纯谱也有完整演出，幕布映光只读取视频与 Storyboard 的最终合成画面。
+- [ ] **Storyboard 转场** — 让两侧灯光随片尾画面淡出，转场时沿外弧点亮少量光尘，留出中央读谱区。
+- [ ] **舞台方案对照（待评估）** — 在 Unity 2022 中固定曲目和视点，对比观感、遮挡、双眼舒适度和帧时间，确认有收益再替换现有实现。
+  - **S** — 对比 Unity URP Volumetric Light 的局部体积散射，用 Sonosthesia 试验随音乐变化的远景形变。
+  - **A** — 评估 StageLightManeuver 的灯组编舞与 Unity Splines 的空间光轨。
+  - **B** — 评估 UnitySSGIURP 对间接光和暗镜面的改善。
 
 ### 阶段三：osu! 经典特性 VR 重塑
 - [x] **Storyboard 与视频** — 支持独立的 `.osb` 和 `.osu` 里的内联动画。背景图、视频与 Storyboard 合成后统一调节亮度和透明度。
 - [ ] **跳过尾奏（待发布）** — 结算会等到 Storyboard 最后一个可播放的事件，纯视频不会延长等待。点「跳过尾奏」后，音乐在结算页继续播放。
 - [ ] **谱面音效（待发布）** — 支持 Storyboard 定时 `Sample` 和物件自定义击打音。击打音文件缺失时回退到皮肤音效。
+- [ ] **本地音频兼容（待发布）** — 支持路径中的 `+`，空 WAV 保持静音。遇到 Xing 头标记为零帧的 MP3，核实音频帧后只在临时副本中修复。
 
 ### 阶段四：多平台设备全面适配 (PC / Quest / Pico)
 - [x] **双平台构建** — 支持 Windows PC VR 和 Android 一体机。PC 可将 `.osz` 放入 Songs 目录，一体机可用系统文件选择器导入。
@@ -225,16 +230,15 @@ A: 我们的 SB 引擎参考了 osu!lazer 和 storybrew 的开源实现，力求
 
 ### 阶段六：曲库与沉浸式播放
 - [x] **选歌与试听** — 支持搜索、排序、筛选、收藏、最近游玩和随机选歌，返回时保留浏览位置。
-- [ ] **媒体标识与筛选** — 按难度标出 Storyboard、视频和静态背景，方便挑选想看的演出。
-- [ ] **下一首与歌单** — 从结算页按当前列表顺序接着打，也可以自建歌单，开启 AutoPlay 连播。
-- [ ] **沉浸式观赏** — 隐藏分数、判定提示和音符，只留下音乐、谱师的画面和身边的舞台。
+- [ ] **媒体筛选（待发布）** — 按谱面包筛选「有 SB」和「有视频」。两项都选时，满足任一项即可。
+- [ ] **自定义歌单（待发布）** — 按难度添加和排序。仅歌单模式提供「下一首」，切歌时保留 Mod。AutoPlay 结算后倒计时 5 秒连播，可取消，末首停下。
 - [ ] **本地成绩（构想）** — 按难度和 Mod 保存个人最佳与历史成绩，单独记录 AutoPlay 演示。
 
 ### 阶段？？？：星河彼岸 — 🔭 Unity 6
 
 - [ ] **引擎迁移（测试中）** — [`unity6-beta`](https://github.com/NeonSaya/Project-Ether/tree/unity6-beta) 已能在 Unity 6 编辑器中游玩，URP 和 Effekseer 已启用 Render Graph。正式版仍使用 Unity 2022 LTS。
 - [ ] **渲染优化** — 评估将 Storyboard 合成移入 Render Graph 的收益，以及 GPU Resident Drawer 和 STP 在 VR 中的适用性。
-- [ ] **双平台回归** — 用同一批谱面在 PC VR 和一体机上对比 Unity 2022 和 Unity 6 的判定、媒体播放、画质和帧时间。
+- [ ] **双平台回归** — 用同一批谱面在 PC VR 和一体机上对比 Unity 2022 和 Unity 6 的判定、媒体播放、舞台效果和帧时间。
 
 ---
 
@@ -260,13 +264,23 @@ A: 我们的 SB 引擎参考了 osu!lazer 和 storybrew 的开源实现，力求
 * **[storybrew](https://github.com/Damnae/storybrew)**: Storyboard 编辑器与渲染推演的参考标杆。其命令时间轴系统、缓动函数实现、Loop/Trigger 运行时解析、以及 Sprite 合成逻辑，帮助我们逐一校准了渲染管线的每一个细节。
 * **[osu-droid](https://github.com/osudroid/osu-droid)**: 其久经考验的 C# 开源解析代码，为我们独立手写并实现零误差的顶级谱面解析器 (`OsuParser`) 提供了极其关键且无可替代的参考。
 * **[OsuParsers](https://github.com/mrflashstudio/OsuParsers)**: 轻量级 .osu/.osb 文件格式解析库。其清晰的解码器架构与数据模型设计，为我们的谱面解析器补全与校验提供了重要的对照参考。
-* **[Lasp](https://github.com/keijiro/Lasp) (by Keijiro Takahashi)**: 大神出品的极低延迟音频分析库，是我们实时捕获高精度 FFT 数据流的终极基石。
-* **[AudioLink](https://github.com/llealloo/vrc-udon-audio-link)**: 源自 VRChat 极客社区的革命性系统，为本项目的“音频数据驱动视觉”（Audio-Reactive Visuals）提供了核心数据通道。
+* **[StbImageSharp](https://github.com/StbSharp/StbImageSharp)** (StbImageSharpTeam) — 用 C# 解码 Storyboard 的图片和动画帧。 [Unlicense](ProjectEther/Assets/Plugins/StbImageSharp/NOTICE.md)
+* **[Lasp](https://github.com/keijiro/Lasp)** (Keijiro Takahashi) — 舞台使用 Lasp 2.1.8 的 FFT 内核分析歌曲中的音高分布。 [Unlicense](ProjectEther/Assets/Scripts/Visuals/Stage/Music/Lasp/LICENSE.txt)
+* **[AudioLink](https://github.com/llealloo/audiolink)** (llealloo) — 实时频谱驱动脚边的灯带和头顶的双弧。
+* **[KlakMath](https://github.com/keijiro/KlakMath)** (Keijiro Takahashi) — 灯头用 `CdsTween` 平滑转向，在乐句交替时自然收束、展开。 [Unlicense](ProjectEther/Assets/Plugins/KlakMath/LICENSE.txt)
+* **[VideoAreaLight](https://github.com/towneh/VideoAreaLight)** (Matt Town) — 移植了 `RectAreaLight.hlsl` 的镜面反射计算，让幕布的光落到地板上。 [MIT](ProjectEther/Assets/Shader/Stage/Upstream/LICENSE.txt)
 * **[X-PostProcessing-Library](https://github.com/QianMo/X-PostProcessing-Library) (by 浅墨)**: 提供了无比惊艳的 URP 定制化后期处理大片级滤镜库，极大拔高了项目的画面张力上限。在此深切缅怀 浅墨 大神。
-* **[Effekseer](https://effekseer.github.io/)**: 极其强大且跨平台的开源粒子特效编辑工具，是我们构建二次元风格动感交互舞台的核心武器库。
+* **[Effekseer](https://effekseer.github.io/)** — 用于舞台浮尘、击打火花和 Kiai 时的粒子喷发。
 * **[Graphy](https://github.com/Tayx94/graphy) (Tayx94 / Martín Pane) [MIT]**: 为地面性能监视器提供 FPS、内存和音频统计与图表，使用 v4.0.0，固定提交为 [`1068f3de2bc9f1e4a905150abd59f31e6dead679`](https://github.com/Tayx94/graphy/commit/1068f3de2bc9f1e4a905150abd59f31e6dead679)。
 * **[Unity](https://unity.com/)**: 感谢官方提供的 **XR Interaction Toolkit**、**Universal Render Pipeline** 与 **VFX Graph**，让每一位平凡的独立开发者，都能凭一己之力打造出拥有极高流畅度与画面表现力的 3D 沉浸式世界。
 * **Oxanium SemiBold（Severin Meyer，SIL OFL 1.1）** 用于游戏主标题、游玩 HUD、暂停与结算界面的显示字形。[字体项目](https://github.com/sevmeyer/oxanium) · [随游戏附带的许可](ProjectEther/Assets/Resources/MainMenu/Oxanium-OFL.txt)
+
+**舞台演出参考**
+
+* **[pychorus](https://github.com/vivjay30/pychorus)** (vivjay30) — 借鉴音级与时滞相似度的分析思路，在 C# 中识别反复出现的乐句。 [MIT](ProjectEther/Assets/Scripts/Visuals/Stage/Music/pychorus-LICENSE.txt)
+* **[Unity StageLightManeuver](https://github.com/murasaqi/Unity_StageLightManeuver)** (murasaqi) — 灯具分组与组间过渡的设计参考。
+* **[Unity URP Volumetric Light](https://github.com/CristianQiu/Unity-URP-Volumetric-Light)** (CristianQiu) — 为局部光束的散射效果提供参考。
+* **[Volumetric Lines](https://github.com/johannesugb/VolumetricLinesUnity)** (johannesugb) — 为用少量几何体表现细光束提供参考。
 
 ---
 

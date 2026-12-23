@@ -1033,6 +1033,24 @@ namespace OsuVR.Storyboard
             return false;
         }
 
+        // 跳转只改变解码目标。舞台要等解码器实际走到目标附近，不能把尚未替换的旧画面再次映到地板。
+        internal bool HasStageVideoFrame(double songSeconds)
+        {
+            if (!hasVideo || videoPlayer == null)
+                return true;
+            double target = songSeconds - videoOffsetMs * .001;
+            if (target < 0)
+                return true;
+            if (!videoPlayer.isPrepared || _videoSeekPending || videoPlayer.frame < 0)
+                return false;
+            if (videoPlayer.length > 0)
+                target = math.min(target, videoPlayer.length);
+            // 与视频播放的漂移容差一致，低帧率素材额外允许一帧时差。
+            double tolerance =
+                videoPlayer.frameRate > 0 ? math.max(.3, 1.0 / videoPlayer.frameRate) : .3;
+            return math.abs(videoPlayer.time - target) <= tolerance;
+        }
+
         void SeekVideoTime(double time)
         {
             if (!videoPlayer.canSetTime)

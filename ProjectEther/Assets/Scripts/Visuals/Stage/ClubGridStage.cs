@@ -101,6 +101,10 @@ namespace OsuVR
         private Texture2D stagePalette;
         private Material sky;
         private GameObject performance;
+        private int dustRevision;
+
+        // 地板衬在零高度的平台下方一层，足以分离深度精度造成的共面闪烁。
+        private static readonly Vector3 GlassOffset = Vector3.down * SpectrumStageGeometry.Inlay;
 
         protected override void ClearStage()
         {
@@ -108,7 +112,7 @@ namespace OsuVR
             atrium = null;
             DestroySafe(atriumPalette);
             atriumPalette = null;
-            spectrumStage?.Hide();
+            spectrumStage?.Dispose();
             spectrumStage = null;
             sky = null;
             performance = null;
@@ -197,6 +201,15 @@ namespace OsuVR
                 return go.GetComponent<MeshFilter>();
             }
             var projectors = new StageProjectors();
+            var airShader = Resources.Load<Shader>("Stage/StageAir");
+            MeshFilter air = null;
+            if (airShader != null && airShader.isSupported)
+            {
+                air = Part("StageAir", true, true);
+                var airMaterial = air.GetComponent<Renderer>().sharedMaterial;
+                airMaterial.shader = airShader;
+                airMaterial.renderQueue = 2880;
+            }
             for (int i = 0; i < StageProjectors.MaxLights; i++)
                 projectors.Mount(i, AddEmpty("StageSpot_" + i, Vector3.zero, Quaternion.identity));
             spectrumStage = new SpectrumStage(
@@ -205,6 +218,16 @@ namespace OsuVR
                 Part("SpectrumFrame", false),
                 Part("SpectrumLights", true),
                 Part("SpectrumShafts", true, true),
+                air,
+                Part("DistantLights", true, true),
+                AddMesh(
+                        "ScreenReflection",
+                        NewMesh(EtherSky.CreateGlass()),
+                        null,
+                        GlassOffset,
+                        Quaternion.identity
+                    )
+                    .GetComponent<Renderer>(),
                 probe,
                 stagePalette
             );
@@ -239,7 +262,7 @@ namespace OsuVR
                     "AtriumGlass",
                     NewMesh(EtherSky.CreateGlass()),
                     glassMaterial,
-                    Vector3.down * .024f,
+                    GlassOffset,
                     Quaternion.identity
                 );
                 atrium = new EtherAtrium(
@@ -284,9 +307,18 @@ namespace OsuVR
                 )
             );
             var baseRoot = performance != null ? performance.transform : transform;
-            AddMesh("FloorGrid", gridMesh, _matGrid, Vector3.zero, Quaternion.identity, baseRoot);
+            bool legacyFloor = spectrumStage == null || !spectrumStage.HasGlass;
+            if (legacyFloor)
+                AddMesh(
+                    "FloorGrid",
+                    gridMesh,
+                    _matGrid,
+                    Vector3.zero,
+                    Quaternion.identity,
+                    baseRoot
+                );
 
-            if (showOuterGrid)
+            if (showOuterGrid && legacyFloor)
             {
                 Mesh outerGrid = NewMesh(
                     NeonStageKit.CreateFlatGrid(
@@ -513,6 +545,20 @@ namespace OsuVR
             Color signalColor = NeonStageKit.Scale(baseColor, glowScale * sourceLevel);
             Color outerColor = NeonStageKit.Scale(ColorB, glowScale * sourceLevel);
             var tones = system != null ? system.Response.Tones : default;
+            var profile = StageProfile.Current;
+            if (profile.Active && system != null && system.Response.InGameplay)
+            {
+                var show = system.Response;
+                float level = Mathf.Lerp(.58f, 1.04f, show.Music.Reach);
+                float soft = profile.Soft ? .66f : 1f;
+                pulse *= soft * Mathf.Lerp(1f, level, show.Arrangement);
+                audio =
+                    Mathf.Lerp(
+                        audio,
+                        audio * .55f + .21f * show.Music.Bass + .10f * show.Motion.Spin,
+                        show.Arrangement
+                    ) * soft;
+            }
             if (spectrumStage != null && tones.Active && !overrideColors)
             {
                 signalColor = Color.Lerp(
@@ -573,10 +619,31 @@ namespace OsuVR
                 EtherealEnvironment.Instance != null
                     ? Mathf.Clamp01(EtherealEnvironment.Instance.GetParticleDensity())
                     : 1f;
-            bool accent = spectrumStage != null && spectrumStage.Apply(system, density);
+            if (!profile.Particles)
+                density = 0f;
+            bool accent = spectrumStage != null && spectrumStage.Apply(system, density, profile);
             // 灯槽喷发时短暂减少新生微尘，保留在场粒子的自然消退。
             if (_sparkles != null)
             {
+                bool paused = system != null && system.Response.IsPaused;
+                if (system != null && dustRevision != system.Response.TimelineRevision)
+                {
+                    dustRevision = system.Response.TimelineRevision;
+                    if (profile.Active)
+                        _sparkles.Clear(false);
+                }
+                if (density <= 0f)
+                {
+                    if (!_sparkles.isStopped || _sparkles.particleCount > 0)
+                        _sparkles.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
+                }
+                else if (paused)
+                {
+                    if (_sparkles.isPlaying)
+                        _sparkles.Pause(false);
+                }
+                else if (!_sparkles.isPlaying && _sparkles.gameObject.activeInHierarchy)
+                    _sparkles.Play(false);
                 NeonStageKit.SetMaterialLevel(
                     _matSparkles,
                     tones.Active && !overrideColors

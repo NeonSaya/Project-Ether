@@ -40,6 +40,7 @@ namespace OsuVR
                 uv = uv,
                 triangles = indices,
             };
+            glass.RecalculateNormals();
             glass.UploadMeshData(true);
             return glass;
         }
