@@ -287,6 +287,8 @@ namespace OsuVR
         private bool stageRailActive;
         private bool atriumRequested;
         private bool atriumActive;
+        private bool stageGlassRequested;
+        private bool mirrorCovered;
         private ParticleSystem[] ambientLayers;
 
         // AudioLink 频谱数据
@@ -2076,6 +2078,8 @@ namespace OsuVR
         // ---- 两侧频谱粒子更新 ----
         internal void BindStageRail() => stageRailRequested = true;
 
+        internal void BindStageGlass() => stageGlassRequested = true;
+
         internal Material StardustMaterial => particleMaterial;
 
         // 只在本帧确实绘制大厅时接管环境。切换风格、关闭组件或资源缺失时自动交还。
@@ -2097,9 +2101,15 @@ namespace OsuVR
                 foreach (var layer in ambientLayers)
                     if (layer != null)
                         layer.gameObject.SetActive(!atriumActive);
-                if (mirrorFloorObj != null)
-                    mirrorFloorObj.GetComponent<MeshRenderer>().forceRenderingOff = atriumActive;
             }
+            bool covered = atriumActive || stageGlassRequested;
+            if (mirrorCovered != covered && mirrorFloorObj != null)
+            {
+                // 性能面板仍挂在原物体上，只交还或接管地面绘制。
+                mirrorCovered = covered;
+                mirrorFloorObj.GetComponent<MeshRenderer>().forceRenderingOff = covered;
+            }
+            stageGlassRequested = false;
             atriumRequested = false;
             if (stageRailActive != stageRailRequested)
             {
@@ -2355,6 +2365,15 @@ namespace OsuVR
                     seconds,
                     lights != null ? lights.Response.PhrasePhase : 0f
                 );
+                if (lights != null && StageProfile.Current.Active)
+                {
+                    var previous = lights.Response;
+                    Tones = Tones.Arrange(
+                        previous.Score,
+                        previous.Arrangement,
+                        previous.Music.Reach
+                    );
+                }
             }
             UpdateBeatTiming();
             UpdateBeatPulseDecay();

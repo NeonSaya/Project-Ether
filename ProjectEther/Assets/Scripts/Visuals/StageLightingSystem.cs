@@ -37,6 +37,10 @@ namespace OsuVR
             internal Color Accent;
             internal AudioManager.HitFrame Hits;
             internal StageTones Tones;
+            internal StageScore Score;
+            internal StageScore.Phrase Music;
+            internal StageScore.Motion Motion;
+            internal float Arrangement;
             public bool InGameplay,
                 IsPaused,
                 IsKiai;
@@ -185,6 +189,9 @@ namespace OsuVR
         RhythmGameManager _gameManager;
         ScoreManager _lastScoreManager;
         Beatmap _lastBeatmap;
+        private StageScore score;
+        private AudioClip analyzedClip;
+        private float musicBlend;
         double _lastMusicTime;
         bool _hasHitSample;
 
@@ -228,6 +235,16 @@ namespace OsuVR
             BuildRig();
         }
 
+        private void OnDisable() => ReleaseScore();
+
+        private void ReleaseScore()
+        {
+            score?.Dispose();
+            score = null;
+            analyzedClip = null;
+            musicBlend = 0f;
+        }
+
         void OnDestroy()
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
@@ -259,6 +276,7 @@ namespace OsuVR
         {
             // 仅在场景装载时查找；实际计分组件可在该管理器的 Start 中稍后接线。
             _gameManager = FindFirstObjectByType<RhythmGameManager>();
+            ReleaseScore();
             _hasHitSample = false;
             _hitFlash = 0f;
             _prevSpectrum = 0f;
@@ -286,20 +304,21 @@ namespace OsuVR
             while (low < high)
             {
                 int middle = (low + high + 1) / 2;
-                if (timing[middle].Time <= musicTimeMs)
+                if (timing[middle].Time <= musicTimeMs + 1e-6)
                     low = middle;
                 else
                     high = middle - 1;
             }
             var point = timing[low];
             if (
-                point.MsPerBeat <= 0
+                point.MsPerBeat < .001
                 || double.IsNaN(point.MsPerBeat)
                 || double.IsInfinity(point.MsPerBeat)
             )
                 return 0;
             // 红线切换后重新计拍；直接求目标位置，不在跳过前奏或 Retry 时补发旧拍。
-            double beat = (musicTimeMs - point.Time) / point.MsPerBeat;
+            double offset = musicTimeMs - point.Time;
+            double beat = Math.Abs(offset) < 1e-6 ? 0 : offset / point.MsPerBeat;
             double bars = beat / Math.Max(1, point.TimeSignature);
             measurePhase = (float)(bars - Math.Floor(bars));
             // 快歌用四小节，慢歌用两小节，让底光在数秒内完整地起落一次。
@@ -359,6 +378,53 @@ namespace OsuVR
             }
         }
 
+        private void PrepareScore(EtherealEnvironment env)
+        {
+            if (
+                style != StageStyle.ClubGrid
+                || !enableStage
+                || _gameManager == null
+                || env == null
+                || env.CurrentPhase != EtherealEnvironment.GamePhase.Playing
+            )
+            {
+                if (score != null)
+                    ReleaseScore();
+                return;
+            }
+
+            var profile = StageProfile.Current;
+            var clip = _gameManager.musicClip;
+            if (!profile.Active || !clip || _gameManager.isGameEnded)
+            {
+                // 本曲已完成的编排只占托管内存，关闭后可直接复用。未读完的频谱缓冲立即释放。
+                if (
+                    score != null
+                    && (!score.Ready || !clip || clip != analyzedClip || _gameManager.isGameEnded)
+                )
+                    ReleaseScore();
+                return;
+            }
+            if (_gameManager.IsPaused)
+                return;
+            if (analyzedClip != clip)
+            {
+                ReleaseScore();
+                analyzedClip = clip;
+                score = new StageScore(clip);
+            }
+            if (!score.Ready)
+            {
+                score.Advance(
+                    _gameManager.isBufferPhase
+                        ? (profile.Standalone ? 6 : 12)
+                        : (profile.Standalone ? 2 : 5)
+                );
+                return;
+            }
+            musicBlend = Mathf.MoveTowards(musicBlend, 1f, Time.unscaledDeltaTime * 1.2f);
+        }
+
         void SampleResponse(EtherealEnvironment env)
         {
             bool inGameplay =
@@ -372,7 +438,7 @@ namespace OsuVR
             var scoreManager = _gameManager != null ? _gameManager.scoreManager : null;
             double musicTime = _gameManager != null ? _gameManager.currentMusicTimeMs : 0d;
             int combo = scoreManager != null ? scoreManager.GetCurrentCombo() : 0;
-            long score = scoreManager != null ? scoreManager.GetCurrentScore() : 0;
+            long points = scoreManager != null ? scoreManager.GetCurrentScore() : 0;
             bool reset =
                 !_hasHitSample
                 || !inGameplay
@@ -395,7 +461,7 @@ namespace OsuVR
             {
                 if (reset || paused)
                     _hitFlash = 0f;
-                else if (score > _lastScore)
+                else if (points > _lastScore)
                     _hitFlash = 1f;
                 else if (_lastCombo > 0 && combo < _lastCombo)
                     _hitFlash = 0.55f;
@@ -458,6 +524,21 @@ namespace OsuVR
                         : 1f,
                 };
                 ReadPhrase(map, musicTime, ref sample);
+                if (inGameplay && style == StageStyle.ClubGrid && StageProfile.Current.Active)
+                {
+                    sample.Motion = StageScore.Gesture(map, musicTime);
+                    if (
+                        score != null
+                        && score.Ready
+                        && musicBlend > 0f
+                        && analyzedClip == _gameManager.musicClip
+                    )
+                    {
+                        sample.Score = score;
+                        sample.Arrangement = musicBlend;
+                        sample.Music = score.At(musicTime);
+                    }
+                }
                 Response = sample;
             }
 
@@ -469,7 +550,7 @@ namespace OsuVR
                 reset || paused ? 0f : Mathf.Max(0f, spectrum - _prevSpectrum) * spectrumTransient;
             _spectrumLevel = Mathf.Clamp(spectrum, 0f, 2f);
             _prevSpectrum = spectrum;
-            _lastScore = score;
+            _lastScore = points;
             _lastCombo = combo;
             _lastBeatmap = map;
             _lastScoreManager = scoreManager;
@@ -561,6 +642,7 @@ namespace OsuVR
         void Update()
         {
             EtherealEnvironment env = EtherealEnvironment.Instance;
+            PrepareScore(env);
             SampleResponse(env);
             if (!_built)
             {

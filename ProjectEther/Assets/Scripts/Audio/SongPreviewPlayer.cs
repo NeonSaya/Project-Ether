@@ -2,7 +2,6 @@ using System;
 using System.Collections;
 using System.IO;
 using UnityEngine;
-using UnityEngine.Networking;
 using UnityEngine.SceneManagement;
 
 namespace OsuVR
@@ -25,7 +24,7 @@ namespace OsuVR
         private string requestedAudioPath;
         private float requestedPreviewTimeMs;
         private Coroutine selectionRoutine;
-        private UnityWebRequest pendingRequest;
+        private BeatmapAudioRequest pendingRequest;
         private uint requestVersion;
         private float loadDeadline;
         private float fadeGain;
@@ -120,15 +119,13 @@ namespace OsuVR
             if (previewClip == null || !SameAudioPath(audioPath, loadedAudioPath))
             {
                 ReleaseClip();
-                UnityWebRequestAsyncOperation operation = BeginLoad(audioPath);
-                if (operation == null)
-                {
-                    selectionRoutine = null;
-                    yield break;
-                }
-
-                // 本地解码也使用实际时间上限，防止底层请求卡住后相同选曲永远无法重试。
-                while (!operation.isDone && Time.realtimeSinceStartup < loadDeadline)
+                loadDeadline = Time.realtimeSinceStartup + LoadTimeout;
+                pendingRequest = new BeatmapAudioRequest(audioPath, GetAudioType(audioPath));
+                // 取消和超时覆盖原音源与一次零帧回退，切歌时不能移交旧音源。
+                while (
+                    Time.realtimeSinceStartup < loadDeadline
+                    && !pendingRequest.TryFinish(out previewClip)
+                )
                     yield return null;
                 if (version != requestVersion)
                     yield break;
@@ -136,24 +133,16 @@ namespace OsuVR
                 {
                     Debug.LogWarning("[SongPreview] 试听音频加载超时，请重新选择重试");
                     ReleaseRequest();
+                    ReleaseClip();
                     selectionRoutine = null;
                     requestedAudioPath = null;
                     yield break;
                 }
-
-                if (pendingRequest.result != UnityWebRequest.Result.Success)
-                {
-                    Debug.LogWarning($"[SongPreview] 试听音频加载失败: {pendingRequest.error}");
-                    ReleaseRequest();
-                    selectionRoutine = null;
-                    yield break;
-                }
-
-                previewClip = DownloadHandlerAudioClip.GetContent(pendingRequest);
+                string error = pendingRequest.Error;
                 ReleaseRequest();
-                if (previewClip == null || previewClip.samples <= 0)
+                if (previewClip == null)
                 {
-                    ReleaseClip();
+                    Debug.LogWarning($"[SongPreview] 试听音频加载失败: {error}");
                     selectionRoutine = null;
                     yield break;
                 }
@@ -180,28 +169,6 @@ namespace OsuVR
             previewEndDspTime = AudioSettings.dspTime + duration;
             yield return FadeTo(1f, Mathf.Min(FadeInDuration, duration * 0.5f));
             selectionRoutine = null;
-        }
-
-        private UnityWebRequestAsyncOperation BeginLoad(string audioPath)
-        {
-            try
-            {
-                // Uri 正确转义空格、中文、# 与 %，不能直接拼接 file://。
-                string uri = new Uri(Path.GetFullPath(audioPath)).AbsoluteUri;
-                pendingRequest = UnityWebRequestMultimedia.GetAudioClip(
-                    uri,
-                    GetAudioType(audioPath)
-                );
-                ((DownloadHandlerAudioClip)pendingRequest.downloadHandler).streamAudio = false;
-                loadDeadline = Time.realtimeSinceStartup + LoadTimeout;
-                return pendingRequest.SendWebRequest();
-            }
-            catch (Exception exception)
-            {
-                Debug.LogWarning($"[SongPreview] 无法开始试听: {exception.Message}");
-                ReleaseRequest();
-                return null;
-            }
         }
 
         private IEnumerator FadeTo(float target, float duration)
@@ -270,20 +237,7 @@ namespace OsuVR
 
         private void ReleaseRequest()
         {
-            if (pendingRequest == null)
-                return;
-
-            // 完成解码但还未被协程接收的 Clip 也归此播放器释放。
-            if (pendingRequest.isDone && pendingRequest.result == UnityWebRequest.Result.Success)
-            {
-                var handler = pendingRequest.downloadHandler as DownloadHandlerAudioClip;
-                AudioClip downloadedClip = handler != null ? handler.audioClip : null;
-                if (downloadedClip != null && downloadedClip != previewClip)
-                    Destroy(downloadedClip);
-            }
-            if (!pendingRequest.isDone)
-                pendingRequest.Abort();
-            pendingRequest.Dispose();
+            pendingRequest?.Dispose();
             pendingRequest = null;
         }
 

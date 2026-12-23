@@ -26,6 +26,7 @@ namespace OsuVR
         private readonly Dictionary<int, RenderPipelineAsset> originalPipelines = new();
         private readonly Dictionary<int, UniversalRenderPipelineAsset> runtimePipelines = new();
         private int initialQualityLevel;
+        private UniversalRenderPipelineAsset concertPipeline;
 
         private const string PREF_KEY_AUDIO_OFFSET = "Settings_AudioOffset";
         private const string PREF_KEY_MASTER_VOLUME = "Settings_MasterVolume";
@@ -51,6 +52,11 @@ namespace OsuVR
         private const string PREF_KEY_ENABLE_SB_PLAYBACK = "Settings_EnableSBPlayback";
         private const string PREF_KEY_SB_SCREEN_DISTANCE = "Settings_SBScreenDistance";
         private const string PREF_KEY_SB_SCREEN_ALPHA = "Settings_SBScreenAlpha";
+        private const string StageKey = "Settings_DynamicStage";
+        private const string SceneryKey = "Settings_StageScenery";
+        private const string ReflectionsKey = "Settings_StageReflections";
+        private const string StageParticlesKey = "Settings_StageParticles";
+        private const string SoftLightingKey = "Settings_SoftStageLighting";
 
         // =========================================================
         // 跨平台画质预设
@@ -164,7 +170,8 @@ namespace OsuVR
             int currentQuality = QualitySettings.GetQualityLevel();
             foreach (var pair in runtimePipelines)
             {
-                if (QualitySettings.GetRenderPipelineAssetAt(pair.Key) == pair.Value)
+                var current = QualitySettings.GetRenderPipelineAssetAt(pair.Key);
+                if (current == pair.Value || (concertPipeline && current == concertPipeline))
                 {
                     QualitySettings.SetQualityLevel(pair.Key, false);
                     QualitySettings.renderPipeline = originalPipelines[pair.Key];
@@ -175,6 +182,8 @@ namespace OsuVR
                 runtimePipelines.Count > 0 ? initialQualityLevel : currentQuality,
                 false
             );
+            if (concertPipeline)
+                Destroy(concertPipeline);
             runtimePipelines.Clear();
             originalPipelines.Clear();
             Destroy(settings);
@@ -217,6 +226,11 @@ namespace OsuVR
                 12.5f
             );
             settings.storyboardScreenAlpha = PlayerPrefs.GetFloat(PREF_KEY_SB_SCREEN_ALPHA, 0.5f);
+            settings.dynamicStage = PlayerPrefs.GetInt(StageKey, 1) == 1;
+            settings.stageScenery = PlayerPrefs.GetInt(SceneryKey, 1) == 1;
+            settings.stageReflections = PlayerPrefs.GetInt(ReflectionsKey, 1) == 1;
+            settings.stageParticles = PlayerPrefs.GetInt(StageParticlesKey, 1) == 1;
+            settings.softStageLighting = PlayerPrefs.GetInt(SoftLightingKey, 0) == 1;
 
             Debug.Log("[SettingsManager] Settings loaded from PlayerPrefs");
         }
@@ -253,6 +267,11 @@ namespace OsuVR
             );
             PlayerPrefs.SetFloat(PREF_KEY_SB_SCREEN_DISTANCE, settings.storyboardScreenDistance);
             PlayerPrefs.SetFloat(PREF_KEY_SB_SCREEN_ALPHA, settings.storyboardScreenAlpha);
+            PlayerPrefs.SetInt(StageKey, settings.dynamicStage ? 1 : 0);
+            PlayerPrefs.SetInt(SceneryKey, settings.stageScenery ? 1 : 0);
+            PlayerPrefs.SetInt(ReflectionsKey, settings.stageReflections ? 1 : 0);
+            PlayerPrefs.SetInt(StageParticlesKey, settings.stageParticles ? 1 : 0);
+            PlayerPrefs.SetInt(SoftLightingKey, settings.softStageLighting ? 1 : 0);
 
             PlayerPrefs.Save();
             Debug.Log("[SettingsManager] Settings saved to PlayerPrefs");
@@ -347,6 +366,16 @@ namespace OsuVR
             var urpAsset = GetRuntimePipeline(unityQuality);
             if (urpAsset != null)
             {
+                // PC 低中档仅在打歌时借用带附加灯和 Effekseer 的渲染器，保留玩家的全局档位。
+                if (
+                    settings.dynamicStage
+                    && Application.platform != RuntimePlatform.Android
+                    && SceneManager.GetActiveScene().name
+                        == (GameContext.Instance?.GameSceneName ?? "GameScene")
+                )
+                    urpAsset = ForStage(urpAsset, unityQuality);
+                if (QualitySettings.renderPipeline != urpAsset)
+                    QualitySettings.renderPipeline = urpAsset;
                 urpAsset.msaaSampleCount = aaValue;
                 urpAsset.renderScale = Mathf.Clamp(settings.renderScale, 0.5f, 1.0f);
             }
@@ -360,6 +389,32 @@ namespace OsuVR
             Debug.Log(
                 $"[SettingsManager] Graphics: Q={settings.qualityLevel}, AA={settings.antiAliasing}, RS={settings.renderScale:F2}, PD={settings.particleDensity:F2}, FPS={Application.targetFrameRate}"
             );
+        }
+
+        private UniversalRenderPipelineAsset ForStage(
+            UniversalRenderPipelineAsset normal,
+            int level
+        )
+        {
+            int high = UNITY_QUALITY_LEVELS[3];
+            if (level >= high || high >= QualitySettings.names.Length)
+                return normal;
+            if (!concertPipeline)
+            {
+                var source =
+                    QualitySettings.GetRenderPipelineAssetAt(high) as UniversalRenderPipelineAsset;
+                if (!source)
+                    return normal;
+                concertPipeline = Instantiate(source);
+                concertPipeline.name = source.name + " (Stage)";
+                concertPipeline.hideFlags = HideFlags.DontSave;
+            }
+            concertPipeline.shadowDistance = normal.supportsMainLightShadows
+                ? normal.shadowDistance
+                : 0f;
+            concertPipeline.shadowCascadeCount = normal.shadowCascadeCount;
+            concertPipeline.colorGradingLutSize = normal.colorGradingLutSize;
+            return concertPipeline;
         }
 
         private UniversalRenderPipelineAsset GetRuntimePipeline(int unityQuality)

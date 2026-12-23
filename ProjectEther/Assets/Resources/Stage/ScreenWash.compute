@@ -1,0 +1,37 @@
+#pragma kernel Reduce
+#include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
+
+Texture2D<float4> Source;
+Texture2D<float4> Previous;
+SamplerState sampler_linear_clamp;
+RWTexture2D<unorm float4> Wash;
+float4 Layout; // 反向分辨率、编码标志、平滑系数
+groupshared float3 light[64];
+
+// 每组取一个面光源色块。只读最终图像，不复制原画大小的 RT。
+[numthreads(8, 8, 1)]
+void Reduce(uint3 group : SV_GroupID, uint3 id : SV_GroupThreadID, uint key : SV_GroupIndex)
+{
+    float2 p = (group.xy + (id.xy + 0.5) / 8.0) * Layout.xy;
+    float4 source = Source.SampleLevel(sampler_linear_clamp, p, 0);
+    float3 value = saturate(source.rgb);
+    if (Layout.z > 0.5)
+        value = SRGBToLinear(value);
+    light[key] = value * (Layout.z > 1.5 ? source.a : 1.0);
+    GroupMemoryBarrierWithGroupSync();
+    [unroll]
+    for (uint stride = 32; stride > 0; stride >>= 1)
+    {
+        if (key < stride)
+            light[key] += light[key + stride];
+        GroupMemoryBarrierWithGroupSync();
+    }
+    if (key == 0)
+    {
+        float3 target = light[0] / 64.0;
+        float3 history = Previous.SampleLevel(sampler_linear_clamp, (group.xy + 0.5) * Layout.xy, 0).rgb;
+        // 高亮缓入，黑场立即收回，避免单帧白闪和残影。
+        float3 next = lerp(history, target, Layout.w);
+        Wash[group.xy] = float4(min(next, target * 2.5), 1);
+    }
+}

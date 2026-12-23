@@ -230,7 +230,7 @@ namespace OsuVR
                 if (!fileName.Contains("hit") && !fileName.Contains("slider"))
                     continue;
 
-                string url = new System.Uri(Path.GetFullPath(filePath)).AbsoluteUri;
+                string url = BeatmapAssetPath.AudioUri(filePath);
                 using (
                     UnityWebRequest www = UnityWebRequestMultimedia.GetAudioClip(url, AudioType.WAV)
                 )
@@ -239,6 +239,15 @@ namespace OsuVR
                     if (www.result == UnityWebRequest.Result.Success)
                     {
                         AudioClip clip = DownloadHandlerAudioClip.GetContent(www);
+                        if (clip == null)
+                            continue;
+                        if (clip.samples <= 0)
+                        {
+                            // 允许谱师用空 WAV 静音。保留音效键来阻止默认皮肤回填，零采样不能交给 FMOD 播放。
+                            beatmapSkinCache[fileName] = null;
+                            Destroy(clip);
+                            continue;
+                        }
                         clip.name = fileName;
                         beatmapSkinCache[fileName] = clip;
                     }
@@ -421,16 +430,18 @@ namespace OsuVR
         /// <summary>登记正在跟踪的滑条；共享循环音源只在最后一条退出时停止。</summary>
         public void StartSliderLoop(SliderController owner, SampleSet set, int index)
         {
-            if (owner == null || !sliderLoopOwners.Add(owner) || sliderLoopSource.isPlaying)
+            if (owner == null || sliderLoopOwners.Contains(owner))
                 return;
 
             AudioClip clip = GetClip(set, HitSoundType.Normal, index, true, false);
-            if (clip != null)
-            {
-                sliderLoopSource.clip = clip;
-                sliderLoopSource.volume = 0.5f * masterVolume * sfxVolume;
-                sliderLoopSource.Play();
-            }
+            if (clip == null)
+                return;
+            sliderLoopOwners.Add(owner);
+            if (sliderLoopSource.isPlaying)
+                return;
+            sliderLoopSource.clip = clip;
+            sliderLoopSource.volume = 0.5f * masterVolume * sfxVolume;
+            sliderLoopSource.Play();
         }
 
         public void StopSliderLoop(SliderController owner)

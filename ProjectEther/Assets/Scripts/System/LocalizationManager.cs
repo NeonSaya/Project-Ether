@@ -69,6 +69,23 @@ namespace OsuVR
                     new[] { "Open Source Acknowledgments", "开源致谢", "オープンソース謝辞" }
                 },
                 {
+                    "ui_credits_group_gameplay",
+                    new[]
+                    {
+                        "Gameplay & Beatmap Format",
+                        "玩法与谱面格式",
+                        "ゲームプレイと譜面形式",
+                    }
+                },
+                {
+                    "ui_credits_group_stage_references",
+                    new[] { "Stage Design References", "舞台演出参考", "ステージ演出の参考資料" }
+                },
+                {
+                    "ui_credits_group_tools",
+                    new[] { "Engine & Tools", "引擎与工具", "エンジンとツール" }
+                },
+                {
                     "ui_credits_section_licenses",
                     new[] { "Open Source Licenses", "开源许可", "オープンソースライセンス" }
                 },
@@ -214,6 +231,17 @@ namespace OsuVR
                     new[] { "Particle Density", "粒子密度", "パーティクル密度" }
                 },
                 { "ui_render_scale", new[] { "Render Scale", "渲染缩放", "レンダースケール" } },
+                {
+                    "ui_dynamic_stage",
+                    new[] { "Dynamic Stage", "动态舞台", "ダイナミックステージ" }
+                },
+                { "ui_stage_scenery", new[] { "Distant Lights", "远景灯阵", "遠景ライト" } },
+                {
+                    "ui_stage_reflections",
+                    new[] { "Screen Reflections", "幕布映光", "スクリーン反射" }
+                },
+                { "ui_stage_particles", new[] { "Stage Particles", "舞台粒子", "ステージ粒子" } },
+                { "ui_soft_stage", new[] { "Softer Lighting", "柔和灯光", "やわらかい照明" } },
                 {
                     "ui_show_fps",
                     new[] { "Performance Monitor", "性能监视器", "パフォーマンスモニター" }

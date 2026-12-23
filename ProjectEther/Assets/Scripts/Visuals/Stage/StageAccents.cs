@@ -1,5 +1,6 @@
 using Effekseer;
 using UnityEngine;
+using static OsuVR.SpectrumStageGeometry;
 
 namespace OsuVR
 {
@@ -25,9 +26,12 @@ namespace OsuVR
         private bool wasKiai;
         private bool armed;
         private bool launchFar;
+        private bool returnPending;
+        private bool inReprise;
         private float lastLaunch = float.NegativeInfinity;
         private float previousTime;
         private int revision;
+        internal StageBeamPalette Beams { get; set; }
 
         internal void Prepare(int tier)
         {
@@ -77,6 +81,7 @@ namespace OsuVR
             paused = false;
             armed = false;
             launchFar = false;
+            returnPending = inReprise = false;
             wasKiai = false;
             lastLaunch = float.NegativeInfinity;
         }
@@ -127,28 +132,50 @@ namespace OsuVR
             var tones = r.Tones;
             if (armed && r.Rest == 0 && noteFlare != null)
                 PlayHit(r, tier, density, strength, speed, sockets, lens, stage);
-            if (!r.IsKiai || r.Rest > 0f)
-                launchFar = false;
-            else if (
-                armed
-                && !wasKiai
-                && r.KiaiElapsed < 0.16f
-                && r.AnimationTime - lastLaunch > 2.4f
+            // 原曲在休息段仍可能进入高潮。只在真正变强的小节第一拍触发，跳过、暂停或重试不补发。
+            float delta = r.AnimationTime - previousTime;
+            float sinceLaunch = r.AnimationTime - lastLaunch;
+            bool contiguous = armed && delta >= 0 && delta < .20f;
+            bool music = r.Score != null && r.Arrangement > .9f;
+            bool marked = r.IsKiai && !wasKiai && r.Rest == 0f && r.KiaiElapsed < .16f;
+            bool firstBeat = r.MeasurePhase < previousMeasure && r.MeasurePhase < .15f;
+            // 同一旋律回来时把已有的双侧喷口留到下个强拍，不另起粒子系统，也不重放跳过的入场。
+            bool returning = r.Music.Reprise > (inReprise ? .32f : .67f);
+            if (!returning || !contiguous || marked)
+                returnPending = false;
+            else if (!inReprise && music && sinceLaunch > 8f)
+                returnPending = true;
+            inReprise = returning;
+            bool reprise = returnPending && firstBeat && r.Music.Reach > .53f && r.Activity < .77f;
+            if (firstBeat)
+                returnPending = false;
+            bool unmarked =
+                music
+                && !r.IsKiai
+                && firstBeat
+                && r.Music.Reach > .36f
+                && r.Music.Rise > .30f
+                && sinceLaunch > 8f;
+            if (
+                contiguous
+                && (marked || unmarked || reprise)
+                && sinceLaunch > 2.4f
+                && strength > .08f
             )
             {
                 lastLaunch = r.AnimationTime;
                 secondLaunch = Mathf.Clamp(r.BeatSeconds, .26f, .67f);
-                FirePair(0, 1.04f);
-                launchFar = tier >= 3 && density >= 0.5f;
+                FirePair(0, marked ? 1.04f : .88f);
+                launchFar = tier >= 3 && density >= .5f;
             }
-            else if (launchFar && r.KiaiElapsed >= secondLaunch)
+            else if (launchFar && sinceLaunch >= secondLaunch)
             {
-                if (r.KiaiElapsed < secondLaunch + 0.16f)
+                if (contiguous && sinceLaunch < secondLaunch + .16f && strength > .08f)
                     FirePair(2, 1.95f);
                 launchFar = false;
             }
 
-            if (armed && motes != null && r.Rest == 0f && r.AnimationTime - previousTime < .2f)
+            if (contiguous && motes != null && (r.Rest == 0f || (music && r.Music.Reach > .45f)))
                 PlayMotes(r, tier, density, strength, speed, sockets, stage);
 
             armed = true;
@@ -171,7 +198,10 @@ namespace OsuVR
                         stage.rotation * Quaternion.Euler(0f, 0f, j == 0 ? 8f : -8f)
                     );
                     handle.SetScale(Vector3.one * (size * Mathf.Lerp(0.65f, 1f, density)));
-                    var color = Color.Lerp(tones.Side(j), Color.white, .52f);
+                    var source = tones.Side(j);
+                    if (Beams != null)
+                        source = Beams.Get(j, offset == 0 ? NearArcPair : FarArcPair, source);
+                    var color = Color.Lerp(source, Color.white, .52f);
                     color = Color.Lerp(color, accent, .2f);
                     color.a = Mathf.Clamp01(1.14f * strength * Mathf.Sqrt(density));
                     handle.SetAllColor(color);
@@ -196,7 +226,8 @@ namespace OsuVR
             float interval =
                 (tier == 3 ? 1.19f : 1.97f)
                 * Mathf.Lerp(1.45f, 1f, density)
-                * (1f + .28f * r.Activity);
+                * (1f + .28f * r.Activity)
+                * Mathf.Lerp(1f, 1.25f - .41f * r.Music.Reach, r.Arrangement);
             bool downbeat = r.MeasurePhase < previousMeasure && r.MeasurePhase < .12f;
             if (elapsed < interval || (!downbeat && elapsed < interval * 1.2f))
                 return;
@@ -222,7 +253,10 @@ namespace OsuVR
             var drift = EffekseerSystem.PlayEffect(motes, stage.TransformPoint(origin));
             if (!drift.enabled)
                 return;
-            var tint = Color.Lerp(r.Tones.Side(side), Color.white, high ? .46f : .32f);
+            var originColor = r.Tones.Side(side);
+            if (Beams != null)
+                originColor = Beams.Get(side, high ? FarArcPair : NearArcPair, originColor);
+            var tint = Color.Lerp(originColor, Color.white, high ? .46f : .32f);
             tint.a = Mathf.Clamp01(gain * Mathf.Sqrt(density) * (high ? 1.1f : .94f));
             drift.SetAllColor(tint);
             drift.speed = speed;
@@ -289,7 +323,10 @@ namespace OsuVR
                 var handle = EffekseerSystem.PlayEffect(noteFlare, stage.TransformPoint(p));
                 if (!handle.enabled)
                     continue;
-                var tint = Color.Lerp(r.Tones.Side(i), Color.white, .41f);
+                var originColor = r.Tones.Side(i);
+                if (Beams != null && !fromLens)
+                    originColor = Beams.Get(i, OuterLampPair, originColor);
+                var tint = Color.Lerp(originColor, Color.white, .41f);
                 tint.a = Mathf.Clamp01(1.43f * gain * peak * Mathf.Sqrt(density));
                 handle.SetAllColor(tint);
                 handle.SetScale(Vector3.one * (p.z * .104f * size));
