@@ -205,7 +205,7 @@ namespace OsuVR
             // ============ 第 2 节：开源鸣谢 ============
             AddSectionTitle(parent, "Open Source Acknowledgments", "ui_credits_section_opensource");
 
-            AddGroupTitle(parent, "Gameplay & Beatmap Format", null);
+            AddGroupTitle(parent, "Gameplay & Beatmap Format", "ui_credits_group_gameplay");
             AddEntry(
                 parent,
                 "osu! (peppy) — the soul of this project's gameplay, and its open beatmap format (.osu)"
@@ -222,23 +222,45 @@ namespace OsuVR
             AddEntry(parent, "OsuParsers (mrflashstudio) [MIT] — .osu/.osb decoding reference");
             AddSpacing(parent, 8f);
 
-            AddGroupTitle(parent, "Audio", null);
+            AddGroupTitle(parent, "Audio", "ui_tab_audio");
             AddEntry(
                 parent,
-                "Lasp (Keijiro Takahashi) [Unlicense] — low-latency audio FFT capture"
+                "Lasp 2.1.8 (Keijiro Takahashi) [Unlicense] — FFT analysis of song audio"
             );
-            AddEntry(parent, "AudioLink (llealloo) [MIT] — audio-reactive visual data");
+            AddEntry(parent, "AudioLink (llealloo) [MIT] — live spectrum for the rails and arcs");
             AddSpacing(parent, 8f);
 
-            AddGroupTitle(parent, "Graphics", null);
+            AddGroupTitle(parent, "Graphics", "ui_tab_graphics");
+            AddEntry(
+                parent,
+                "StbImageSharp (StbImageSharpTeam) [Unlicense] — Storyboard image decoding"
+            );
+            AddEntry(
+                parent,
+                "KlakMath (Keijiro Takahashi) [Unlicense] — CdsTween for spotlight motion"
+            );
+            AddEntry(
+                parent,
+                "VideoAreaLight (Matt Town) [MIT] — specular reflections from the screen"
+            );
+            AddEntry(parent, "Effekseer [MIT] — stage dust, hit sparks and Kiai bursts");
             AddEntry(
                 parent,
                 "X-PostProcessing-Library (QianMo) [MIT] — URP post-processing filters"
             );
-            AddEntry(parent, "Effekseer [MIT] — open-source particle effect toolchain");
             AddSpacing(parent, 8f);
 
-            AddGroupTitle(parent, "Engine & Tools", null);
+            AddGroupTitle(parent, "Stage Design References", "ui_credits_group_stage_references");
+            AddEntry(parent, "pychorus (vivjay30) [MIT] — detecting repeated musical phrases");
+            AddEntry(
+                parent,
+                "Unity StageLightManeuver (murasaqi) — light groups and cue transitions"
+            );
+            AddEntry(parent, "Unity URP Volumetric Light (CristianQiu) — light scattering");
+            AddEntry(parent, "Volumetric Lines (johannesugb) — low-polygon beam geometry");
+            AddSpacing(parent, 8f);
+
+            AddGroupTitle(parent, "Engine & Tools", "ui_credits_group_tools");
             AddEntry(
                 parent,
                 "Unity [Unity Companion License] — URP / XR Interaction Toolkit / VFX Graph / TextMeshPro / Input System"
@@ -264,11 +286,13 @@ namespace OsuVR
 
             AddEntry(
                 parent,
-                "MIT License — applies to: osu!lazer (c) ppy Pty Ltd & contributors, storybrew (c) Damnae, OsuParsers (c) mrflashstudio, AudioLink (c) llealloo, X-PostProcessing-Library (c) contributors, Effekseer (c) contributors, Graphy",
+                "MIT License — osu!lazer (c) ppy Pty Ltd & contributors, storybrew (c) Damnae, OsuParsers (c) mrflashstudio, AudioLink (c) llealloo, X-PostProcessing-Library (c) contributors, Effekseer (c) contributors",
                 12f,
                 MutedColor
             );
-            AddEntry(parent, "Copyright (c) 2018 Martín Pane", 12f, MutedColor);
+            AddEntry(parent, "Graphy — Copyright (c) 2018 Martín Pane", 12f, MutedColor);
+            AddEntry(parent, "VideoAreaLight — Copyright (c) 2026 Matt Town", 12f, MutedColor);
+            AddEntry(parent, "pychorus — Copyright (c) 2018 vivjay30", 12f, MutedColor);
             AddParagraph(parent, MitLicenseText, 11f);
             AddSpacing(parent, 10f);
 
@@ -282,7 +306,7 @@ namespace OsuVR
 
             AddEntry(
                 parent,
-                "The Unlicense — applies to: Lasp (c) Keijiro Takahashi",
+                "The Unlicense — Lasp and KlakMath (Keijiro Takahashi), StbImageSharp (StbImageSharpTeam)",
                 12f,
                 MutedColor
             );

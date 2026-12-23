@@ -21,6 +21,11 @@ namespace OsuVR
         // 57、58 是两组喷口，59 到 63 是随画质逐级启用的地灯。偶数下标为左侧。
         internal const int SocketCount = (PaletteWidth / 2 - NearPort) * 2;
         internal const int FirstFan = (Fan - NearPort) * 2;
+        internal const int FanCount = SocketCount - FirstFan;
+        internal const int NearArcPair = 0;
+        internal const int FarArcPair = 3;
+        internal const int ArcMask = (1 << NearArcPair) | (1 << FarArcPair);
+        internal const int AllPairs = (1 << (FanCount / 2)) - 1;
         internal const float Inlay = .01f;
         private readonly Mesh[] shells = new Mesh[4];
         private readonly Mesh[] emitters = new Mesh[4];

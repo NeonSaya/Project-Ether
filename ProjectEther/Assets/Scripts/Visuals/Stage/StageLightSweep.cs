@@ -13,9 +13,12 @@ namespace OsuVR
         private readonly List<Vector2> uv = new(4800);
         private readonly List<int> triangles = new(24000);
         private int tier = -1;
+        private int volumeMask;
+        internal StageBeamVolume Volume { get; set; }
         private int vertex;
         private bool building;
         internal readonly Vector3[] Targets = new Vector3[4];
+        internal StageChoreography Motion { get; } = new();
         private static readonly float[] Height = { 0, .045f, .16f, .36f, .62f, .85f, 1f };
         private static readonly Vector2[] Circle = CreateCircle();
         private readonly Vector3[] section = new Vector3[Circle.Length];
@@ -41,6 +44,7 @@ namespace OsuVR
 
         internal void Hide()
         {
+            Volume?.Hide();
             if (renderer != null)
                 renderer.enabled = false;
         }
@@ -55,7 +59,9 @@ namespace OsuVR
             StagePanelMesh mounts
         )
         {
-            building = tier != quality;
+            int mask = Volume?.Mask ?? 0;
+            building = tier != quality || mask != volumeMask;
+            volumeMask = mask;
             if (building)
             {
                 points.Clear();
@@ -74,18 +80,17 @@ namespace OsuVR
                     var start = sockets[FirstFan + j * 2 + index];
                     start.y += .008f;
                     float channel = Fan + j + index * (PaletteWidth / 2);
-                    float turn =
-                        .5f + .5f * Mathf.Sin((phase - j * .066f + side * .093f) * 2 * Mathf.PI);
-                    bool aimed = j == 0 || j == 3;
+                    float turn = Motion.Turn(j, index, phase);
+                    bool aimed = j == NearArcPair || j == FarArcPair;
                     Vector3 axis;
                     if (aimed)
                     {
-                        var end = mounts.Aim(j == 3, turn);
+                        var end = mounts.Aim(j == FarArcPair, turn);
                         end.x *= side;
-                        Targets[(j == 3 ? 2 : 0) + index] = end;
+                        Targets[(j == FarArcPair ? 2 : 0) + index] = end;
                         // 末端收在受光面前，最后一段由真实照到灯架的高光接上。
                         axis = end - start;
-                        axis.z -= .59f;
+                        axis = Motion.StopAtFrame(axis);
                     }
                     else
                     {
@@ -110,7 +115,9 @@ namespace OsuVR
                     for (int k = 0; k < Circle.Length; k += tier >= 2 ? 1 : 2)
                         section[k] = Circle[k].x * tangent + Circle[k].y * normal;
                     Cone(start, axis, channel, aimed, false);
-                    if (tier > 0)
+                    if ((volumeMask & (1 << j)) != 0)
+                        Volume.Add(start, axis, (int)channel, section);
+                    else if (tier > 0)
                         Cone(start, axis, channel, aimed, true);
                     Reflection(start, axis, channel, eye, offset);
                 }

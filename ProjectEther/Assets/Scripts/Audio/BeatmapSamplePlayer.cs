@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using OsuVR.Storyboard.Data;
 using UnityEngine;
-using UnityEngine.Networking;
 
 namespace OsuVR
 {
@@ -18,6 +17,7 @@ namespace OsuVR
         private readonly List<SBSample> events;
         private readonly List<AudioSource> voices = new();
         private int next;
+        private BeatmapAudioRequest loading;
 
         internal double LastEventMs { get; private set; }
         internal bool IsLoading { get; private set; } = true;
@@ -142,15 +142,13 @@ namespace OsuVR
             AudioType type = DetectAudioType(path);
             if (type == AudioType.UNKNOWN)
                 yield break;
-            using var request = UnityWebRequestMultimedia.GetAudioClip(
-                new System.Uri(path).AbsoluteUri,
-                type
-            );
-            request.timeout = 10;
-            yield return request.SendWebRequest();
-            if (request.result != UnityWebRequest.Result.Success)
-                yield break;
-            var clip = DownloadHandlerAudioClip.GetContent(request);
+            AudioClip clip;
+            using (loading = new BeatmapAudioRequest(path, type, 10))
+            {
+                while (!loading.TryFinish(out clip))
+                    yield return null;
+            }
+            loading = null;
             if (clip == null)
                 yield break;
             if (
@@ -220,6 +218,8 @@ namespace OsuVR
 
         internal void Clear()
         {
+            loading?.Dispose();
+            loading = null;
             IsLoading = false;
             foreach (var voice in voices)
             {

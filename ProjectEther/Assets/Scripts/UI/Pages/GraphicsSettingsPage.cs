@@ -16,6 +16,12 @@ namespace OsuVR
         private Slider particleDensitySlider;
         private Slider renderScaleSlider;
         private Toggle showFpsToggle;
+        private Toggle dynamicStageToggle;
+        private Toggle sceneryToggle;
+        private Toggle softToggle;
+        private Toggle reflectionToggle;
+        private Toggle stageParticleToggle;
+        private RectTransform stageOptions;
 
         private Toggle enableStoryboardToggle;
         private Toggle enableStoryboardPlaybackToggle;
@@ -152,6 +158,9 @@ namespace OsuVR
                 }
             );
 
+            BuildStageControls(parent, tempSettings);
+            MenuPageStyle.Divider(parent);
+
             // --- 背景板 / 故事板 ---
 
             enableStoryboardToggle = CreateToggle(
@@ -219,6 +228,121 @@ namespace OsuVR
             );
         }
 
+        private void BuildStageControls(RectTransform parent, GameSettings temp)
+        {
+            dynamicStageToggle = StageToggle(
+                parent,
+                "Dynamic Stage",
+                "ui_dynamic_stage",
+                temp.dynamicStage,
+                v =>
+                {
+                    temp.dynamicStage = SettingsManager.Instance.Settings.dynamicStage = v;
+                    ShowOptions(v);
+                }
+            );
+
+            bool standalone = Application.platform == RuntimePlatform.Android;
+            float height = standalone ? 42 : 82;
+            stageOptions = MenuPageStyle.Rect(parent, "StageOptions", 0, 0, 0, height);
+            stageOptions.gameObject.AddComponent<LayoutElement>().preferredHeight = height;
+            SongSelectionStyle.Fill(stageOptions, new Color32(65, 88, 128, 29)).raycastTarget =
+                false;
+            var rule = MenuPageStyle.Rect(stageOptions, "Inset", 0, 0, 1.5f, height);
+            SongSelectionStyle.Fill(rule, MainMenuStyle.Cyan).raycastTarget = false;
+            sceneryToggle = StageToggle(
+                stageOptions,
+                "Distant Lights",
+                "ui_stage_scenery",
+                temp.stageScenery,
+                v => temp.stageScenery = SettingsManager.Instance.Settings.stageScenery = v,
+                0
+            );
+            softToggle = StageToggle(
+                stageOptions,
+                "Softer Lighting",
+                "ui_soft_stage",
+                temp.softStageLighting,
+                v =>
+                    temp.softStageLighting = SettingsManager.Instance.Settings.softStageLighting =
+                        v,
+                1
+            );
+            if (!standalone)
+            {
+                reflectionToggle = StageToggle(
+                    stageOptions,
+                    "Screen Reflections",
+                    "ui_stage_reflections",
+                    temp.stageReflections,
+                    v =>
+                        temp.stageReflections = SettingsManager.Instance.Settings.stageReflections =
+                            v,
+                    2
+                );
+                stageParticleToggle = StageToggle(
+                    stageOptions,
+                    "Stage Particles",
+                    "ui_stage_particles",
+                    temp.stageParticles,
+                    v => temp.stageParticles = SettingsManager.Instance.Settings.stageParticles = v,
+                    3
+                );
+            }
+            ShowOptions(temp.dynamicStage);
+        }
+
+        private Toggle StageToggle(
+            RectTransform parent,
+            string name,
+            string key,
+            bool initial,
+            System.Action<bool> change,
+            int slot = -1
+        )
+        {
+            var toggle = CreateToggle(
+                parent,
+                name,
+                key,
+                initial,
+                v =>
+                {
+                    change(v);
+                    SettingsManager.Instance.SaveSettings();
+                }
+            );
+            var row = (RectTransform)toggle.transform.parent;
+            row.name = name;
+            if (slot >= 0)
+            {
+                float x = (slot % 2) * .5f;
+                row.anchorMin = new Vector2(x, 1);
+                row.anchorMax = new Vector2(x + .5f, 1);
+                float top = -5 - 40 * (slot / 2);
+                row.offsetMin = new Vector2(16, top - 32);
+                row.offsetMax = new Vector2(-10, top);
+            }
+            // 行内空白和文字也可操作，勾选框本身仍由原 Toggle 处理。
+            var target = row.GetComponent<Image>() ?? row.gameObject.AddComponent<Image>();
+            target.color = Color.clear;
+            target.raycastTarget = true;
+            var button = row.gameObject.AddComponent<Button>();
+            button.targetGraphic = target;
+            button.transition = Selectable.Transition.None;
+            button.navigation = new Navigation { mode = Navigation.Mode.None };
+            button.onClick.AddListener(() => toggle.isOn = !toggle.isOn);
+            return toggle;
+        }
+
+        private void ShowOptions(bool visible)
+        {
+            if (stageOptions.gameObject.activeSelf == visible)
+                return;
+            stageOptions.gameObject.SetActive(visible);
+            LayoutRebuilder.MarkLayoutForRebuild((RectTransform)stageOptions.parent);
+        }
+
         public override void RefreshUI(GameSettings tempSettings)
         {
             SetDropdownValueWithoutNotify(qualityDropdown, tempSettings.qualityLevel);
@@ -243,6 +367,15 @@ namespace OsuVR
                 );
 
             SetToggleValueWithoutNotify(showFpsToggle, tempSettings.showFps);
+            SetToggleValueWithoutNotify(dynamicStageToggle, tempSettings.dynamicStage);
+            SetToggleValueWithoutNotify(sceneryToggle, tempSettings.stageScenery);
+            SetToggleValueWithoutNotify(softToggle, tempSettings.softStageLighting);
+            if (reflectionToggle != null)
+            {
+                SetToggleValueWithoutNotify(reflectionToggle, tempSettings.stageReflections);
+                SetToggleValueWithoutNotify(stageParticleToggle, tempSettings.stageParticles);
+            }
+            ShowOptions(tempSettings.dynamicStage);
             SetToggleValueWithoutNotify(enableStoryboardToggle, tempSettings.enableStoryboard);
             SetToggleValueWithoutNotify(
                 enableStoryboardPlaybackToggle,
