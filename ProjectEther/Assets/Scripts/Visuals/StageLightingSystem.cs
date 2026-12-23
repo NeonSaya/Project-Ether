@@ -41,6 +41,10 @@ namespace OsuVR
             internal StageScore.Phrase Music;
             internal StageScore.Motion Motion;
             internal float Arrangement;
+
+            // 黑幕淡出时舞台已可见，节拍和击打仍需等到谱面时钟启动。
+            internal bool IsOpening;
+            internal bool OnStage => InGameplay || IsOpening;
             public bool InGameplay,
                 IsPaused,
                 IsKiai;
@@ -348,7 +352,7 @@ namespace OsuVR
         private static void ReadPhrase(Beatmap map, double time, ref StageResponse r)
         {
             r.Accent = Color.white;
-            if (map == null || !r.InGameplay)
+            if (map == null || !r.OnStage)
                 return;
             r.BeatIndex = GetBeatIndex(
                 map,
@@ -427,16 +431,29 @@ namespace OsuVR
 
         void SampleResponse(EtherealEnvironment env)
         {
-            bool inGameplay =
+            bool inGameScene =
                 env != null
                 && env.CurrentPhase == EtherealEnvironment.GamePhase.Playing
                 && _gameManager != null
-                && !_gameManager.isGameEnded
-                && (_gameManager.isPlaying || _gameManager.IsPaused);
+                && !_gameManager.isGameEnded;
+            bool concert =
+                inGameScene && style == StageStyle.ClubGrid && StageProfile.Current.Active;
+            double musicTime = _gameManager != null ? _gameManager.currentMusicTimeMs : 0d;
+            // 缓冲末段已经出声，isPlaying 要等首批缩圈的预留时间结束才置位。
+            bool inGameplay =
+                inGameScene
+                && (
+                    _gameManager.isPlaying
+                    || _gameManager.IsPaused
+                    || (concert && _gameManager.isBufferPhase && musicTime > 0d)
+                );
+            bool opening = concert && !inGameplay;
+            // 加载、静音预热与预约倒计时共用第零拍的姿态，避免时钟重置时灯头跳转。
+            if (opening)
+                musicTime = 0d;
             bool paused = inGameplay && _gameManager.IsPaused;
             var map = _gameManager != null ? _gameManager.GetCurrentBeatmap() : null;
             var scoreManager = _gameManager != null ? _gameManager.scoreManager : null;
-            double musicTime = _gameManager != null ? _gameManager.currentMusicTimeMs : 0d;
             int combo = scoreManager != null ? scoreManager.GetCurrentCombo() : 0;
             long points = scoreManager != null ? scoreManager.GetCurrentScore() : 0;
             bool reset =
@@ -502,10 +519,12 @@ namespace OsuVR
                         reactive && audioLinkReactive && env != null
                             ? env.GetSpectrumBand(highBand)
                             : 0f,
-                    AnimationTime = inGameplay
-                        ? (float)(musicTime / 1000d)
-                        : Time.realtimeSinceStartup,
+                    AnimationTime =
+                        inGameplay || opening
+                            ? (float)(musicTime / 1000d)
+                            : Time.realtimeSinceStartup,
                     InGameplay = inGameplay,
+                    IsOpening = opening,
                     IsPaused = paused,
                     IsKiai = kiai,
                     KiaiElapsed = kiai && env != null ? env.KiaiElapsed : 0f,
@@ -524,9 +543,10 @@ namespace OsuVR
                         : 1f,
                 };
                 ReadPhrase(map, musicTime, ref sample);
-                if (inGameplay && style == StageStyle.ClubGrid && StageProfile.Current.Active)
+                if (concert)
                 {
-                    sample.Motion = StageScore.Gesture(map, musicTime);
+                    if (inGameplay)
+                        sample.Motion = StageScore.Gesture(map, musicTime);
                     if (
                         score != null
                         && score.Ready

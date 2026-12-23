@@ -220,6 +220,7 @@ namespace OsuVR
                 Part("SpectrumShafts", true, true),
                 air,
                 Part("DistantLights", true, true),
+                Part("OpeningLights", true, true),
                 AddMesh(
                         "ScreenReflection",
                         NewMesh(EtherSky.CreateGlass()),
@@ -536,7 +537,7 @@ namespace OsuVR
                 && !driver.manualPreview
                 && system != null
                 && system.steadyOutsideGameplay
-                && !system.Response.InGameplay
+                && !system.Response.OnStage
             )
                 sourceLevel = system.steadyIntensity;
 
@@ -546,7 +547,7 @@ namespace OsuVR
             Color outerColor = NeonStageKit.Scale(ColorB, glowScale * sourceLevel);
             var tones = system != null ? system.Response.Tones : default;
             var profile = StageProfile.Current;
-            if (profile.Active && system != null && system.Response.InGameplay)
+            if (profile.Active && system != null && system.Response.OnStage)
             {
                 var show = system.Response;
                 float level = Mathf.Lerp(.58f, 1.04f, show.Music.Reach);
