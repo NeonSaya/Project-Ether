@@ -46,6 +46,7 @@ namespace OsuVR
             MeshFilter shaftMesh,
             MeshFilter air,
             MeshFilter distant,
+            MeshFilter opening,
             Renderer screenSurface,
             ReflectionProbe probe,
             Texture2D colors
@@ -62,7 +63,7 @@ namespace OsuVR
             if (air != null)
                 sweep.Volume = new StageBeamVolume(air);
             projectors.Motion = sweep.Motion;
-            distanceLights = new StageDistanceLights(distant);
+            distanceLights = new StageDistanceLights(distant, opening);
             screenLight = new StageScreenLight(
                 screenSurface,
                 Resources.Load<Shader>("Stage/ScreenReflection")
@@ -141,10 +142,13 @@ namespace OsuVR
             var r = system.Response;
             bool reset =
                 !visible
-                || !r.InGameplay
+                || !r.OnStage
                 || r.TimelineRevision != revision
                 || r.AnimationTime < previousTime;
-            sweep.Motion.Advance(r, profile, reset, r.AnimationTime - previousTime);
+            float dt = r.IsOpening
+                ? Time.unscaledDeltaTime
+                : Mathf.Max(0f, r.AnimationTime - previousTime);
+            sweep.Motion.Advance(r, profile, reset, dt);
             if (reset)
             {
                 kiaiLevel = 0f;
@@ -158,7 +162,6 @@ namespace OsuVR
             }
             else if (!r.IsPaused)
             {
-                float dt = Mathf.Max(0f, r.AnimationTime - previousTime);
                 left.Advance(r.Hits.Left, dt);
                 right.Advance(r.Hits.Right, dt);
                 rail.Advance(r.Spectrum, dt, false);
@@ -208,7 +211,9 @@ namespace OsuVR
             var eye = owner.transform.InverseTransformPoint(env.ListenerPosition);
             sweep.Volume?.Begin(profile, r, sweep.Motion);
             sweep.Apply(tier, proximity, r.PhrasePhase, kiaiLevel, eye, sockets, geometry.Mounts);
-            Illuminate(r, gain, profile);
+            // 只提亮灯光，沿用灯芯和聚光灯的峰值上限，不增加粒子触发或改变幕布曝光。
+            float lightGain = !profile.Active ? gain : gain * (profile.Soft ? 1.04f : 1.08f);
+            Illuminate(r, lightGain, profile);
             sweep.Volume?.Draw(palette, r, sweep.Motion);
             env.BindStageRail();
             reflection.intensity = (.27f + .45f * bodyEnergy + .15f * kiaiLevel) * strength;
@@ -431,6 +436,8 @@ namespace OsuVR
                 tint = beams.Get(0, index - Fan, tint);
                 warm = beams.Get(1, index - Fan, warm);
             }
+            else if (beams.Active && index >= Rail && index < Deck)
+                beams.TintZone(index, ref tint, ref warm);
             // 重音短暂提亮灯芯，外沿保留各自的冷暖色，不把两侧一起洗白。
             tint = Color.Lerp(tint, Color.white, leftHit * .64f) * Mathf.Min(.95f, level + leftHit);
             warm =

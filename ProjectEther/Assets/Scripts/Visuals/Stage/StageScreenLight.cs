@@ -163,7 +163,14 @@ namespace OsuVR
             if (response.IsPaused && !paused)
                 ++generation;
             paused = response.IsPaused;
-            if (!style.Reflections || !response.InGameplay || !screen || !filter)
+            // 进场即可映出当前静态背景。视频与 SB 仍要等谱面时钟及有效合成帧，避免重试时映出旧画面。
+            if (
+                !style.Reflections
+                || !response.OnStage
+                || !screen
+                || !filter
+                || (response.IsOpening && screen.HasMovingImage)
+            )
                 ClearImage();
             else
                 Sample(screen, style, response.TimelineRevision, response.AnimationTime);

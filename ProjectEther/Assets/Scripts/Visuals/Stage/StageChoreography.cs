@@ -23,7 +23,7 @@ namespace OsuVR
             float delta
         )
         {
-            if (!style.Active || !r.InGameplay)
+            if (!style.Active || !r.OnStage)
             {
                 active = false;
                 theme = reprise = scan = default;

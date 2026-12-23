@@ -7,9 +7,9 @@ namespace OsuVR
     /// <summary>远景与原有灯架取同一张色表。构形只随曲目、画质和幕布距离改变。</summary>
     internal sealed class StageDistanceLights
     {
-        private readonly Mesh mesh;
-        private readonly Renderer renderer;
-        private readonly Material material;
+        private const float OpeningLevel = .42f;
+        private readonly LightBank distant;
+        private readonly LightBank opening;
         private readonly bool guided;
         private readonly List<Vector3> vertices = new(3200);
         private readonly List<Vector4> uv = new(3200);
@@ -18,27 +18,49 @@ namespace OsuVR
         private float proximity;
         private StageScore score;
 
-        internal StageDistanceLights(MeshFilter filter)
+        private readonly struct LightBank
         {
-            mesh = filter.sharedMesh;
-            renderer = filter.GetComponent<Renderer>();
-            material = renderer.sharedMaterial;
-            renderer.enabled = false;
-            var program = Resources.Load<Shader>("Stage/StageWings");
-            if (program != null && program.isSupported)
+            internal readonly Mesh Mesh;
+            internal readonly Renderer Renderer;
+            internal readonly Material Material;
+
+            internal LightBank(MeshFilter filter, Shader program)
             {
-                var palette = material.GetTexture("_BaseMap");
-                material.shader = program;
-                material.renderQueue = 2880;
-                material.SetTexture("_WingPalette", palette);
-                guided = true;
+                Mesh = filter.sharedMesh;
+                Renderer = filter.GetComponent<Renderer>();
+                Renderer.enabled = false;
+                Material = Renderer.sharedMaterial;
+                if (program == null)
+                    return;
+                var palette = Material.GetTexture("_BaseMap");
+                Material.shader = program;
+                Material.renderQueue = 2880;
+                if (Material.HasProperty("_WingPalette"))
+                    Material.SetTexture("_WingPalette", palette);
+                else
+                {
+                    // Unity 6 的 Shader Graph 不会把自定义函数里的纹理列为材质属性。
+                    // 两组灯各在创建时绑定一次，后续更新仍共用舞台色表。
+                    var block = new MaterialPropertyBlock();
+                    block.SetTexture("_WingPalette", palette);
+                    Renderer.SetPropertyBlock(block);
+                }
             }
+        }
+
+        internal StageDistanceLights(MeshFilter distant, MeshFilter opening)
+        {
+            var program = Resources.Load<Shader>("Stage/StageWings");
+            guided = program != null && program.isSupported;
+            this.distant = new LightBank(distant, guided ? program : null);
+            this.opening = new LightBank(opening, guided ? program : null);
         }
 
         internal void Hide()
         {
-            renderer.enabled = false;
+            distant.Renderer.enabled = opening.Renderer.enabled = false;
             score = null;
+            tier = -1;
         }
 
         internal void Apply(
@@ -48,25 +70,52 @@ namespace OsuVR
             StageChoreography motion
         )
         {
-            if (!style.Scenery || !r.InGameplay || r.Score == null)
+            if (!style.Scenery || !r.OnStage)
             {
-                if (renderer.enabled)
+                if (tier >= 0)
                     Hide();
                 return;
             }
-            if (score != r.Score || tier != style.Tier || !Mathf.Approximately(proximity, position))
+            // 预读期间先展开同一套侧翼。沿用乐句混合进度交接，读完后只画歌曲自己的轮廓。
+            bool resized = tier != style.Tier || !Mathf.Approximately(proximity, position);
+            if (!resized && score == r.Score && r.IsPaused)
+                return;
+            tier = style.Tier;
+            proximity = position;
+            float blend = r.Arrangement;
+            bool showOpening = blend < 1f;
+            if (resized || showOpening != opening.Renderer.enabled)
+            {
+                if (showOpening)
+                    Build(opening, null);
+                opening.Renderer.enabled = showOpening;
+            }
+            if (resized || score != r.Score)
             {
                 score = r.Score;
-                tier = style.Tier;
-                proximity = position;
-                Build();
+                if (score != null)
+                    Build(distant, score);
+                distant.Renderer.enabled = score != null;
             }
-            renderer.enabled = true;
-            if (r.IsPaused)
-                return;
-            float level = .13f + .76f * r.Music.Reach + .19f * r.Music.Rise;
-            level *= 1f - .19f * motion.Theme + .62f * motion.Reprise;
-            var gain = r.Arrangement * level * (style.Soft ? .64f : 1f);
+            float strength = style.Soft ? .64f : 1f;
+            if (showOpening)
+                Illuminate(opening.Material, OpeningLevel * (1f - blend) * strength, motion);
+            if (score != null)
+            {
+                float level = .13f + .76f * r.Music.Reach + .19f * r.Music.Rise;
+                level *= 1f - .19f * motion.Theme + .62f * motion.Reprise;
+                // 静音起头的录音也保留入场底光，开播后让它渐退，不削弱开场强拍。
+                if (r.AnimationTime < .75f)
+                    level = Mathf.Max(
+                        level,
+                        Mathf.SmoothStep(OpeningLevel, 0f, r.AnimationTime / .75f)
+                    );
+                Illuminate(distant.Material, blend * level * strength, motion);
+            }
+        }
+
+        private void Illuminate(Material material, float gain, StageChoreography motion)
+        {
             if (guided)
                 material.SetVector(
                     "_WingCue",
@@ -79,19 +128,21 @@ namespace OsuVR
                 );
         }
 
-        private void Build()
+        private void Build(in LightBank wing, StageScore score)
         {
+            var mesh = wing.Mesh;
             vertices.Clear();
             uv.Clear();
             triangles.Clear();
 
             // 用视角划出读谱区和最靠近玩家时的幕布边界，再将各层固定到世界空间。
             float edge = .585f + .428f * proximity;
-            float bass = score.Weight,
-                air = score.Sparkle,
-                contrast = score.Contrast;
+            float bass = score?.Weight ?? .5f,
+                air = score?.Sparkle ?? .5f,
+                contrast = score?.Contrast ?? .5f;
+            var harmony = score?.Harmony ?? Vector2.zero;
             if (guided)
-                material.SetVector(
+                wing.Material.SetVector(
                     "_WingTimbre",
                     new Vector4(air, bass, contrast, (RampRows - .5f) / PaletteHeight)
                 );
@@ -105,7 +156,7 @@ namespace OsuVR
                     float u = (j + .5f + (1 - group) * .26f) / n;
                     float s = .5f - .5f * Mathf.Cos(u * Mathf.PI);
                     int band = Mathf.FloorToInt(u * Zones);
-                    float contour = score.Contour(band);
+                    float contour = score?.Contour(band) ?? .5f;
                     float depth = 40f - 11f * u + 8f * contrast + group * 7f;
                     float peak =
                         .5f + .5f * Mathf.Sin((1.35f + air * 1.7f) * u * Mathf.PI + bass * 2.1f);
@@ -128,7 +179,7 @@ namespace OsuVR
                         var tip = P(x, y, depth);
                         float ceiling =
                             y + .23f + .68f * (1f - .16f * group) * (.38f + .62f * peak);
-                        float lean = .14f * Mathf.Abs(score.Harmony.x) * (.48f + .52f * contour);
+                        float lean = .14f * Mathf.Abs(harmony.x) * (.48f + .52f * contour);
                         var top = P(x + lean, ceiling, depth + 4);
                         Line(tip, top, width, slot, group == 1 ? .92f : .70f);
                         Line(
@@ -152,7 +203,7 @@ namespace OsuVR
                         // 低频突出的歌曲采用分段的掠射灯，从地平线逐级向外展开。
                         float y = .036f + .86f * u;
                         float start = edge + .038f + .26f * s + .115f * contour;
-                        float slope = .015f + contrast * .21f + .12f * Mathf.Abs(score.Harmony.y);
+                        float slope = .015f + contrast * .21f + .12f * Mathf.Abs(harmony.y);
                         float span = .26f + peak * .54f;
                         Line(
                             P(start, y, depth),
@@ -185,10 +236,7 @@ namespace OsuVR
                     {
                         // 声音越舒展，侧翼越接近平行的高挑灯列。冲击较强时张成低角度扇面。
                         float flare =
-                            .04f
-                            + .66f * contrast
-                            + .29f * bass
-                            + .18f * Mathf.Abs(score.Harmony.x);
+                            .04f + .66f * contrast + .29f * bass + .18f * Mathf.Abs(harmony.x);
                         float angle = flare * (.36f + .71f * u);
                         h *= .78f + .2f * contour + .13f * group;
                         float top = foot + h;
