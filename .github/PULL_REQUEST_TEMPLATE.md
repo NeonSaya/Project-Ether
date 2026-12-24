@@ -1,6 +1,6 @@
 <!--
-中文或英文均可，删去不适用项。常规 PR → dev；仅 Unity 6 → unity6-beta。请检查 base，不要直接提到 main。
-Use English or Chinese. Remove irrelevant items. Check the base: dev by default, unity6-beta for Unity 6 only, not main.
+中文或英文均可，请删去不适用的部分。检查目标分支（base）：常规改动选 dev，Unity 6 专属改动选 unity6-beta，不要选 main。
+Write in English or Chinese and remove anything that doesn’t apply. Check the base branch: choose dev for most changes or unity6-beta for Unity 6 only. Don’t target main.
 https://github.com/NeonSaya/Project-Ether/blob/main/CONTRIBUTING.md
 https://github.com/NeonSaya/Project-Ether/blob/main/CONTRIBUTING_EN.md
 -->
@@ -29,6 +29,6 @@ Include runtime captures for UI, translations or VFX. Match map, time and viewpo
 Give sources, versions, licences and redistribution terms for new dependencies or assets. For substantial AI-generated code or assets, describe your own checks and what was generated.
 -->
 
-- [ ] 已阅读贡献指南，选对目标分支并按需确认范围。 / I read the guide, checked the base and agreed on scope where required.
+- [ ] 我已阅读贡献指南，核对了目标分支。需要事先讨论的改动，已和维护者确认范围。 / I read the guide, checked the base branch and agreed on scope with the maintainer where required.
 - [ ] 已核对差异和相关 `.meta`，未夹带无关改动、个人数据、凭据或构建产物。 / I checked the diff and relevant `.meta` files for unrelated changes, personal data, credentials and builds.
 - [ ] 我有权提交这些内容，能解释改动，已如实说明验证结果。 / I have the right to contribute this work, can explain it and have reported my checks accurately.

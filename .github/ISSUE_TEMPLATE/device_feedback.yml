@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        每次反馈请描述一种运行环境。只写实际试过的项目，不必提供设备序列号或完整日志。
+        每条反馈只写一种运行环境和你实际试过的功能。请勿附上设备序列号或完整日志。
 
         Cover one setup per report. Only describe what you tried. Leave out device serial numbers and full logs.
   - type: input
@@ -50,7 +50,7 @@ body:
     attributes:
       label: 测试内容与结果 / What you tried and how it went
       description: |
-        例如左右手输入、暂停、震动、视频、音画同步或长时间游玩。遇到问题请附步骤。若测了帧率，请注明实测值、时长和场景。
-        Try either hand, pause, haptics, video, sync or a longer session. Include steps for any problems. For measured FPS, give the value, duration and scene.
+        可以说说左右手操作、暂停、震动、视频、音画同步或长时间游玩的体验。遇到问题请附复现步骤。测过帧率的话，请注明实测值、时长和场景。
+        Tell us how the controllers, pause, haptics, video or audio sync worked, or how the game ran over a longer session. Include steps to reproduce any problems. If you measured FPS, give the reading, duration and scene.
     validations:
       required: true
