@@ -3,7 +3,7 @@
 ![Unity](https://img.shields.io/badge/Made%20with-Unity%202022.3%20LTS-black?style=flat&logo=unity)
 ![C#](https://img.shields.io/badge/Language-C%23-blue)
 ![Platform](https://img.shields.io/badge/Platform-PC%20VR%20%2F%20Standalone%20VR%20(OpenXR)-green)
-![Status](https://img.shields.io/badge/Status-v0.8.1-brightgreen)
+![Status](https://img.shields.io/badge/Status-v0.8.2-brightgreen)
 
 [中文](README.md) | **English**
 
@@ -17,7 +17,7 @@ What we want is to **fuse the exhilarating hit feedback of Beat Saber with the t
 
 With virtual ray pointers resting in your hands, every high-quality osu! beatmap becomes an audiovisual feast of pure sound waves and dazzling light.
 
-> 🟢 **Current Status: v0.8.1**
+> 🟢 **Current Status: v0.8.2**
 
 > The core loop (Launch -> Song Select -> Play -> Result) is fully connected, and Circle, Slider and Spinner all take part in play. Storyboard command parsing and GPU instanced rendering are live, with background / video / SB three-layer compositing and brightness plus opacity steered from the settings panel. Unity Jobs + Burst have taken over part of the timeline evaluation, matrix maths and particle colour updates, while the main thread keeps object management and draw submission. During play, the AudioLink spectrum runs along straight floor lights and two arcs overhead. Each play starts with a fresh palette that shifts gently across the stars, rails and stage as the song unfolds. Hit sounds light up the corresponding side. Realtime spotlights sweep the dark metal on Medium and up, with Effekseer sparks and Kiai bursts on High and Ultra. From the main menu to the results screen, you stand beneath the same stars. Dust follows the light rings, song previews light up both sides of the hall and the colours shift as your grade appears.
 >
@@ -161,9 +161,9 @@ To ensure complete data flow and initialization, **you must always start your jo
 
 The scenes flow in this order:
 1. `MainMenuScene` (Main Interface): Adjust language, screen brightness, and most importantly, fine-tune audio latency based on your VR streaming situation.
-2. `SongSelectScene` (Song Selection) — The library lists osu! Standard difficulties. Search, filter, browse Favorites or Recent, or pick a random song to preview. Choose a difficulty, then turn on AutoPlay to watch a demonstration or select other Mods and play it yourself.
-3. `GameScene` (Gameplay Core): Need a break? Press `X` on the left controller or `A` on the right to open the pause panel. Press again to resume after a three-second countdown. You can also use `Menu` or `Options` where supported, or `Esc` on the keyboard.
-4. `ResultScene` (Results Lobby) — Check your grade, score, accuracy, max combo and judgement counts. Retry the beatmap or return to song selection.
+2. `SongSelectScene` (Song Selection) — The library lists osu! Standard difficulties. Search, filter by Storyboard or Video, browse Favorites or Recent, or build custom playlists and pick a random song to preview. Choose a difficulty, then turn on AutoPlay to watch a demonstration or select other Mods and play it yourself. Playlists also offer Next Song.
+3. `GameScene` (Gameplay Core): Need a break? Press `X` on the left controller or `A` on the right to open the pause panel. Press again to resume after a three-second countdown. You can also use `Menu` or `Options` where supported, or `Esc` on the keyboard. When Storyboard events or beatmap sounds still play out after the last note, a “Skip Outro” prompt appears at the bottom right. Selecting it goes straight to the results screen while the music keeps playing.
+4. `ResultScene` (Results Lobby) — Check your grade, score, accuracy, max combo and judgement counts. Retry the beatmap or return to song selection. Playlists add “Next Song” to keep going, and AutoPlay counts down five seconds before continuing unless you cancel it.
 
 **Tips for the Relax interaction mechanism**:
 * Throughout the entire gameplay, **you never need to press any physical buttons on the controllers** (trigger pulling is only needed for menu selection).
@@ -203,23 +203,20 @@ Whether you play each note or turn on AutoPlay, the stage should feel like it be
 
 ### Phase 1: Visual Effects and Hit Feedback
 - [x] **Visuals and judgements** — URP bloom and vignette, note fades, hit particles and distinct animations for all four judgement results.
-- [ ] **Spinner countdown and haptics (Awaiting release)** — A translucent disc shrinks behind the cursor rings and progress indicator. Each hand feels sustained feedback as it contributes to the spin.
+- [x] **Spinner countdown and haptics** — A translucent disc shrinks behind the cursor rings and progress indicator. Each hand feels sustained feedback as it contributes to the spin.
 
 ### Phase 2: Data-Driven Audio Visualization Stage (Audio $\rightarrow$ Visual)
 - [x] **Gameplay stage** — A 128-point spectrum runs along the floor lights and twin arcs. Higher graphics presets add realtime lighting and Effekseer particles that respond to the beat, hits and Kiai.
 - [x] **Circular hall** — The menus and results share a star field and a dark reflective floor. Previews light up both sides of the hall, and the colours change with your grade.
-- [ ] **Dynamic stage (Awaiting release)** — Manual play and AutoPlay share the same stage. Timbre and harmony shape the palette and distant lights. Beams fan out as a melody returns. Charts without media get the full show. Reflections use only the final composite of the video and Storyboard.
+- [x] **Dynamic stage** — Manual play and AutoPlay share the same stage. Timbre and harmony shape the palette. Distant lights spread out in layers from the opening trend and the song’s bass and treble balance, while the floor rails, near arcs, far arcs and side wings take turns leading. Beams fan out as a melody returns. Charts without media get the full show. Reflections use only the final composite of the video and Storyboard.
 - [ ] **Storyboard transitions** — Dim the side lights as the outro fades. Let a few particles catch the light along the outer arc during transitions, keeping the centre clear for notes.
-- [ ] **Stage alternatives (To evaluate)** — Compare the same song and viewpoint in Unity 2022 for visual quality, occlusion, stereo comfort and frame time. Replace existing effects only where the comparison shows a clear benefit.
-  - **S** — Compare local scattering with Unity URP Volumetric Light and try using Sonosthesia to reshape distant scenery in time with the music.
-  - **A** — Evaluate StageLightManeuver for group choreography and Unity Splines for light trails in 3D.
-  - **B** — Evaluate UnitySSGIURP for indirect lighting and dark reflective surfaces.
+- [x] **Stage alternatives** — Compared songs from fixed viewpoints for visuals, occlusion and frame time. Adopted Sonosthesia-style multi-band shaping and StageLightManeuver-style group handoffs in our own code and kept our local volumetric beams; Unity Splines is deferred, and neither the URP Volumetric Light package nor UnitySSGIURP is integrated.
 
 ### Phase 3: Classic osu! Features in VR
 - [x] **Storyboard and video** — Read `.osb` files and animations embedded in `.osu` files. Adjust brightness and opacity after combining the background, video and Storyboard.
-- [ ] **Skippable outros (Awaiting release)** — Results wait for the last playable Storyboard event. A video alone won’t delay results. Select “Skip Outro” to see your score while the music keeps playing.
-- [ ] **Beatmap sounds (Awaiting release)** — Play timed Storyboard `Sample` events and custom hit sounds for individual objects. Missing hit sound files fall back to the skin’s sounds.
-- [ ] **Local audio compatibility (Awaiting release)** — Support `+` in paths and keep empty WAV samples silent. If an MP3’s Xing header reports zero frames, verify the audio frames and correct only a temporary copy.
+- [x] **Skippable outros** — Results wait for the last playable Storyboard event. A video alone won’t delay results. Select “Skip Outro” to see your score while the music keeps playing.
+- [x] **Beatmap sounds** — Play timed Storyboard `Sample` events and custom hit sounds for individual objects. Missing hit sound files fall back to the skin’s sounds.
+- [x] **Local audio compatibility** — Support `+` in paths and keep empty WAV samples silent. If an MP3’s Xing header reports zero frames, verify the audio frames and correct only a temporary copy.
 
 ### Phase 4: Platform Support (PC / Quest / Pico)
 - [x] **PC and standalone builds** — Import `.osz` files from the Songs folder on Windows PC VR or through the system file picker on standalone Android headsets.
@@ -231,8 +228,8 @@ Whether you play each note or turn on AutoPlay, the stage should feel like it be
 
 ### Phase 6: Song Library and Immersive Playback
 - [x] **Song selection and previews** — Search, sort, filter, browse Favorites or Recent, or pick a random song. The library remembers your position when you return.
-- [ ] **Media filters (Awaiting release)** — Find beatmap sets with a Storyboard or video. Selecting both includes sets with either.
-- [ ] **Custom playlists (Awaiting release)** — Add and sort individual difficulties. Only playlists offer Next Song and carry Mods over. AutoPlay continues after a five-second countdown on the results screen. You can cancel it, and playback stops at the last song.
+- [x] **Media filters** — Find beatmap sets with a Storyboard or video. Selecting both includes sets with either.
+- [x] **Custom playlists** — Add and sort individual difficulties. Only playlists offer Next Song and carry Mods over. AutoPlay continues after a five-second countdown on the results screen. You can cancel it, and playback stops at the last song.
 - [ ] **Local scores (under consideration)** — Save personal bests and score history by difficulty and Mods, separate from AutoPlay demonstrations.
 
 ### Phase ???: Beyond the Stars — 🔭 Unity 6
