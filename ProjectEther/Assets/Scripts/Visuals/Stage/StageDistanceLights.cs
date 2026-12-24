@@ -35,6 +35,9 @@ namespace OsuVR
                     return;
                 var palette = Material.GetTexture("_BaseMap");
                 Material.shader = program;
+                // Unity 6 首次校验图材质时会沿用原着色器的队列基数，手动固定在透明舞台层。
+                if (Material.HasProperty("_QueueControl"))
+                    Material.SetFloat("_QueueControl", 1f);
                 Material.renderQueue = 2880;
                 if (Material.HasProperty("_WingPalette"))
                     Material.SetTexture("_WingPalette", palette);
