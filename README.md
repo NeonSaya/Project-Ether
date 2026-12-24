@@ -268,7 +268,7 @@ A: 我们的 SB 引擎参考了 osu!lazer 和 storybrew 的开源实现，力求
 * **[VideoAreaLight](https://github.com/towneh/VideoAreaLight)** (Matt Town) — 移植了 `RectAreaLight.hlsl` 的镜面反射计算，让幕布的光落到地板上。 [MIT](ProjectEther/Assets/Shader/Stage/Upstream/LICENSE.txt)
 * **[X-PostProcessing-Library](https://github.com/QianMo/X-PostProcessing-Library)** (浅墨，MIT) — 后期效果与参数设计的灵感参考，目前仅作参考保留。在此深切缅怀浅墨。
 * **[Effekseer](https://effekseer.github.io/)** (MIT) — 用于舞台浮尘、击打火花、大厅粒子与 Kiai 时的粒子喷发。
-* **[Graphy](https://github.com/Tayx94/graphy) (Tayx94 / Martín Pane) [MIT]**: 为地面性能监视器提供 FPS、内存和音频统计与图表，使用 v4.0.0，固定提交为 [`1068f3de2bc9f1e4a905150abd59f31e6dead679`](https://github.com/Tayx94/graphy/commit/1068f3de2bc9f1e4a905150abd59f31e6dead679)。
+* **[Graphy](https://github.com/Tayx94/graphy)** v4.0.0 (Tayx94 / Martín Pane) — 地面性能监视器的 FPS、内存与音频统计图表，固定提交为 [`1068f3de2bc9f1e4a905150abd59f31e6dead679`](https://github.com/Tayx94/graphy/commit/1068f3de2bc9f1e4a905150abd59f31e6dead679)。采用 MIT 许可（`Copyright (c) 2018 Martín Pane`），[完整许可](ProjectEther/Assets/Resources/ThirdPartyLicenses/Graphy.txt)随游戏分发，游戏内制作人员页也会显示版权与许可全文。
 * **[Unity](https://unity.com/)**: 感谢官方提供的 **XR Interaction Toolkit**、**OpenXR / Oculus XR Plugin**、**Universal Render Pipeline** 与 **VFX Graph**，让每一位平凡的独立开发者，都能凭一己之力打造出拥有极高流畅度与画面表现力的 3D 沉浸式世界。相关包采用 Unity Companion License，XR 运行时二进制另含 Unity Package Distribution License。
 * **Source Han Sans（Adobe & Google，SIL OFL 1.1）** — 中文与日文界面字形（`SourceHanSansSC` 与 `SourceHanSans` SDF 字体）。 [随项目附带的许可](<ProjectEther/Assets/TextMesh Pro/Resources/Fonts & Materials/SourceHanSans - OFL.txt>)
 * **Liberation Sans（Google / Red Hat，SIL OFL 1.1）** — 拉丁字形与判定的回退字体。 [随项目附带的许可](<ProjectEther/Assets/TextMesh Pro/Fonts/LiberationSans - OFL.txt>)
@@ -286,7 +286,5 @@ A: 我们的 SB 引擎参考了 osu!lazer 和 storybrew 的开源实现，力求
 
 ## 📄 开源协议 (License)
 本项目始终拥抱开源精神，基于 **GNU General Public License v3.0 (GPL-3.0)** 协议开源。GPL-3.0 **允许商业使用**——你可以自由使用、修改、分发本项目；相应地，复制、修改与分发也请遵循许可证的义务：分发衍生作品时保留相应声明，并以 GPL-3.0 提供对应源码等。详情请参阅仓库根目录里的 [LICENSE](LICENSE) 文件；第三方资源可能另有各自的许可，请分别确认。
-
-Graphy 采用 **MIT License**，版权声明为 `Copyright (c) 2018 Martín Pane`。上游完整许可保留在 [Resources/ThirdPartyLicenses/Graphy.txt](ProjectEther/Assets/Resources/ThirdPartyLicenses/Graphy.txt) 中，并随构建包含；游戏内制作人员页面也显示该版权声明与 MIT 许可全文。
 
 随游戏分发的其他第三方组件保留各自许可：Lasp、KlakMath 与 StbImageSharp 采用 [Unlicense](ProjectEther/Assets/Scripts/Visuals/Stage/Music/Lasp/LICENSE.txt)（StbImageSharp 另有 MIT 选项，本项目按 Unlicense 使用，见 [NOTICE.md](ProjectEther/Assets/Plugins/StbImageSharp/NOTICE.md)），VideoAreaLight、pychorus、Effekseer 与 AudioLink 采用 MIT，三款字体采用 SIL OFL 1.1。
