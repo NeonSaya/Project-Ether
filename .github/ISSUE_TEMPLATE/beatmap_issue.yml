@@ -1,0 +1,65 @@
+name: 谱面兼容性 / Beatmap compatibility
+description: 特定谱面的导入、物件、音画或 Storyboard 异常。 / Map-specific import, object, audio or visual issues.
+title: "[Beatmap] "
+labels: ["beatmap", "compatibility"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        只需链接或 ID，不要上传 `.osz`、原曲或视频文件。请移除个人路径和隐私信息。
+
+        Link to the map or share its ID. Don’t attach `.osz` files, tracks or videos. Remove personal paths and private details.
+  - type: input
+    id: map
+    attributes:
+      label: 谱面链接或 ID / Beatmap link or ID
+      description: 本地自制谱可填曲名与谱师。 / For an unpublished map, give the title and mapper.
+    validations:
+      required: true
+  - type: input
+    id: difficulty
+    attributes:
+      label: 难度与 Mod / Difficulty and Mods
+      description: 导入失败、无法选难度时填 N/A。 / Enter N/A if import failed before you could select a difficulty.
+      placeholder: Insane · DT + AutoPlay / Hard · No Mod
+    validations:
+      required: true
+  - type: input
+    id: time
+    attributes:
+      label: 时间点或阶段 / Timestamp or stage
+      description: 变速时注明是谱面时间还是实播时间。 / For speed Mods, specify map time or elapsed time.
+      placeholder: 01:24.500 (map time) / Import / Outro
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 版本、平台与设备 / Version, platform and device
+      placeholder: v0.8.2 · Quest 3 Standalone
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 问题类型 / Affected area
+      multiple: true
+      options:
+        - 导入或选歌 / Import or song selection
+        - 物件或判定 / Objects or judgements
+        - 音乐或音效 / Music or hit sounds
+        - 视频 / Video
+        - Storyboard
+        - 舞台 / Stage
+        - 其他 / Other
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: 复现步骤与差异 / Steps and differences
+      description: |
+        描述预期和实际表现，注明相关开关、跳过或重试操作。对照过原版的话，请注明 osu!stable 或 osu!lazer。
+        Describe expected and actual behaviour, relevant settings, skips or retries. If you compared clients, specify osu!stable or osu!lazer.
+    validations:
+      required: true

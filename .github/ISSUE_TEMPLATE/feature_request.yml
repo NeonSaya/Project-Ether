@@ -1,0 +1,38 @@
+name: 功能建议 / Feature request
+description: 讨论需求与设计，动手前先确认方向。 / Discuss an idea before starting work.
+title: "[Idea] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先搜索已有建议。计划自己实现的话，等维护者确认范围后再开工。确认方向不代表承诺合并或排期。
+
+        Search existing ideas first. If you plan to implement yours, wait for the maintainer to agree on scope. This doesn’t guarantee a merge or a release date.
+  - type: textarea
+    id: need
+    attributes:
+      label: 使用场景与问题 / Use case and problem
+      description: 你在做什么？现有操作哪里不方便？ / What are you trying to do? What gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的体验 / Proposed behaviour
+      description: 玩家会怎样操作？可以附上草图。 / How would a player use it? Sketches are welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: 其他方案与影响 / Alternatives and trade-offs
+      description: 是否影响读谱、VR 舒适度、其他平台或已有流程？ / Consider note visibility, VR comfort, other platforms and existing controls.
+  - type: dropdown
+    id: participation
+    attributes:
+      label: 你想怎样参与？ / Would you like to help?
+      options:
+        - 只提建议 / Just sharing an idea
+        - 愿意测试 / I can test
+        - 愿意参与设计或实现 / I can help design or implement it

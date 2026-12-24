@@ -242,14 +242,11 @@ Whether you play each note or turn on AutoPlay, the stage should feel like it be
 
 ## 🤝 Contributing
 
-We warmly welcome both veterans and newcomers to help build Project Ether!
+[NeonSaya](https://github.com/NeonSaya) created and maintains Project Ether. [Report a bug, share beatmap or headset feedback, or suggest a feature](https://github.com/NeonSaya/Project-Ether/issues/new/choose). If a problem happens on just one map, a beatmap link, difficulty and timestamp help us find the same moment.
 
-If you have skills (whether in coding, effects, or UI), here's how to get involved:
-1. Visit the Github repository's `Issues` section and look for tasks labeled `help wanted` or `good first issue`.
-2. Fork this promising repository to your own account.
-3. Create a catchy new branch (e.g., `feature/AddAwesomeLaserVFX`).
-4. After pouring your sweat into the code, commit your changes and submit a Pull Request to this project.
-5. We'll review your code as quickly as possible and merge your brilliant ideas!
+For code, translations or documentation, start with the [contribution guide](CONTRIBUTING_EN.md). Target `dev` for most PRs and `unity6-beta` for Unity 6 fixes only. Discuss new features and changes to gameplay or visual design with the maintainer in an issue before you start.
+
+[Code of conduct](CODE_OF_CONDUCT.md#english) · [Report a security issue privately](SECURITY.md#english)
 
 ---
 

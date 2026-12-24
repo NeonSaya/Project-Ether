@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全问题 / Security concerns
+    url: https://github.com/NeonSaya/Project-Ether/blob/main/SECURITY.md
+    about: 请勿公开漏洞或凭据。 / Keep vulnerabilities and credentials out of public issues.
+  - name: 贡献指南 / Contribution guide
+    url: https://github.com/NeonSaya/Project-Ether/blob/main/CONTRIBUTING.md
+    about: 开工前确认范围和目标分支。 / Check scope and base branch before you start.

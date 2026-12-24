@@ -1,0 +1,56 @@
+name: 设备反馈 / Headset feedback
+description: 记录 PC VR 或一体机体验，运行正常也欢迎。 / Share what works or fails on your headset.
+title: "[Device] "
+labels: ["vr"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        每次反馈请描述一种运行环境。只写实际试过的项目，不必提供设备序列号或完整日志。
+
+        Cover one setup per report. Only describe what you tried. Leave out device serial numbers and full logs.
+  - type: input
+    id: version
+    attributes:
+      label: 游戏版本或提交 / Version or commit
+      placeholder: v0.8.2
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 头显与手柄型号 / Headset and controllers
+      placeholder: PICO 4 Ultra / Quest 3S / Valve Index
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: 运行方式 / Setup
+      options:
+        - 一体机独立运行 / Standalone Android
+        - PC VR 直连 / Native PC VR
+        - PC 有线串流 / Wired PC streaming
+        - PC 无线串流 / Wireless PC streaming
+        - 其他 / Other
+    validations:
+      required: true
+  - type: input
+    id: runtime
+    attributes:
+      label: 系统、运行时与串流软件 / OS, runtime and streaming app
+      placeholder: Windows 11 · SteamVR · Virtual Desktop / PICO OS
+  - type: input
+    id: graphics
+    attributes:
+      label: 画质、抗锯齿与刷新率 / Quality, AA and refresh rate
+      placeholder: High · 4x MSAA · 90 Hz
+  - type: textarea
+    id: results
+    attributes:
+      label: 测试内容与结果 / What you tried and how it went
+      description: |
+        例如左右手输入、暂停、震动、视频、音画同步或长时间游玩。遇到问题请附步骤。若测了帧率，请注明实测值、时长和场景。
+        Try either hand, pause, haptics, video, sync or a longer session. Include steps for any problems. For measured FPS, give the value, duration and scene.
+    validations:
+      required: true
