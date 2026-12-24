@@ -258,11 +258,11 @@ Project Ether 由 [NeonSaya](https://github.com/NeonSaya) 开发和维护。欢�
 * **[OsuParsers](https://github.com/mrflashstudio/OsuParsers)**: 这套 C# 解析库的数据结构和解析逻辑帮助我们对照原版谱面行为。
 * **[StbImageSharp](https://github.com/StbSharp/StbImageSharp)** 2.30.16 (StbImageSharpTeam) — 用 C# 解码 Storyboard 的图片和动画帧（Unlicense OR MIT，本项目按 Unlicense 使用）。 [许可与来源](ProjectEther/Assets/Plugins/StbImageSharp/NOTICE.md)
 * **[Lasp](https://github.com/keijiro/Lasp)** 2.1.8 (Keijiro Takahashi) — 舞台使用其 FFT 内核分析歌曲中的音高分布，系统捕获路径也基于同版本 Lasp。 [Unlicense](ProjectEther/Assets/Scripts/Visuals/Stage/Music/Lasp/LICENSE.txt)
-* **[AudioLink](https://github.com/llealloo/audiolink)** 3.1.2 (llealloo 及贡献者) — 实时频谱驱动脚边的灯带和头顶的双弧。MIT
+* **[AudioLink](https://github.com/llealloo/audiolink)** 3.1.2 (llealloo 及贡献者) — 实时频谱驱动脚边的灯带和头顶的双弧。[代码许可（MIT）与上游素材声明](ProjectEther/Assets/Resources/ThirdPartyLicenses/AudioLink.txt)
 * **[KlakMath](https://github.com/keijiro/KlakMath)** (Keijiro Takahashi) — 灯头用 `CdsTween` 平滑转向，在乐句交替时自然收束、展开。 [Unlicense](ProjectEther/Assets/Plugins/KlakMath/LICENSE.txt)
 * **[VideoAreaLight](https://github.com/towneh/VideoAreaLight)** (Matt Town) — 移植了 `RectAreaLight.hlsl` 的镜面反射计算，让幕布的光落到地板上。 [MIT](ProjectEther/Assets/Shader/Stage/Upstream/LICENSE.txt)
 * **[X-PostProcessing-Library](https://github.com/QianMo/X-PostProcessing-Library)** (浅墨，MIT) — 后期效果与参数设计的灵感参考，目前仅作参考保留。在此深切缅怀浅墨。
-* **[Effekseer](https://effekseer.github.io/)** (MIT) — 用于舞台浮尘、击打火花、大厅粒子与 Kiai 时的粒子喷发。
+* **[Effekseer](https://effekseer.github.io/)** — 用于舞台浮尘、击打火花、大厅粒子与 Kiai 时的粒子喷发。[Unity 插件许可（MIT）](ProjectEther/Assets/Resources/ThirdPartyLicenses/EffekseerForUnity.txt)
 * **[Graphy](https://github.com/Tayx94/graphy)** (Tayx94 / Martín Pane) — 地面性能监视器的 FPS、内存与音频统计图表，使用 v4.0.0，固定提交为 [`1068f3de2bc9f1e4a905150abd59f31e6dead679`](https://github.com/Tayx94/graphy/commit/1068f3de2bc9f1e4a905150abd59f31e6dead679)。采用 [MIT](ProjectEther/Assets/Resources/ThirdPartyLicenses/Graphy.txt) 许可（`Copyright (c) 2018 Martín Pane`），许可全文随游戏附带并在制作人员页展示。
 * **[Unity](https://unity.com/)**: 项目使用 XR Interaction Toolkit、OpenXR / Oculus XR Plugin、Universal Render Pipeline 和 VFX Graph。相关包采用 Unity Companion License，XR 运行时二进制另含 Unity Package Distribution License。
 * **Source Han Sans（Adobe & Google，SIL OFL 1.1）** — 中文与日文界面字形（`SourceHanSansSC` 与 `SourceHanSans` SDF 字体）。 [随项目附带的许可](<ProjectEther/Assets/TextMesh Pro/Resources/Fonts & Materials/SourceHanSans - OFL.txt>)
@@ -282,4 +282,4 @@ Project Ether 由 [NeonSaya](https://github.com/NeonSaya) 开发和维护。欢�
 ## 📄 开源协议 (License)
 本项目始终拥抱开源精神，基于 **GNU General Public License v3.0 (GPL-3.0)** 协议开源。GPL-3.0 **允许商业使用**——你可以自由使用、修改、分发本项目；相应地，复制、修改与分发也请遵循许可证的义务：分发衍生作品时保留相应声明，并以 GPL-3.0 提供对应源码等。详情请参阅仓库根目录里的 [LICENSE](LICENSE) 文件；第三方资源可能另有各自的许可，请分别确认。
 
-随游戏分发的其他第三方组件保留各自许可：Lasp、KlakMath 与 StbImageSharp 采用 [Unlicense](ProjectEther/Assets/Scripts/Visuals/Stage/Music/Lasp/LICENSE.txt)（StbImageSharp 另有 MIT 选项，本项目按 Unlicense 使用，见 [NOTICE.md](ProjectEther/Assets/Plugins/StbImageSharp/NOTICE.md)），VideoAreaLight、pychorus、Effekseer 与 AudioLink 采用 MIT，三款字体采用 SIL OFL 1.1。
+随游戏分发的第三方组件保留各自许可。Lasp、KlakMath 与 StbImageSharp 采用 [Unlicense](ProjectEther/Assets/Scripts/Visuals/Stage/Music/Lasp/LICENSE.txt)（StbImageSharp 另有 MIT 选项，本项目按 Unlicense 使用，见 [NOTICE.md](ProjectEther/Assets/Plugins/StbImageSharp/NOTICE.md)）。VideoAreaLight、pychorus、Effekseer Unity 插件和 AudioLink 的代码采用 MIT 许可。Source Han Sans、Liberation Sans 和 Oxanium 采用 SIL OFL 1.1。插件附带的其他字体和媒体应按各自的许可使用。
