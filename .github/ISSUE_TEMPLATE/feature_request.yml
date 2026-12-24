@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        请先搜索已有建议。计划自己实现的话，等维护者确认范围后再开工。确认方向不代表承诺合并或排期。
+        请先看看有没有人提过类似的建议。如果你打算自己实现，请等维护者确认范围后再开工。即使方向得到认可，也不保证会合并或何时发布。
 
         Search existing ideas first. If you plan to implement yours, wait for the maintainer to agree on scope. This doesn’t guarantee a merge or a release date.
   - type: textarea

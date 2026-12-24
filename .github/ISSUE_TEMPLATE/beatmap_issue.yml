@@ -59,7 +59,7 @@ body:
     attributes:
       label: 复现步骤与差异 / Steps and differences
       description: |
-        描述预期和实际表现，注明相关开关、跳过或重试操作。对照过原版的话，请注明 osu!stable 或 osu!lazer。
-        Describe expected and actual behaviour, relevant settings, skips or retries. If you compared clients, specify osu!stable or osu!lazer.
+        写下复现步骤、预期表现和实际结果。请说明开了哪些选项，是否跳过前奏、尾奏或重试过。如果做过对比，请注明用的是 osu!stable 还是 osu!lazer。
+        List the steps, what you expected and what happened. Include relevant settings, any retries and whether you skipped the intro or outro. If you compared clients, specify osu!stable or osu!lazer.
     validations:
       required: true

@@ -7,57 +7,51 @@
 
 [中文](README.md) | **English**
 
+[Download the latest release](https://github.com/NeonSaya/Project-Ether/releases/latest) · [Discussions](https://github.com/NeonSaya/Project-Ether/discussions) · [Report an issue](https://github.com/NeonSaya/Project-Ether/issues/new/choose)
+
 ## 📖 Overview
 
-VR already has plenty of excellent rhythm games, yet nearly all of them run into the same problem: **high-quality community-made beatmaps are scarce**. Meanwhile, `osu!`, the classic PC rhythm game, has spent more than a decade building a beatmap library that is huge, gorgeous and endlessly challenging.
+**Project Ether** is a VR beatmap player built with Unity. Import your favourite `osu!` Standard maps and aim with either controller to hit the notes. If you’d rather watch the Storyboard, turn on AutoPlay and let it play the map for you.
 
-**Project Ether** was born to bridge these two worlds. Our ultimate goal is to build an **immersive VR osu! beatmap player** powered by the Unity engine.
-
-What we want is to **fuse the exhilarating hit feedback of Beat Saber with the top-tier audiovisual spectacle of MMD stages in VRChat.**
-
-With virtual ray pointers resting in your hands, every high-quality osu! beatmap becomes an audiovisual feast of pure sound waves and dazzling light.
+We wanted to bring the feel of hitting notes in Beat Saber together with the stage lighting of an MMD show in VRChat. Even on a map without a video or Storyboard, the lights move with the music.
 
 > 🟢 **Current Status: v0.8.2**
 
-> The core loop (Launch -> Song Select -> Play -> Result) is fully connected, and Circle, Slider and Spinner all take part in play. Storyboard command parsing and GPU instanced rendering are live, with background / video / SB three-layer compositing and brightness plus opacity steered from the settings panel. Unity Jobs + Burst have taken over part of the timeline evaluation, matrix maths and particle colour updates, while the main thread keeps object management and draw submission. During play, the AudioLink spectrum runs along straight floor lights and two arcs overhead. Each play starts with a fresh palette that shifts gently across the stars, rails and stage as the song unfolds. Hit sounds light up the corresponding side. Realtime spotlights sweep the dark metal on Medium and up, with Effekseer sparks and Kiai bursts on High and Ultra. From the main menu to the results screen, you stand beneath the same stars. Dust follows the light rings, song previews light up both sides of the hall and the colours shift as your grade appears.
+> Play circles, sliders and spinners on a single map, or add your favourite difficulties to a playlist and let AutoPlay run through it. Brightness and opacity settings apply to the combined background, video and Storyboard.
 >
-> **Platform Support**: Built for PC VR (Windows) and Standalone VR (Android). The six target devices (Pico Neo 3 / Pico 4 / Pico 4 Ultra / Quest 2 / Quest 3 / Quest 3S) each get their input, video decoding and performance checked on real hardware.
+> **Platforms**: Windows PC VR and standalone Android headsets. We’re still checking controller input, video decoding and performance on each target device: Pico Neo 3, Pico 4, Pico 4 Ultra, Quest 2, Quest 3 and Quest 3S.
 
 ---
 
 ### 🎮 Core Concept
 
-* **Relax**: No button mashing, no mouse clicks, no full-body swinging. A 3D spatial ray hover mechanism gives a smooth "point and hit" experience that stays comfortable after hours of play.
-* **Precision**: Casual on the surface, rigorous underneath. We follow `osu! Lazer` for millisecond-level timing windows and combo weight multipliers, preserving as much of that top-tier rhythm-game feel as we can; sliders, spinners and speed Mods settle according to this project's own implementation, growing ever closer to upstream with each release.
-* **Flow**: The UI and environment blend minimalism with cyberpunk aesthetics. Every flashy, distracting element is stripped away, letting your consciousness dissolve entirely into pure music and rhythm.
+* **Relax**: Aim at notes without squeezing the trigger for each hit or swinging your arms in wide arcs.
+* **Precision**: We use `osu! Lazer` as a reference for timing windows and combo weighting. Sliders, spinners and speed Mods still follow Ether’s own scoring rules as we compare them with the original.
+* **Flow**: Most lights and particles stay to the sides of the stage, leaving the centre clear for notes and sliders.
 
 ---
 
 ## 💻 Tech Stack
 
-The project is built on Unity 2022.3 LTS, and both cross-platform support and high-performance rendering rest on that stack:
-
-* **Game Engine**: Unity 2022.3.22f1 LTS, which provides long-term stable support.
-* **Rendering**: Universal Render Pipeline (URP 14.0.10), which holds up visual quality while keeping frame rates high on mobile VR devices such as Quest.
-* **VR Interaction Layer**: XR Interaction Toolkit (XRI 3.3.1), the official XR toolkit that handles headset tracking, controller 6DoF movement and ray interaction logic.
-* **Underlying XR Plugin**: OpenXR 1.10.0 for broad compatibility, with the Oculus XR Plugin 4.2.0 embedded.
-* **Visual & Text Solutions**: TextMeshPro (TMP 3.0.6) keeps text crisp even up close in VR; Visual Effect Graph (VFX 14.0.10) drives large GPU particle effects.
-* **Audio Visualization Stack**: `Lasp` (Keijiro) provides PC-side system-level low-latency FFT audio capture (guarded by the `#if LASP` macro, defined only for Standalone; it also needs an analyser component in the scene before it does anything), `AudioLink` provides DFT fine-grained frequency data through reflective integration (cross-platform compatible), and `AudioVisualizationManager` unifies three-band global Shader parameter injection and the spectrum analysis pipeline.
-* **Multithreading Architecture**: Unity Jobs System + Burst Compiler, with Storyboard timeline evaluation, matrix maths and ambient particle colour updates offloaded to worker threads; object management, draw submission and note spawn preparation stay on the main thread.
-* **Architecture**: C# object-oriented design, with data and view kept in separate modules, which makes forking and large-scale customization straightforward.
+* **Engine and rendering**: Unity 2022.3.22f1 LTS with Universal Render Pipeline (URP 14.0.10).
+* **VR input**: XR Interaction Toolkit (XRI 3.3.1) handles headset tracking, 6DoF controllers and ray interaction. The project includes OpenXR 1.10.0 and Oculus XR Plugin 4.2.0.
+* **Text and effects**: TextMeshPro (TMP 3.0.6) renders text. The project includes Visual Effect Graph (VFX 14.0.10) and uses Effekseer in the lobby and on stage.
+* **Audio analysis**: The stage uses the FFT kernel from Keijiro’s `Lasp`. PC system audio capture is separate: `#if LASP` guards the code, and capture requires both the Standalone define and an analyser in the scene. Ether reads DFT bands from `AudioLink` through reflection across platforms. `AudioVisualizationManager` sets global shader parameters for three frequency bands.
+* **Jobs**: Unity Jobs and Burst handle parts of the Storyboard timeline, matrix calculations and particle colour updates in parallel. The main thread manages objects, prepares notes and submits draw calls.
+* **Code**: C# scripts separate beatmap data from its presentation in the scene. MonoBehaviours schedule the work.
 
 ---
 
 ## ✨ Features
 
-* **Native Parsing & Precision Judgement**: Built-in pure C# high-performance beatmap parser (`OsuParser`), directly reading `.osu` files without conversion; judgement follows `osu! Lazer`, with Slider Ticks, Repeat points and Spinner RPM all taking part in scoring. Hover hits can register 13ms early, shortening the gap between input and feedback.
-* **Storyboard Full-Command Engine**: Complete parsing of `.osb` / `.osu` inline storyboards, supporting Sprite, Animation, Loop, and all Trigger command types. Sprites are drawn through GPU instancing without occupying scene hierarchy; referencing osu!lazer and storybrew's evaluation logic, timeline evaluation and matrix maths run in Burst jobs, restoring the original SB look as faithfully as we can. Actual cost varies with beatmap complexity and hardware.
-* **Multithreading Architecture (Unity Jobs + Burst)**: Storyboard matrix computation and particle colour updates are offloaded to Worker Threads, with `IJobParallelFor` + `[BurstCompile]` handling the batch maths; note coordinates are still produced on the main thread at spawn time. Gains scale with beatmap and hardware.
-* **Three-Layer Compositing**: Background image, video and SB composite in three independent layers; the SB background layer can replace the beatmap background, and global brightness and opacity are controlled from the settings panel.
-* **Immersive VR Interaction**: Ray hover delivers "point and hit"; controller haptics (`HapticProfile`) respond to beatmap volume and judgement results; frequently used panels use `CurvedUIEffect` curvature and `HUDFollower` spring following to ease edge distortion and motion sickness, and whether a panel curves depends on its distance and viewing angle.
-* **Complete Game System**: AutoPlay / HR / FL and other classic Mods are built in, the localization system (`LocalizationManager`) handles multilingual Unicode rendering, and sound effects and haptics follow a full `TimingPoint × SampleVolume × Settings` chain.
-* **Data-Driven Audiovisual Performance**: Integrates `AudioLink` and `Lasp` for an audio data closed loop, 128-point spectrum lighting and 11-layer environment particles responding in real-time to BPM beats and Kiai sections; pure code particle engine (`CodeOnlyVFX`) provides smooth fallback for low-end devices.
-* **Cross-Platform Build**: Supports PC VR (Windows OpenXR) and Standalone VR (Android / Pico / Quest) dual platforms. Vulkan Graphics API + IL2CPP + ARM64, Dummy Material anti-culling mechanism ensures Shaders are not stripped. PC and standalone headsets each have four quality presets, standalone headsets run unlocked, and the actual refresh rate depends on the device and its workload.
+* **Beatmaps and timing**: `OsuParser` reads `.osu` files directly in C#. Judgements take `osu! Lazer` as a reference. Slider ticks, repeats and spinner speed contribute to the score. Hover hits can register up to 13 ms early.
+* **Storyboards**: Ether supports Sprite, Animation, Loop and Trigger in standalone `.osb` files and Storyboards embedded in `.osu` files. The timeline draws on osu!lazer and storybrew. GPU instancing draws sprites without adding a scene object for each one.
+* **Parallel processing**: `IJobParallelFor` and `[BurstCompile]` batch Storyboard matrix calculations and particle colour updates. The main thread still calculates note positions at spawn time. The cost varies by map and device.
+* **Compositing**: The Storyboard (SB) Background layer can replace the beatmap background. Brightness and opacity apply after the background, video and SB are combined.
+* **VR interaction**: Controller haptics (`HapticProfile`) respond to map volume and judgement results. Panels can curve with `CurvedUIEffect` depending on distance and viewing angle. `HUDFollower` smooths panel movement as you look around.
+* **Mods and languages**: Ether supports AutoPlay, HR and FL. `LocalizationManager` handles the multilingual interface. Hit sounds and haptics use `TimingPoint × SampleVolume × Settings`.
+* **Stage lighting**: `AudioLink` and `Lasp` supply spectrum and song data. A 128-point spectrum runs along the floor rails and twin overhead arcs. Eleven layers of particles respond to the beat and Kiai sections. Each play starts with a fresh palette for the stars and lights. Hits light up the corresponding side. `CodeOnlyVFX` provides fallback effects on lower-end devices.
+* **Platforms and quality**: PC VR uses Windows OpenXR. Standalone Pico and Quest builds use Android, Vulkan, IL2CPP and ARM64. Dummy materials keep the required custom shaders in the build. Both platforms have four quality presets. Standalone frame rates are uncapped and depend on the hardware and workload. On standalone headsets, realtime spotlights start at Medium, with Effekseer sparks and embers on High and Ultra.
 * **Floor Performance Monitor**: Uses Graphy to provide FPS, memory, and audio monitoring with charts and an optional toggle.
 * **Unified Interface & Original Spinner**: Main menu, song select, settings, credits, pause and result share one deep-purple canvas with open hairlines and cyan-rose accents, and menu actions carry a light set of sounds; the controller appearance page presents three shells on a live 3D stand. The spinner uses original dial, rotor and two-way motion cues, with the outer ring closing in as time runs out.
 
@@ -65,7 +59,7 @@ The project is built on Unity 2022.3 LTS, and both cross-platform support and hi
 
 ## 📂 Project Structure
 
-We care about keeping the project directory and the code tidy. Open `ProjectEther/Assets/` in Unity and you'll find this layout:
+The main scenes, assets and scripts live under `ProjectEther/Assets/`. For the current settings UI, start with `Scripts/UI/SimpleVRSettingsMenu.cs` and `Scripts/UI/Pages/`. The old VRSettingsMenu is kept for reference.
 
 ```text
 Assets/
@@ -93,63 +87,67 @@ Assets/
 
 ## 💡 Developer Onboarding
 
-Want to fork our project for deep customization or personal modifications? You're more than welcome! To prevent you from getting lost in the vast codebase, here's a "wayfinding guide":
+Before contributing, check the [contribution guide](CONTRIBUTING_EN.md) for the base branch and Unity version. Script paths below are relative to `ProjectEther/Assets/Scripts/`.
 
 ### 1. How Does a Song Run on Screen? (Core Data Flow)
-Start with the data flow; it explains how the rest of the project fits together:
-* **Parsing Stage**: When a player selects a song in the song selection screen (`SongSelectScene`), the cross-scene singleton `GameContext` silently records its path. After scene transition to `GameScene`, `OsuParser` instantly steps in, parsing the complex `.osu` text line by line and accurately translating it into a structured `Beatmap` data model in memory.
-* **Mapping Stage**: Next, `CoordinateMapper` gets to work. It extracts each note's 2D coordinates and linearly maps the osu! 512×384 playfield onto a 1.5m × 1.1m vertical striking plane positioned about 2 meters in front of the player at eye level, faithfully recreating the classic flat osu! playfield experience.
-* **Spawning Stage**: The engine conductor `RhythmGameManager` starts monitoring the extremely low-level hardware audio time (DSP Time). Based on the beatmap's approach rate (AR), it pre-calculates the advance amount and calls the logistics chief `NotePoolManager` to awaken sleeping notes one by one from the object pool (Spawn) in front of the player.
-* **Judgement Stage**: When the player's ray touches a note, the iron-fisted judge `ScoreManager` calculates your operation error within a millisecond, determining whether it's a Great or Miss. It then immediately signals the visual department `JudgementVisualizer` to detonate dazzling hit text and glow effects at the corresponding 3D coordinates.
+
+* **Parsing**: When you select a difficulty in `SongSelectScene`, `GameContext` stores the beatmap path. In `GameScene`, `OsuParser` reads the `.osu` file into a `Beatmap`.
+* **Mapping**: `CoordinateMapper` maps note positions from the 512×384 osu! playfield to a vertical plane about 1.5 m wide and 1.1 m high, roughly 2 m in front of the player at eye level.
+* **Spawning**: `RhythmGameManager` follows the audio clock (DSP time), uses Approach Rate (AR) to determine how early each note appears and gets the note from the `NotePoolManager` pool.
+* **Judgement**: Each object controller submits judgements based on ray position and timing. `ScoreManager` tracks score and combo. `JudgementVisualizer` draws the judgement text and effects at the hit location.
 
 ### 2. I Want to Change Something — Which File Should I Open?
-* **I want to add a new game Mod (e.g., Hidden)**:
-  1. First, go to `System/ModSystem.cs` and add a name to the `ModType` enum.
-  2. Then go to `UI/ModSelectionUI.cs` and add your UI toggle switch.
-  3. Finally, write your specific penalty/reward logic in `System/ModEffectsApplier.cs`, and read it during corresponding note generation (e.g., controlling MeshRenderer fade-out).
-* **I think the current judgement is too strict**:
-  Timing windows (scaled by OD) live in `Core/Judgement/JudgementConfig.cs`, while score tiers and Combo multipliers live in `Rulesets/ScoreManager.cs`; each note controller decides when to submit a judgement.
-* **I want the hit effects to be insanely flashy**:
-  Take a look at `Visuals/JudgementVisualizer.cs`. To protect frame rate, all hit effects are generated as pure code meshes. For screen-filling sparks, call pre-made VFX Graph instances from here through the event system.
-
+* **Adding a Mod (for example, Hidden)**:
+   1. Add an entry to the `ModType` enum in `System/ModSystem.cs`.
+   2. Check the button logic in `UI/ModSelectionUI.cs` and add the control to the selection screen.
+   3. Implement the effect in `System/ModEffectsApplier.cs` and apply it when the note spawns, for example by fading out its MeshRenderer.
+* **Checking judgements and scoring**: `Core/Judgement/JudgementConfig.cs` defines timing windows based on OD. `Rulesets/ScoreManager.cs` handles score tiers and combo multipliers. Each object controller decides when to submit a judgement.
+* **Changing hit feedback**: Start with the text and mesh effects in `Visuals/JudgementVisualizer.cs`. When adjusting particles, check frame times and make sure notes stay visible in the centre.
 ### 3. Project Development Iron Rules (Untouchable Red Lines)
-1. **Absolute Data Layer Purity**: All classes under the `Data/` directory, such as `Beatmap` and `HitObject`, are merely containers for holding parameters. It is **absolutely forbidden** to introduce Unity `GameObject` or `Transform` references within them, ensuring purity for future logic extraction.
-2. **The Zero Garbage Collection (0 GC) Goal**: In the `Update` loop during music playback, never reach for `Instantiate` and `Destroy` on a whim! Whether it's flying notes or dissipating particles, go through `NotePoolManager` and reuse pooled objects, otherwise a momentary GC hitch will wreck the whole run. Existing pools cover notes and some sound effects, and coverage keeps growing, so keep an eye on GC Alloc in the Profiler when you add code.
-3. **VR UI Ergonomics**: When you add an interactive panel, decide whether to mount the custom `CurvedUIEffect` script and give it concave physical curvature based on its distance from the player and its viewing angle. A flat panel parked at the edge of the VR field of view causes obvious distortion and eye fatigue.
+
+1. **Keep scene references out of data models.** Don’t add `GameObject` or `Transform` references to models such as `Beatmap` and `HitObject` in `Data/`.
+2. **Limit allocations during playback.** Avoid repeated calls to `Instantiate` and `Destroy` in `Update`. Reuse notes through `NotePoolManager`. Some sounds are pooled too. Check GC Alloc in the Profiler after making changes. Zero allocations remain a goal.
+3. **Check panels in VR.** Choose whether to use `CurvedUIEffect` based on distance and viewing angle. Check that text near the edges is readable and the controls are comfortable to use in a headset.
 
 ---
 
 ## 🚀 Getting Started
 
+**You don’t need Unity to play.** Open the [latest release](https://github.com/NeonSaya/Project-Ether/releases/latest) and choose a file under Assets based on how you use your headset:
+
+| Setup | Download and launch |
+| --- | --- |
+| Windows PC VR, including streaming | Extract all of `ProjectEther_PC.zip`. Connect the headset and start your OpenXR runtime, then launch the game. |
+| Standalone Pico | Install `ProjectEther_Pico.apk` on the headset. |
+| Standalone Quest | Install `ProjectEther_Quest.apk` on the headset. |
+
+Once installed, go straight to step 3, “Prepare Beatmap Resources”. The other steps are for running the project from source.
+
 ### 1. Hardware & Software Requirements
-* **Operating System**: Windows 10/11.
-* **Development Environment**: Use **Unity 2022.3.22f1 LTS** or a later 2022.3 release.
-* **Hardware**: PC VR headsets supporting the OpenXR standard (e.g., Valve Index, Meta Quest via Link, Pico 4 via Streaming Assistant). If you don't have a headset on hand, you can also enable Unity's built-in `XR Device Simulator` in the project to simulate controllers with keyboard and mouse.
+* **PC VR**: Windows 10/11 and an OpenXR headset such as Valve Index, Meta Quest via Link or Pico 4 via Streaming Assistant.
+* **From source**: This branch uses **Unity 2022.3.22f1 LTS**. Without a headset, you can use `XR Device Simulator` in the editor to simulate the headset and controllers with a keyboard and mouse.
 
 ### 2. Step-by-Step Project Setup
 1. **Clone the Source Code**:
-   Find a suitable location and open your terminal to execute:
+   Run this in a terminal:
    ```bash
    git clone https://github.com/NeonSaya/Project-Ether.git
    ```
-2. **Import into Unity Hub**: Open Unity Hub, click the `Add` button, and select the just-cloned `Project-Ether/ProjectEther` subdirectory. When first opening the project, Unity will frantically download URP and XR related dependency packages and compile all project Shaders — grab a coffee and patiently wait a few minutes.
+2. **Open the project in Unity Hub**: Click `Add` and select the `Project-Ether/ProjectEther` subdirectory. On first launch, wait for Unity to download the URP and XR packages and compile shaders.
 3. **Prepare Beatmap Resources**:
 
-   > ⚠️ **Note**: At runtime the project scans the Songs folder in your user data directory, not `Assets/Songs` (that one is for testing only).
+    > Use the Songs folder or import option in the game settings. `Assets/Songs` is part of the Unity project. You don’t need it to play a release build.
 
-   * Open your computer's `osu!` game root directory, enter the `Songs` folder, and pick a few of your favorite beatmap folders.
-   * Find the `.osz` archive in each beatmap folder (if not present, you can right-click the beatmap on the osu! official download page and select "Download .osz").
-   * Place the `.osz` files in the following path:
+    * Choose an osu! Standard map. You can download an `.osz` file from the `osu!` website or copy an extracted beatmap folder from your existing `Songs` directory.
+    * **Standalone**: Choose “Import” in settings and select one or more `.osz` files in the system file picker.
+    * **PC**: Open the Songs folder from settings and copy in the `.osz` file or the entire beatmap folder. For manual copies, the paths are:
      - **PC**: `C:/Users/<YourUsername>/AppData/LocalLow/Nyaon/ProjectEther/Songs/`
-     - **Android**: `Internal Storage/Android/data/com.Nyaon.ProjectEther/files/Songs/` (you can also tap "Import" in the settings panel and pick `.osz` files directly through the system file picker, with multi-select support)
-   * The project will automatically scan and extract `.osz` files on startup, after which you'll see the corresponding beatmaps in the song selection screen. You can also directly open the Songs folder from the settings panel and drag in `.osz` files.
+     - **Android**: `Internal Storage/Android/data/com.Nyaon.ProjectEther/files/Songs/`
+    * Restart the game after copying an `.osz` file manually. Ether scans and extracts the archive at startup and lists available Standard difficulties on the song selection screen.
 
-   > **Tip**: If the `.osz` is in folder form (already extracted beatmaps), it can also be placed directly in the above directory. Ensure each beatmap folder contains `.osu` files, audio files, and background images.
-4. **Launch the Game**:
-   * You must double-click to enter `Assets/Scenes/MainMenuScene.unity` from the Project panel.
-   * Put on and wake up your VR headset.
-   * Click the **Play (▶)** button centered at the top of the Unity editor!
-   * In VR, click `Play` at the main interface, scroll through the list to select your imported masterpiece, and begin your fantastical journey!
+    > **Tip**: There’s no need to repack an extracted map. Keep the `.osu` file, audio, background and other assets in their original folder structure.
+
+4. **Launch from the editor**: Double-click `Assets/Scenes/MainMenuScene.unity` in the Project panel. Wake your headset or set up the simulator, then press **Play (▶)** in Unity. Select `Play` in the main menu to find the map you imported.
 
 ---
 
@@ -157,41 +155,40 @@ Android builds are configured for custom signing. The keystore file and its pass
 
 ## 🕹️ How to Play
 
-To ensure complete data flow and initialization, **you must always start your journey from the MainMenuScene**, otherwise you will hit unpredictable null reference errors.
+Start at the main menu. In the editor, run `MainMenuScene` first so the game can initialise settings and the song library.
 
-The scenes flow in this order:
 1. `MainMenuScene` (Main Interface): Adjust language, screen brightness, and most importantly, fine-tune audio latency based on your VR streaming situation.
 2. `SongSelectScene` (Song Selection) — The library lists osu! Standard difficulties. Search, filter by Storyboard or Video, browse Favorites or Recent, or build custom playlists and pick a random song to preview. Choose a difficulty, then turn on AutoPlay to watch a demonstration or select other Mods and play it yourself. Playlists also offer Next Song.
 3. `GameScene` (Gameplay Core): Need a break? Press `X` on the left controller or `A` on the right to open the pause panel. Press again to resume after a three-second countdown. You can also use `Menu` or `Options` where supported, or `Esc` on the keyboard. When Storyboard events or beatmap sounds still play out after the last note, a “Skip Outro” prompt appears at the bottom right. Selecting it goes straight to the results screen while the music keeps playing.
 4. `ResultScene` (Results Lobby) — Check your grade, score, accuracy, max combo and judgement counts. Retry the beatmap or return to song selection. Playlists add “Next Song” to keep going, and AutoPlay counts down five seconds before continuing unless you cancel it.
 
-**Tips for the Relax interaction mechanism**:
-* Throughout the entire gameplay, **you never need to press any physical buttons on the controllers** (trigger pulling is only needed for menu selection).
-* **It's all about "spatial hover"**: When the continuously shrinking approach circle on the incoming note perfectly overlaps with the note body, as long as your red-blue ray is pointing at the note area, the system registers a perfect judgement automatically!
-* **Handling Sliders**: After triggering the slider head with your ray, don't move away! Keep the ray tightly following the slider ball as it rolls all the way to the end.
-* **Handling Spinners**: When a large spinner appears, frantically draw circles within the spinner area with your ray like stirring coffee to rack up points!
+**Playing a map**: Use the trigger to select menu items. During a song, aim with your rays to hit notes. You don’t need to press a button for each hit.
+
+* **Circle**: Aim either ray at the note as the approach circle shrinks to meet its edge.
+* **Slider**: Aim at the head, then follow the slider ball all the way to the end, reversing direction at each repeat.
+* **Spinner**: Move the ray in circles around the centre, as if you were stirring a cup of coffee. Keep it inside the spinner.
 
 ---
 
 ## ❓ FAQ
 
-**Q1: Why did I fall into the void with no UI after clicking Play?**
-A: Please confirm whether you directly opened the gameplay scene (`GameScene`). If you skipped the main menu, the game's core data manager `GameContext` won't know which song to load, causing it to crash. Always enter from `MainMenuScene`!
+**Q1: Why is the screen blank when I press Play in Unity?**
+A: If you started `GameScene` directly in the editor, `GameContext` may not have a map to load. Start from `MainMenuScene` and select a difficulty first.
 
-**Q2: The beatmap is clearly imported, background music is playing, but there's not a single note flying out?**
-A: Press `Ctrl+Shift+C` to check the console. If there are red error messages, it's possible the audio filename with special characters wasn't successfully read.
+**Q2: I imported a map and can hear the music. Why can’t I see any notes?**
+A: Check whether you’re hearing the song preview or playing the map, and make sure you selected an osu! Standard difficulty. In the Unity editor, press `Ctrl+Shift+C` to look for map or audio loading errors. Include the map link, difficulty and timestamp in your report.
 
-**Q3: Why do I feel like I'm hitting accurately, but there's always a maddening delay in the sound?**
-A: This blame usually falls on the VR streaming software. Whether it's Quest Link, Air Link, or Virtual Desktop, wireless network transmission inevitably introduces 20ms to 60ms of audio latency. Please go to `Settings` in the main menu and repeatedly adjust the `Audio Offset` based on your feel until the hit feedback perfectly aligns with the beat.
+**Q3: How do I get the hit sounds in sync with the beat?**
+A: Streaming and audio output can introduce latency when using Quest Link, Air Link or Virtual Desktop. Pick a song with a clear beat and adjust `Audio Offset` in `Settings` in small steps. Compare the same passage each time.
 
 **Q4: Can I contribute code even without a VR device?**
-A: Absolutely! Unity officially provides the `XR Device Simulator` plugin. After enabling it, you can simulate headset rotation and hand movement space on your computer screen using WASD and mouse — every contribution is welcome. Of course, if you want to debug millisecond-level feel, it's ultimately recommended to borrow a headset for real device testing.
+A: Yes. Use `XR Device Simulator` with a keyboard and mouse. In your PR, describe what you simulated and what still needs testing on a headset. You can also help with translations and documentation.
 
 **Q5: Which devices does the standalone headset version support?**
 A: Since v0.7.1 there is a Standalone VR (Android) build, targeting six mainstream headsets: Pico Neo 3 / Pico 4 / Pico 4 Ultra / Meta Quest 2 / Quest 3 / Quest 3S. Android video playback verified working; input and frame times continue to receive device-by-device checks, and controller profiles on the Android OpenXR path are slated for a future update. Quality presets are split into four tiers per platform, standalone headsets run unlocked, and the default on first launch is medium quality, switchable in settings.
 
 **Q6: Why doesn't the Storyboard effect look exactly the same as in osu!?**
-A: Our SB engine references osu!lazer and storybrew's open-source implementations, striving to restore the original visual style and compositing logic as faithfully as possible. Due to architectural differences between Unity engine and osu!'s native rendering (such as floating-point precision, blending modes, texture sampling, etc.), subtle visual differences may appear in rare cases. We continue to optimize with each release, steadily narrowing the gap with the original.
+A: Ether’s Storyboard engine draws on osu!lazer and storybrew. Differences in floating-point precision, blending and texture sampling between Unity and osu! can affect the result. If an animation looks off or plays at the wrong time, include a timestamp and tell us whether you compared it with osu!stable or osu!lazer so we can reproduce it.
 
 ---
 
@@ -252,13 +249,13 @@ For code, translations or documentation, start with the [contribution guide](CON
 
 ## 💖 Credits
 
-This project's transformation from cocoon to butterfly would not be possible without the selfless contributions of the following outstanding open-source projects and community developers. Standing on the shoulders of giants, we can gaze at the stars:
+Thank you to the developers and artists whose work we use in Ether or drew on when building it.
 
-* **[osu!](https://osu.ppy.sh/) (by peppy)**: The absolute soul of all gameplay in this project. Its completely open-source beatmap ecosystem (.osu) and exquisitely designed rhythm mechanics are where all dreams begin.
-* **[osu!lazer](https://github.com/ppy/osu)**: Core reference for Storyboard command evaluation logic. Its timeline state machine, Loop dynamic iteration, and property priority designs provide the most authoritative implementation basis for this project's SB engine.
-* **[storybrew](https://github.com/Damnae/storybrew)**: Reference benchmark for Storyboard editor and rendering simulation. Its command timeline system, easing function implementation, Loop/Trigger runtime parsing, and Sprite compositing logic helped us calibrate every detail of the rendering pipeline.
-* **[osu-droid](https://github.com/osudroid/osu-droid)**: Its battle-tested C# open-source parsing code provided critical and irreplaceable reference for our independently written zero-error top-tier beatmap parser (`OsuParser`).
-* **[OsuParsers](https://github.com/mrflashstudio/OsuParsers)**: Lightweight .osu/.osb file format parsing library. Its clear decoder architecture and data model design provided important cross-reference for our beatmap parser completion and validation.
+* **[osu!](https://osu.ppy.sh/) (by peppy)**: Ether’s gameplay and map support build on the rhythm mechanics and .osu file format of osu!.
+* **[osu!lazer](https://github.com/ppy/osu)**: Our main reference for Storyboard timeline state, loop iteration and property precedence.
+* **[storybrew](https://github.com/Damnae/storybrew)**: We used storybrew to check Storyboard timelines, easing functions, loops, triggers and sprite compositing.
+* **[osu-droid](https://github.com/osudroid/osu-droid)**: We consulted osu-droid’s beatmap parsing code when writing Ether’s C# parser (`OsuParser`).
+* **[OsuParsers](https://github.com/mrflashstudio/OsuParsers)**: This C# library helped us compare beatmap data structures and parsing behaviour.
 * **[StbImageSharp](https://github.com/StbSharp/StbImageSharp)** 2.30.16 (StbImageSharpTeam) — Decodes Storyboard images and animation frames in C# (Unlicense OR MIT; used here under Unlicense). [License & source](ProjectEther/Assets/Plugins/StbImageSharp/NOTICE.md)
 * **[Lasp](https://github.com/keijiro/Lasp)** 2.1.8 (Keijiro Takahashi) — The stage uses its FFT code to analyse song pitch classes, and system audio capture is built on the same Lasp version. [Unlicense](ProjectEther/Assets/Scripts/Visuals/Stage/Music/Lasp/LICENSE.txt)
 * **[AudioLink](https://github.com/llealloo/audiolink)** 3.1.2 (llealloo and contributors, MIT) — The live spectrum drives the lights along the floor rails and twin arcs.
@@ -267,7 +264,7 @@ This project's transformation from cocoon to butterfly would not be possible wit
 * **[X-PostProcessing-Library](https://github.com/QianMo/X-PostProcessing-Library)** (QianMo, MIT) — A source of inspiration for post-processing effects and parameters, kept here as a reference. In fond remembrance of QianMo.
 * **[Effekseer](https://effekseer.github.io/)** (MIT) — Powers stage motes, hit sparks, hall particles and Kiai bursts.
 * **[Graphy](https://github.com/Tayx94/graphy)** (Tayx94 / Martín Pane) — FPS, memory and audio stats and graphs for the floor performance monitor, using v4.0.0 pinned to commit [`1068f3de2bc9f1e4a905150abd59f31e6dead679`](https://github.com/Tayx94/graphy/commit/1068f3de2bc9f1e4a905150abd59f31e6dead679). Licensed under [MIT](ProjectEther/Assets/Resources/ThirdPartyLicenses/Graphy.txt) (`Copyright (c) 2018 Martín Pane`). The full license ships with the game and is shown on the in-game Credits page.
-* **[Unity](https://unity.com/)**: Thanks to the official **XR Interaction Toolkit**, **OpenXR / Oculus XR Plugin**, **Universal Render Pipeline** and **VFX Graph**, enabling every ordinary indie developer to single-handedly create 3D immersive worlds with exceptional fluidity and visual fidelity. Packages fall under the Unity Companion License, with XR runtime binaries also under the Unity Package Distribution License.
+* **[Unity](https://unity.com/)**: Ether uses XR Interaction Toolkit, OpenXR / Oculus XR Plugin, Universal Render Pipeline and VFX Graph. The packages use the Unity Companion License. The XR runtime binaries also carry the Unity Package Distribution License.
 * **Source Han Sans (Adobe & Google, SIL OFL 1.1)** — CJK UI typeface for Chinese and Japanese (`SourceHanSansSC` and `SourceHanSans` SDF fonts). [Bundled license](<ProjectEther/Assets/TextMesh Pro/Resources/Fonts & Materials/SourceHanSans - OFL.txt>)
 * **Liberation Sans (Google / Red Hat, SIL OFL 1.1)** — Latin UI and judgement fallback font. [Bundled license](<ProjectEther/Assets/TextMesh Pro/Fonts/LiberationSans - OFL.txt>)
 * **Oxanium SemiBold (Severin Meyer, SIL OFL 1.1)** is used for the game title, gameplay HUD, pause and result display text. [Font project](https://github.com/sevmeyer/oxanium) · [Bundled license](ProjectEther/Assets/Resources/MainMenu/Oxanium-OFL.txt)

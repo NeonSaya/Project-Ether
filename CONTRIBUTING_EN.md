@@ -21,7 +21,13 @@ Issues are public. Share only relevant log excerpts. Remove usernames, personal 
 
 **Open a PR directly** for typos, translation or documentation fixes, and small reproducible bugs that leave the existing design intact. If you pick up a `good first issue` or `help wanted` task, leave a comment so others know you’re working on it.
 
-**Open an issue and wait for the maintainer to agree on scope** before starting a feature, gameplay change or Mod. This also applies to changes to judgements, scoring, AutoPlay or Storyboard behaviour, UI or stage redesigns, new platforms or dependencies, engine upgrades, save or library formats, major refactors and performance projects. A sketch or mock-up is enough to start a design discussion. Use an existing thread if there is one.
+**Agree on the scope with the maintainer in an issue before you start any of the following:**
+
+- Adding a feature, game mechanic or Mod, or changing judgements, scoring, AutoPlay or Storyboard behaviour.
+- Redesigning the UI or stage. A sketch or a before-and-after mock-up is enough to start the discussion.
+- Supporting a new platform, adding a dependency, upgrading the engine, changing save or library formats, undertaking a major refactor or optimising performance.
+
+If there’s already a discussion, reply in that thread.
 
 If you’re unsure, describe what a player would notice. A fix for dropdown options staying in the previous language can go straight to a PR. Redesigning the quality presets and their effects needs discussion first.
 
@@ -73,7 +79,7 @@ Explain why you made the change, link any related issue and list the steps, resu
 | Performance | Measurements before and after on the same hardware, scene and settings, including the method, e.g. frame time and GC Alloc |
 | VR input or platform support | Device, runtime, controls and results. Distinguish editor simulation, a player build and a headset test |
 
-Check the Unity Console after runtime changes. If a key check is missing, open a draft PR and explain what blocked you and what help you need. Never report skipped checks, timeouts or simulations as successful headset tests.
+Check the Unity Console after runtime changes. If you can’t complete a key check, open a draft PR and explain what blocked you and what help you need. Don’t count skipped tests or timeouts as passes. Report editor simulations separately from headset tests.
 
 ## Credit, licensing and AI assistance
 
