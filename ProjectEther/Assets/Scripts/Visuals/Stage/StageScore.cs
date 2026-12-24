@@ -51,6 +51,9 @@ namespace OsuVR
         internal float Sparkle { get; private set; }
         internal float Contrast { get; private set; }
         internal Vector2 Harmony { get; private set; }
+        internal float OpeningCurve { get; private set; } = .5f;
+        internal float MeanBass { get; private set; }
+        internal float MeanAir { get; private set; }
 
         internal StageScore(AudioClip clip)
         {
@@ -219,8 +222,10 @@ namespace OsuVR
             }
             float high = Percentile(.94f);
             float low = Percentile(.10f);
-            Weight = Mathf.InverseLerp(.435f, .71f, Weight / audible);
-            Sparkle = Mathf.InverseLerp(.19f, .408f, Sparkle / audible);
+            MeanBass = Weight / audible;
+            MeanAir = Sparkle / audible;
+            Weight = Mathf.InverseLerp(.435f, .71f, MeanBass);
+            Sparkle = Mathf.InverseLerp(.19f, .408f, MeanAir);
             Contrast = Mathf.InverseLerp(.105f, .33f, high - low);
             low = Mathf.Min(low, high - .16f);
 
@@ -262,6 +267,7 @@ namespace OsuVR
                 refrain = null;
             }
             float strongest = 0;
+            int onset = -1;
             int ahead = Mathf.Max(1, Mathf.RoundToInt(stepsPerMs * 1200));
             for (int i = 0; i < frames.Length; ++i)
             {
@@ -270,6 +276,8 @@ namespace OsuVR
                     budget = chunk;
                     yield return null;
                 }
+                if (onset < 0 && frames[i].Reach >= .18f)
+                    onset = i;
                 float diff =
                     frames[Mathf.Min(frames.Length - 1, i + ahead)].Reach
                     - frames[Mathf.Max(0, i - ahead)].Reach;
@@ -290,6 +298,19 @@ namespace OsuVR
                     center = i;
                     strongest = weight;
                 }
+            }
+            // 略过录音前的留白，比较连续三段的强度变化。先冲后稳和逐步蓄力采用不同的开场倾角。
+            // 只在编排完成时读一次，每段最长八秒，短曲按可用长度等分。
+            int span = Mathf.Min(Mathf.RoundToInt(8000 * stepsPerMs), (frames.Length - onset) / 3);
+            if (onset >= 0 && span > 0)
+            {
+                float bend = 0f;
+                for (int i = onset; i < onset + span; i++)
+                    bend +=
+                        frames[i].Reach - 2f * frames[i + span].Reach + frames[i + 2 * span].Reach;
+                // 平滑压缩极端值，避免强弱反差大的曲子都落在同一端。
+                bend /= span;
+                OpeningCurve = .5f + .5f * bend / Mathf.Sqrt(.15f * .15f + bend * bend);
             }
             // 取最明显的起势前后各段强弱，形成固定的远景轮廓。
             int stride = Mathf.Max(1, Mathf.RoundToInt(stepsPerMs * 850f));

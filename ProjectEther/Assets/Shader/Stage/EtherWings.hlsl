@@ -5,6 +5,14 @@ TEXTURE2D(_WingPalette);
 SAMPLER(sampler_WingPalette);
 float4 _WingCue;
 float4 _WingTimbre;
+float4 _WingSpread;
+
+// 每个灯端的最大位移和音色权重在建网格时确定。只在物体空间展开，两眼共用同一套灯位。
+void EtherWingPosition_float(float3 PointOS, float4 Travel, out float3 Moved)
+{
+    float amount = dot(_WingSpread.xyz, float3(Travel.z, 1.0 - Travel.z - Travel.w, Travel.w));
+    Moved = PointOS + float3(Travel.xy * saturate(amount), 0.0);
+}
 
 // 同一条灯有连续的暗芯、行进中的亮峰和外沿散射。纵坐标属于真实灯条，不随相机移动。
 void EtherWings_float(float4 Rail, out float3 Radiance)
@@ -18,10 +26,16 @@ void EtherWings_float(float4 Rail, out float3 Radiance)
     float pan = _WingCue.w - .5;
     float t = Rail.z;
     float spread = abs(Rail.w);
-    float beam = saturate(1.0 - spread * .75);
+    // 细芯横跨不足一个像素时按投影足迹滤波，避免头部微动或灯列舒展时明灭。
+    // 三次核的截面积为 32/35，乘 35/36 后与原二次尖峰的 8/9 一致。
+    float2 gradient = float2(ddx(Rail.w), ddy(Rail.w));
+    float scale = rsqrt(1.0 + .54 * dot(gradient, gradient));
+    float radius = spread * scale;
+    float core = saturate(1.0 - radius * radius);
+    float beam = core * core * core * scale * (35.0 / 36.0);
     float glow = saturate(1.0 - spread / 5.3);
     float taper = smoothstep(.0,.105,t) * (1.0 - smoothstep(.83,1.0,t));
-    float edge = taper * Rail.y * (beam*beam + .13*glow*glow);
+    float edge = taper * Rail.y * (beam + .13*glow*glow);
     float theme = _WingCue.y;
     float reply = smoothstep(.1,.82,_WingCue.z);
     float wave = (zone-.5)*(.18+.22*_WingTimbre.y) + (side-.5)*.073;
