@@ -4,7 +4,7 @@ using static OsuVR.SpectrumStageGeometry;
 
 namespace OsuVR
 {
-    /// <summary>远景与原有灯架取同一张色表。构形只随曲目、画质和幕布距离改变。</summary>
+    /// <summary>远景与原有灯架取同一张色表。曲目决定骨架，音乐驱动各层在预留行程内展开。</summary>
     internal sealed class StageDistanceLights
     {
         private const float OpeningLevel = .42f;
@@ -12,6 +12,7 @@ namespace OsuVR
         private readonly LightBank opening;
         private readonly bool guided;
         private readonly List<Vector3> vertices = new(3200);
+        private readonly List<Vector4> travel = new(3200);
         private readonly List<Vector4> uv = new(3200);
         private readonly List<int> triangles = new(12800);
         private int tier = -1;
@@ -103,6 +104,8 @@ namespace OsuVR
             if (score != null)
             {
                 float level = .13f + .76f * r.Music.Reach + .19f * r.Music.Rise;
+                // 弱段保留少量轮廓，静音和强拍都不额外抬亮。
+                level += .24f * Mathf.SmoothStep(0f, 1f, r.Music.Reach * 5f) * (1f - r.Music.Reach);
                 level *= 1f - .19f * motion.Theme + .62f * motion.Reprise;
                 // 静音起头的录音也保留入场底光，开播后让它渐退，不削弱开场强拍。
                 if (r.AnimationTime < .75f)
@@ -117,10 +120,13 @@ namespace OsuVR
         private void Illuminate(Material material, float gain, StageChoreography motion)
         {
             if (guided)
+            {
+                material.SetVector("_WingSpread", motion.Spread);
                 material.SetVector(
                     "_WingCue",
                     new Vector4(Mathf.Min(1.14f, gain), motion.Theme, motion.Reprise, motion.Scan)
                 );
+            }
             else
                 material.SetColor(
                     "_BaseColor",
@@ -132,6 +138,8 @@ namespace OsuVR
         {
             var mesh = wing.Mesh;
             vertices.Clear();
+            travel.Clear();
+            Vector2 extent = default;
             uv.Clear();
             triangles.Clear();
 
@@ -146,6 +154,7 @@ namespace OsuVR
                     "_WingTimbre",
                     new Vector4(air, bass, contrast, (RampRows - .5f) / PaletteHeight)
                 );
+            float bend = score?.OpeningCurve ?? .5f;
             int n = 9 + tier * 4;
             for (int side = -1; side <= 1; side += 2)
             {
@@ -166,33 +175,67 @@ namespace OsuVR
                     float h = .31f + peak * (.24f + .36f * bass) + .22f * air;
                     int slot = offset + (group == 1 ? Crown : Horizon) + band;
                     float width = (.00125f + .00032f * peak) * (group == 1 ? 1f : .77f);
-                    Vector3 P(float a, float b, float z) =>
-                        new Vector3(side * a * z, 2.46f + b * z, z);
+                    // 横向只可向外，低端不越过舞台地平线。建模时连同完全展开的范围一起计入剔除。
+                    float low =
+                        group == 0 ? .78f - .28f * u
+                        : group == 1 ? .25f * (1f - u)
+                        : 0f;
+                    float high =
+                        group == 2 ? .51f + .33f * u
+                        : group == 1 ? .28f * u
+                        : 0f;
+                    Endpoint P(float a, float b, float z, float dx = 0f, float dy = 0f)
+                    {
+                        float move = Mathf.Max(0, dx) * z;
+                        float rise = Mathf.Max(-b, dy) * z;
+                        extent.x = Mathf.Max(extent.x, move);
+                        extent.y = Mathf.Max(extent.y, Mathf.Abs(rise));
+                        return new Endpoint(
+                            new Vector3(side * a * z, 2.46f + b * z, z),
+                            new Vector4(side * move, rise, low, high)
+                        );
+                    }
+
                     if (air > .58f && bass < .69f)
                     {
-                        // 明亮音色用悬弦，长短相间的灯芯沿外弧向两翼落下。
+                        // 高音用悬灯。蓄力较长的引子沿外侧斜展，轻快开场则俯垂在高处。
+                        float lean =
+                            (.022f + .64f * bend + .08f * Mathf.Abs(harmony.x)) * (.7f + .61f * u);
+                        float stagger =
+                            group == 1 ? -.024f
+                            : group == 0 ? .032f
+                            : .106f;
                         float y =
-                            .08f
-                            + (.22f + .14f * contrast) * s
-                            + .21f * peak
-                            + group * (.035f + .06f * contour);
-                        var tip = P(x, y, depth);
-                        float ceiling =
-                            y + .23f + .68f * (1f - .16f * group) * (.38f + .62f * peak);
-                        float lean = .14f * Mathf.Abs(harmony.x) * (.48f + .52f * contour);
-                        var top = P(x + lean, ceiling, depth + 4);
+                            .166f
+                            + .11f * s
+                            + .218f * peak
+                            + .14f * Mathf.Lerp(s, 1f - s, bend)
+                            + stagger;
+                        // 沿斜灯自身错开灯头，保留灯列之间的暗隙。
+                        float anchor = x + lean * stagger;
+                        float drop = .105f + .094f * peak;
+                        float reach = .024f + .035f * s;
+                        var tip = P(anchor, y, depth, reach, -drop);
+                        float length = .28f + .65f * (1f - .16f * group) * (.38f + .62f * peak);
+                        var top = P(
+                            anchor + lean * length,
+                            y + length,
+                            depth + 4f,
+                            .115f + .13f * u,
+                            .046f * contour
+                        );
                         Line(tip, top, width, slot, group == 1 ? .92f : .70f);
                         Line(
                             tip,
-                            Vector3.Lerp(tip, top, (.026f + .026f * contour) / (ceiling - y)),
+                            Endpoint.Lerp(tip, top, (.026f + .026f * contour) / length),
                             width,
                             offset + Crown + band,
                             1f
                         );
                         if (tier >= 2 && group == 1)
                             Line(
-                                P(x - .012f, y - .035f, depth),
-                                P(x + .012f, y - .035f, depth),
+                                P(anchor - .012f, y - .035f, depth, reach, -drop),
+                                P(anchor + .012f, y - .035f, depth, reach, -drop),
                                 width * .69f,
                                 slot,
                                 .66f
@@ -200,56 +243,65 @@ namespace OsuVR
                     }
                     else if (bass > .63f)
                     {
-                        // 低频突出的歌曲采用分段的掠射灯，从地平线逐级向外展开。
-                        float y = .036f + .86f * u;
-                        float start = edge + .038f + .26f * s + .115f * contour;
-                        float slope = .015f + contrast * .21f + .12f * Mathf.Abs(harmony.y);
-                        float span = .26f + peak * .54f;
+                        // 低频灯列的近端落在弧外，按声压向侧上方送出。副线沿同一方向移动。
+                        float y = .044f + .81f * u;
+                        float stagger =
+                            group == 1 ? 0f
+                            : group == 0 ? .065f
+                            : .132f;
+                        float start =
+                            edge + .038f + (.15f + .14f * bend) * s + .09f * contour + stagger;
+                        float slope =
+                            .015f + contrast * .14f + .08f * Mathf.Abs(harmony.y) + .23f * bend;
+                        float span = .26f + peak * .54f - .64f * stagger;
+                        // 同组共用倾角，错位沿光轴计算，展开后各灯仍按原来的次序排列。
+                        Endpoint Ray(float t, float z, float shift = 0f) =>
+                            P(
+                                start + t,
+                                y + slope * (t + stagger) + shift,
+                                z,
+                                .024f + .38f * t,
+                                slope * (.024f + .38f * t) + .021f * u + (.052f + .12f * u) * t
+                            );
+                        var tip = Ray(0, depth);
+                        var end = Ray(span, depth + 6);
+                        Line(tip, end, width, slot, group == 1 ? 1f : .68f);
                         Line(
-                            P(start, y, depth),
-                            P(start + span, y + slope * span, depth + 6),
-                            width,
-                            slot,
-                            .9f
-                        );
-                        Line(
-                            P(start, y, depth),
-                            P(start + .05f, y + slope * .05f, depth + .3f),
+                            tip,
+                            Endpoint.Lerp(tip, end, .05f / span),
                             width * 1.04f,
                             offset + Wing + band,
                             1f
                         );
-                        if (tier >= 1 && (j & 1) == 0)
+                        if (tier >= 1 && group == 1)
                             Line(
-                                P(start + .1f, y + .012f + slope * .1f, depth),
-                                P(
-                                    start + span + .36f,
-                                    y + .012f + slope * (span + .36f),
-                                    depth + 4f
-                                ),
-                                width * .76f,
+                                Ray(.12f, depth, .012f),
+                                Ray(span + .21f, depth + 4, .012f),
+                                width * .70f,
                                 slot,
-                                .62f
+                                .54f
                             );
                     }
                     else
                     {
-                        // 声音越舒展，侧翼越接近平行的高挑灯列。冲击较强时张成低角度扇面。
+                        // 扇形远灯保留固定的支点，只有灯梢抬高，亮尖与灯身始终共线。
                         float flare =
-                            .04f + .66f * contrast + .29f * bass + .18f * Mathf.Abs(harmony.x);
+                            .04f
+                            + .43f * contrast
+                            + .25f * bass
+                            + .17f * Mathf.Abs(harmony.x)
+                            + .35f * bend;
                         float angle = flare * (.36f + .71f * u);
                         h *= .78f + .2f * contour + .13f * group;
                         float top = foot + h;
+                        float spread = h * (.18f + .19f * u);
+                        float rise = h * (.21f - .13f * u);
+                        var root = P(x, foot, depth);
+                        var end = P(x + angle * h, top, depth + 5, spread, rise);
+                        Line(root, end, width, slot, .91f);
                         Line(
-                            P(x, foot, depth),
-                            P(x + angle * h, top, depth + 5),
-                            width,
-                            slot,
-                            .91f
-                        );
-                        Line(
-                            P(x + angle * (h - .03f), top - .03f, depth + 5),
-                            P(x + angle * h, top, depth + 5),
+                            Endpoint.Lerp(root, end, 1f - .03f / h),
+                            end,
                             width * 1.02f,
                             offset + Crown + band,
                             1f
@@ -257,7 +309,7 @@ namespace OsuVR
                         if (tier >= 1 && (j & 1) == 0)
                             Line(
                                 P(x + .011f, foot + .06f, depth),
-                                P(x + .011f + angle * h, top + .06f, depth + 5),
+                                P(x + .011f + angle * h, top + .06f, depth + 5, spread, rise),
                                 width * .84f,
                                 slot,
                                 .54f
@@ -277,13 +329,40 @@ namespace OsuVR
             mesh.Clear();
             mesh.SetVertices(vertices);
             mesh.SetUVs(0, uv);
+            if (guided)
+                mesh.SetUVs(1, travel);
             mesh.SetTriangles(triangles, 0);
+            var bounds = mesh.bounds;
+            bounds.Expand(new Vector3(2f * extent.x, 2f * extent.y, 0f));
+            mesh.bounds = bounds;
         }
 
-        private void Line(Vector3 a, Vector3 b, float width, int slot, float power)
+        private readonly struct Endpoint
         {
+            internal readonly Vector3 Position;
+            internal readonly Vector4 Travel;
+
+            internal Endpoint(Vector3 position, Vector4 travel)
+            {
+                Position = position;
+                Travel = travel;
+            }
+
+            internal static Endpoint Lerp(in Endpoint a, in Endpoint b, float t) =>
+                new Endpoint(
+                    Vector3.Lerp(a.Position, b.Position, t),
+                    Vector4.Lerp(a.Travel, b.Travel, t)
+                );
+        }
+
+        private void Line(in Endpoint start, in Endpoint end, float width, int slot, float power)
+        {
+            var a = start.Position;
+            var b = end.Position;
             var axis = Vector3.Cross(b - a, (a + b) * .5f - Vector3.up * 2.46f).normalized;
             float channel = (slot + .5f) / PaletteWidth;
+            // 片元已能连续求出亮度时只保留两边和中心。回退材质仍需两列辅助顶点插值。
+            int columns = guided ? 3 : 5;
             for (int j = 0; j < 4; j++)
             {
                 float t =
@@ -292,35 +371,40 @@ namespace OsuVR
                     : j == 2 ? .74f
                     : 1f;
                 var p = Vector3.Lerp(a, b, t);
-                for (int k = -2; k <= 2; k++)
+                var shift = Vector4.Lerp(start.Travel, end.Travel, t);
+                for (int k = -2; k <= 2; k += guided ? 2 : 1)
                 {
                     float extent = Mathf.Abs(k) == 2 ? k * 2.65f : k * .61f;
-                    float strength =
-                        k == 0 ? 1f
-                        : Mathf.Abs(k) == 1 ? .68f
-                        : 0f;
-                    if (j == 0 || j == 3)
-                        strength = 0;
                     int index = vertices.Count;
                     vertices.Add(p + axis * (extent * width * p.z));
-                    uv.Add(
-                        guided
-                            ? new Vector4(channel, power, t, extent)
-                            : new Vector4(
+                    if (guided)
+                    {
+                        travel.Add(shift);
+                        uv.Add(new Vector4(channel, power, t, extent));
+                    }
+                    else
+                    {
+                        float strength =
+                            j == 0 || j == 3 || Mathf.Abs(k) == 2 ? 0f
+                            : k == 0 ? 1f
+                            : .68f;
+                        uv.Add(
+                            new Vector4(
                                 channel,
                                 (.5f + 13f * strength * power) / PaletteHeight,
                                 0,
                                 0
                             )
-                    );
+                        );
+                    }
                     if (j == 0 || k == -2)
                         continue;
-                    triangles.Add(index - 6);
-                    triangles.Add(index - 5);
+                    triangles.Add(index - columns - 1);
+                    triangles.Add(index - columns);
                     triangles.Add(index);
                     triangles.Add(index);
                     triangles.Add(index - 1);
-                    triangles.Add(index - 6);
+                    triangles.Add(index - columns - 1);
                 }
             }
         }
