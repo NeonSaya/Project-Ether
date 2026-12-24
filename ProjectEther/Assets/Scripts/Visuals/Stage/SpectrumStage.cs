@@ -253,8 +253,9 @@ namespace OsuVR
             var distant = Color.Lerp(tones.Air, accentColor, .16f);
             rose = Color.Lerp(tones.Right, accentColor, .12f);
             // 音色主题从灯口向上弧传递。重现时让远弧先带出偏银的副色，不改变中央底色。
-            float theme = sweep.Motion.Theme;
-            float reprise = sweep.Motion.Reprise;
+            var motion = sweep.Motion;
+            float theme = motion.Theme;
+            float reprise = motion.Reprise;
             cool = Color.Lerp(cool, new Color(.38f, .91f, 1f), .32f * theme);
             rose = Color.Lerp(rose, new Color(1f, .49f, .35f), .36f * theme);
             distant = Color.Lerp(distant, Color.Lerp(cool, rose, .5f), .64f * reprise);
@@ -309,7 +310,7 @@ namespace OsuVR
                 SetLight(
                     Rail + i,
                     tint,
-                    gain * (.18f + local * .54f + wave * .095f),
+                    gain * motion.FloorLevel * (.18f + local * .54f + wave * .095f),
                     gain * (hitL * .69f + left.Tick * .22f + trace * (1f - r.Motion.Pan) * .18f),
                     gain * (hitR * .69f + right.Tick * .22f + trace * (1f + r.Motion.Pan) * .18f)
                 );
@@ -317,6 +318,7 @@ namespace OsuVR
                     Wing + i,
                     tint,
                     gain
+                        * motion.WingLevel
                         * (
                             .27f
                             + local * .23f
@@ -334,6 +336,7 @@ namespace OsuVR
                     Crown + i,
                     Color.Lerp(cool, Color.white, .18f * t),
                     gain
+                        * motion.NearLevel
                         * (
                             beam
                             + .12f * wave
@@ -364,6 +367,7 @@ namespace OsuVR
                         .25f * returnWave
                     ),
                     gain
+                        * motion.FarLevel
                         * (
                             beam
                             + .1f * (1f - wave)
@@ -376,18 +380,22 @@ namespace OsuVR
                     gain * (.57f * hitR * right.Clap + .62f * right.Finish)
                 );
             }
-            SetLight(Deck, distant, gain * (.23f + .06f * r.Beat + .43f * energy));
+            SetLight(
+                Deck,
+                distant,
+                gain * motion.FloorLevel * (.23f + .06f * r.Beat + .43f * energy)
+            );
             SetLight(
                 NearPort,
                 cool,
-                gain * (.34f + .2f * bodyEnergy + .39f * Pulse(travel)),
+                gain * motion.NearLevel * (.34f + .2f * bodyEnergy + .39f * Pulse(travel)),
                 gain * (.59f * left.Body + .52f * left.Clap),
                 gain * (.59f * right.Body + .52f * right.Clap)
             );
             SetLight(
                 FarPort,
                 distant,
-                gain * (.31f + .15f * bodyEnergy + .46f * Pulse(travel - .25f)),
+                gain * motion.FarLevel * (.31f + .15f * bodyEnergy + .46f * Pulse(travel - .25f)),
                 gain * .6f * left.Finish,
                 gain * .6f * right.Finish
             );
@@ -396,21 +404,18 @@ namespace OsuVR
                 // 分组依次展开，主歌保留暗位，Kiai 让远近两组依次接棒。
                 float u = .5f + .5f * Mathf.Cos((r.MeasurePhase - i * .224f) * 2f * Mathf.PI);
                 float lead = Pulse(travel - i * .13f);
-                bool atArc = (ArcMask & (1 << i)) != 0;
-                float chord = Mathf.Lerp(atArc ? .13f : -.06f, atArc ? .01f : .20f, reprise);
                 float strength =
                     .13f
                     + .31f * energy
                     + .09f * r.Beat
                     + .28f * u * u
                     + .23f * kiaiLevel
-                    + .34f * lead
-                    + theme * chord;
+                    + .34f * lead;
                 float position = SpectrumRail.Progress(sockets[FirstFan + i * 2].z);
                 SetLight(
                     Fan + i,
                     Color.Lerp(cool, distant, (i % 3) * .31f),
-                    gain * strength,
+                    gain * motion.PairLevel(i) * strength,
                     gain * (.58f * left.At(position) + .32f * left.Finish),
                     gain * (.58f * right.At(position) + .32f * right.Finish)
                 );

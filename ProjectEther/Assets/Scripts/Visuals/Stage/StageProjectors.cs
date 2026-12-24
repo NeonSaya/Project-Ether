@@ -169,9 +169,17 @@ namespace OsuVR
                     : i < 4 ? 1.4f * hits.Clap + .63f * hits.Body
                     : 1.16f * hits.Whistle + 1.55f * hits.Finish;
                 lamp.color = Color.Lerp(color, Color.white, .19f * response);
+                // 灯芯、散射和实际受光面交接同一组底光，击打仍有完整的独立响应。
+                float level =
+                    Motion == null ? 1f
+                    : i < 2 ? Motion.FloorLevel
+                    : i < 4 ? Motion.NearLevel
+                    : Motion.FarLevel;
                 lamp.intensity = Mathf.Min(
                     38000f,
-                    power * gain * (.22f + .86f * energy + .32f * kiai + .08f * wave + response)
+                    power
+                        * gain
+                        * (level * (.22f + .86f * energy + .32f * kiai + .08f * wave) + response)
                 );
                 lamp.enabled = true;
             }

@@ -574,10 +574,15 @@ namespace OsuVR
                 );
             }
 
+            // 远景接管后让顶棚退到细线之后，保留纵深参照。旧版共用网格的地面维持原亮度。
+            float ceiling =
+                profile.Scenery && system != null && spectrumStage != null && spectrumStage.HasGlass
+                    ? 1f - .66f * system.Response.Arrangement
+                    : 1f;
             NeonStageKit.SetMaterialLevel(
                 _matGrid,
                 signalColor,
-                (idleLevel * 0.35f + beat * 0.15f * pulse) * a
+                (idleLevel * 0.35f + beat * 0.15f * pulse) * a * ceiling
             );
             NeonStageKit.SetMaterialLevel(
                 _matOuterGrid,
