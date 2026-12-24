@@ -241,14 +241,11 @@ A: 我们的 SB 引擎参考了 osu!lazer 和 storybrew 的开源实现，力求
 
 ## 🤝 欢迎加入贡献！(Contributing)
 
-非常欢迎各位大佬和萌新们来一起为 Project Ether 添砖加瓦！
+Project Ether 由 [NeonSaya](https://github.com/NeonSaya) 开发和维护。欢迎[报告游戏错误、反馈谱面和设备兼容性或提出建议](https://github.com/NeonSaya/Project-Ether/issues/new/choose)。如果问题只出现在某张谱上，附上谱面链接、难度和时间点就很有帮助。
 
-如果你有一技之长（不管你是写代码的、搞特效的还是做 UI 的），可以这样参与进来：
-1. 去 Github 仓库的 `Issues` 区逛逛，看看有没有带 `help wanted` 或 `good first issue` 标签的求助任务。
-2. Fork 这个充满潜力的仓库到你自己的名下。
-3. 切出一个好听的新分支（比如 `feature/AddAwesomeLaserVFX`）。
-4. 挥洒汗水写完代码后，提交 commit，然后给本项目潇洒地发起一个 Pull Request。
-5. 我们会以最快的速度为你进行 Code Review，合并你的绝妙创意！
+想改代码、补翻译或完善文档，请先读[贡献指南](CONTRIBUTING.md)。常规 PR 提到 `dev`，仅限 Unity 6 的改动提到 `unity6-beta`。新功能、玩法或视觉设计调整，请先开 Issue 和维护者确认方向。
+
+[社区行为规范](CODE_OF_CONDUCT.md) · [私下报告安全问题](SECURITY.md)
 
 ---
 

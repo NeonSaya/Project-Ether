@@ -1,0 +1,44 @@
+name: 游戏错误 / Bug report
+description: 游戏崩溃、操作异常或界面问题。 / Crashes, controls or UI problems.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        只在某张谱上出错？请用[谱面表单](https://github.com/NeonSaya/Project-Ether/issues/new?template=beatmap_issue.yml)。[安全问题请私下报告](https://github.com/NeonSaya/Project-Ether/blob/main/SECURITY.md)。
+
+        One map only? Use the [beatmap form](https://github.com/NeonSaya/Project-Ether/issues/new?template=beatmap_issue.yml). [Report security issues privately](https://github.com/NeonSaya/Project-Ether/blob/main/SECURITY.md#english).
+  - type: input
+    id: version
+    attributes:
+      label: 游戏版本或提交 / Version or commit
+      placeholder: v0.8.2
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 平台与设备 / Platform and device
+      placeholder: PC VR · Quest 3 · SteamVR / PICO 4 Standalone / Unity Editor
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤 / Steps to reproduce
+      description: 从哪个页面开始？每次都发生吗？ / Where did you start? How often does it happen?
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 预期与实际结果 / Expected and actual results
+      description: 你以为会发生什么？实际看到了什么？ / What did you expect? What happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 截图或日志片段 / Screenshot or log excerpt
+      description: 公开内容，请先遮掉个人信息、路径和凭据。 / Public post. Remove personal data, paths and credentials.
