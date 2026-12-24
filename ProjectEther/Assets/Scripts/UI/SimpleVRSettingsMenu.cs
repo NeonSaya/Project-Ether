@@ -47,8 +47,12 @@ namespace OsuVR
             if (pages == null)
                 return;
             foreach (var page in pages)
+            {
                 if (page is GameplaySettingsPage gameplay)
                     gameplay.RefreshLanguageDropdown();
+                else if (page is GraphicsSettingsPage graphics)
+                    graphics.RefreshLocalizedOptions();
+            }
         }
 
         private void BuildUI()
