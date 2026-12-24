@@ -225,15 +225,18 @@ namespace OsuVR
             AddGroupTitle(parent, "Audio", "ui_tab_audio");
             AddEntry(
                 parent,
-                "Lasp 2.1.8 (Keijiro Takahashi) [Unlicense] — FFT analysis of song audio"
+                "Lasp 2.1.8 (Keijiro Takahashi) [Unlicense] — FFT for spectrum and song pitch analysis"
             );
-            AddEntry(parent, "AudioLink (llealloo) [MIT] — live spectrum for the rails and arcs");
+            AddEntry(
+                parent,
+                "AudioLink 3.1.2 (llealloo & contributors) [MIT] — live spectrum for the rails and arcs"
+            );
             AddSpacing(parent, 8f);
 
             AddGroupTitle(parent, "Graphics", "ui_tab_graphics");
             AddEntry(
                 parent,
-                "StbImageSharp (StbImageSharpTeam) [Unlicense] — Storyboard image decoding"
+                "StbImageSharp 2.30.16 (StbImageSharpTeam) [Unlicense] — Storyboard image decoding"
             );
             AddEntry(
                 parent,
@@ -243,21 +246,28 @@ namespace OsuVR
                 parent,
                 "VideoAreaLight (Matt Town) [MIT] — specular reflections from the screen"
             );
-            AddEntry(parent, "Effekseer [MIT] — stage dust, hit sparks and Kiai bursts");
+            AddEntry(parent, "Effekseer [MIT] — stage, hall and Kiai particles");
             AddEntry(
                 parent,
-                "X-PostProcessing-Library (QianMo) [MIT] — URP post-processing filters"
+                "X-PostProcessing-Library (QianMo) [MIT] — post-processing design inspiration"
             );
             AddSpacing(parent, 8f);
 
             AddGroupTitle(parent, "Stage Design References", "ui_credits_group_stage_references");
             AddEntry(parent, "pychorus (vivjay30) [MIT] — detecting repeated musical phrases");
+            AddEntry(parent, "Sonosthesia (jbat100) — multi-band stage light shaping inspiration");
             AddEntry(
                 parent,
-                "Unity StageLightManeuver (murasaqi) — light groups and cue transitions"
+                "Unity StageLightManeuver (murasaqi) [MIT] — light group choreography inspiration"
             );
-            AddEntry(parent, "Unity URP Volumetric Light (CristianQiu) — light scattering");
-            AddEntry(parent, "Volumetric Lines (johannesugb) — low-polygon beam geometry");
+            AddEntry(
+                parent,
+                "Unity URP Volumetric Light (CristianQiu) [MIT] — light scattering inspiration"
+            );
+            AddEntry(
+                parent,
+                "Volumetric Lines (johannesugb) [MIT] — slender beam geometry inspiration"
+            );
             AddSpacing(parent, 8f);
 
             AddGroupTitle(parent, "Engine & Tools", "ui_credits_group_tools");
@@ -267,10 +277,17 @@ namespace OsuVR
             );
             AddEntry(
                 parent,
+                "OpenXR / Oculus XR Plugin [Unity Package Distribution License] — XR headset support"
+            );
+            AddEntry(
+                parent,
                 "Graphy (Tayx94 / Martín Pane) [MIT] - FPS, Memory & Audio stats and graphs\n"
                     + "https://github.com/Tayx94/graphy"
             );
-            AddEntry(parent, "Liberation Sans font [SIL OFL 1.1]");
+            AddEntry(
+                parent,
+                "Liberation Sans (Google / Red Hat) [SIL OFL 1.1] — Latin UI and judgement fallback font"
+            );
             AddEntry(
                 parent,
                 "Source Han Sans (Adobe & Google) [SIL OFL 1.1] — CJK UI font (Simplified Chinese / Japanese)"
@@ -286,19 +303,41 @@ namespace OsuVR
 
             AddEntry(
                 parent,
-                "MIT License — osu!lazer (c) ppy Pty Ltd & contributors, storybrew (c) Damnae, OsuParsers (c) mrflashstudio, AudioLink (c) llealloo, X-PostProcessing-Library (c) contributors, Effekseer (c) contributors",
+                "MIT License — copyright notices of the libraries and design references listed above:",
                 12f,
                 MutedColor
             );
+            AddEntry(
+                parent,
+                "osu!lazer — Copyright (c) 2025 ppy Pty Ltd <contact@ppy.sh>.",
+                12f,
+                MutedColor
+            );
+            AddEntry(parent, "storybrew — Copyright (c) 2020 Damnae", 12f, MutedColor);
+            AddEntry(parent, "OsuParsers — Copyright (c) 2021 mrflashstudio", 12f, MutedColor);
+            AddEntry(
+                parent,
+                "AudioLink — Copyright 2026 llealloo, cnlohr, lox9973, pema99, float3, and other AudioLink contributors",
+                12f,
+                MutedColor
+            );
+            AddEntry(parent, "Effekseer — Copyright (c) 2011 Effekseer Project", 12f, MutedColor);
+            AddEntry(parent, "X-PostProcessing-Library — Copyright (c) 2020 浅墨", 12f, MutedColor);
             AddEntry(parent, "Graphy — Copyright (c) 2018 Martín Pane", 12f, MutedColor);
             AddEntry(parent, "VideoAreaLight — Copyright (c) 2026 Matt Town", 12f, MutedColor);
             AddEntry(parent, "pychorus — Copyright (c) 2018 vivjay30", 12f, MutedColor);
+            AddEntry(
+                parent,
+                "Additional MIT notices — Copyright (c) 2023 Murasaqi; Copyright (c) 2024-2026 Cristian Qiu; Copyright (c) 2016 Johannes Unterguggenberger.",
+                12f,
+                MutedColor
+            );
             AddParagraph(parent, MitLicenseText, 11f);
             AddSpacing(parent, 10f);
 
             AddEntry(
                 parent,
-                "GNU General Public License v3.0 — applies to: Project Ether (c) 2026 NyaonSaya><. See https://www.gnu.org/licenses/gpl-3.0.html",
+                "GNU General Public License v3.0 — applies to Project Ether's own source code (c) 2026 NyaonSaya><. See https://www.gnu.org/licenses/gpl-3.0.html",
                 12f,
                 MutedColor
             );
@@ -306,7 +345,7 @@ namespace OsuVR
 
             AddEntry(
                 parent,
-                "The Unlicense — Lasp and KlakMath (Keijiro Takahashi), StbImageSharp (StbImageSharpTeam)",
+                "The Unlicense — Lasp and KlakMath (Keijiro Takahashi), StbImageSharp (StbImageSharpTeam, Unlicense OR MIT, used under Unlicense)",
                 12f,
                 MutedColor
             );
@@ -323,25 +362,31 @@ namespace OsuVR
 
             AddEntry(
                 parent,
-                "Liberation Sans, Source Han Sans and Oxanium are licensed under the SIL Open Font License 1.1 (https://openfontlicense.org).",
+                "Source Han Sans, Liberation Sans and Oxanium are licensed under the SIL Open Font License 1.1 (https://openfontlicense.org). Bundled OFL texts ship with the fonts.",
                 12f,
                 MutedColor
             );
             AddEntry(
                 parent,
-                "Copyright 2019 The Oxanium Project Authors (https://github.com/sevmeyer/oxanium)",
+                "Source Han Sans — Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.",
                 12f,
                 MutedColor
             );
             AddEntry(
                 parent,
-                "X-PostProcessing-Library shader sources are derived from Unity's Post Processing Stack and remain under the Unity Companion License.",
+                "Liberation Sans — Digitized data copyright (c) 2010 Google Corporation, with Reserved Font Arimo, Tinos and Cousine. Copyright (c) 2012 Red Hat, Inc. with Reserved Font Name Liberation.",
                 12f,
                 MutedColor
             );
             AddEntry(
                 parent,
-                "Unity Editor & Engine components are subject to the Unity Companion License. See https://unity.com/legal",
+                "Oxanium — Copyright 2019 The Oxanium Project Authors (https://github.com/sevmeyer/oxanium)",
+                12f,
+                MutedColor
+            );
+            AddEntry(
+                parent,
+                "Unity packages are subject to the Unity Companion License; OpenXR and Oculus XR Plugin runtime binaries also carry the Unity Package Distribution License. See https://unity.com/legal",
                 12f,
                 MutedColor
             );
@@ -351,7 +396,7 @@ namespace OsuVR
             AddSectionTitle(parent, "Copyright & Trademarks", "ui_credits_section_disclaimer");
             AddEntry(
                 parent,
-                "Project Ether is a free, fan-made, non-commercial VR beatmap player. It is not affiliated with osu! or ppy Pty Ltd."
+                "Project Ether is a free, fan-made open-source VR beatmap player. It is not affiliated with osu! or ppy Pty Ltd."
             );
             AddEntry(parent, "\"osu!\" is a trademark of ppy Pty Ltd.");
             AddEntry(
@@ -360,7 +405,7 @@ namespace OsuVR
             );
             AddEntry(
                 parent,
-                "Project Ether (c) 2026 NyaonSaya>< — open source under the GNU General Public License v3.0."
+                "Project Ether source code (c) 2026 NyaonSaya>< — open source under the GNU General Public License v3.0. Third-party components keep their own licenses."
             );
         }
 

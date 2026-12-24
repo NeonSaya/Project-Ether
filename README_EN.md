@@ -3,7 +3,7 @@
 ![Unity](https://img.shields.io/badge/Made%20with-Unity%202022.3%20LTS-black?style=flat&logo=unity)
 ![C#](https://img.shields.io/badge/Language-C%23-blue)
 ![Platform](https://img.shields.io/badge/Platform-PC%20VR%20%2F%20Standalone%20VR%20(OpenXR)-green)
-![Status](https://img.shields.io/badge/Status-v0.8.1-brightgreen)
+![Status](https://img.shields.io/badge/Status-v0.8.2-brightgreen)
 
 [中文](README.md) | **English**
 
@@ -17,7 +17,7 @@ What we want is to **fuse the exhilarating hit feedback of Beat Saber with the t
 
 With virtual ray pointers resting in your hands, every high-quality osu! beatmap becomes an audiovisual feast of pure sound waves and dazzling light.
 
-> 🟢 **Current Status: v0.8.1**
+> 🟢 **Current Status: v0.8.2**
 
 > The core loop (Launch -> Song Select -> Play -> Result) is fully connected, and Circle, Slider and Spinner all take part in play. Storyboard command parsing and GPU instanced rendering are live, with background / video / SB three-layer compositing and brightness plus opacity steered from the settings panel. Unity Jobs + Burst have taken over part of the timeline evaluation, matrix maths and particle colour updates, while the main thread keeps object management and draw submission. During play, the AudioLink spectrum runs along straight floor lights and two arcs overhead. Each play starts with a fresh palette that shifts gently across the stars, rails and stage as the song unfolds. Hit sounds light up the corresponding side. Realtime spotlights sweep the dark metal on Medium and up, with Effekseer sparks and Kiai bursts on High and Ultra. From the main menu to the results screen, you stand beneath the same stars. Dust follows the light rings, song previews light up both sides of the hall and the colours shift as your grade appears.
 >
@@ -161,9 +161,9 @@ To ensure complete data flow and initialization, **you must always start your jo
 
 The scenes flow in this order:
 1. `MainMenuScene` (Main Interface): Adjust language, screen brightness, and most importantly, fine-tune audio latency based on your VR streaming situation.
-2. `SongSelectScene` (Song Selection) — The library lists osu! Standard difficulties. Search, filter, browse Favorites or Recent, or pick a random song to preview. Choose a difficulty, then turn on AutoPlay to watch a demonstration or select other Mods and play it yourself.
-3. `GameScene` (Gameplay Core): Need a break? Press `X` on the left controller or `A` on the right to open the pause panel. Press again to resume after a three-second countdown. You can also use `Menu` or `Options` where supported, or `Esc` on the keyboard.
-4. `ResultScene` (Results Lobby) — Check your grade, score, accuracy, max combo and judgement counts. Retry the beatmap or return to song selection.
+2. `SongSelectScene` (Song Selection) — The library lists osu! Standard difficulties. Search, filter by Storyboard or Video, browse Favorites or Recent, or build custom playlists and pick a random song to preview. Choose a difficulty, then turn on AutoPlay to watch a demonstration or select other Mods and play it yourself. Playlists also offer Next Song.
+3. `GameScene` (Gameplay Core): Need a break? Press `X` on the left controller or `A` on the right to open the pause panel. Press again to resume after a three-second countdown. You can also use `Menu` or `Options` where supported, or `Esc` on the keyboard. When Storyboard events or beatmap sounds still play out after the last note, a “Skip Outro” prompt appears at the bottom right. Selecting it goes straight to the results screen while the music keeps playing.
+4. `ResultScene` (Results Lobby) — Check your grade, score, accuracy, max combo and judgement counts. Retry the beatmap or return to song selection. Playlists add “Next Song” to keep going, and AutoPlay counts down five seconds before continuing unless you cancel it.
 
 **Tips for the Relax interaction mechanism**:
 * Throughout the entire gameplay, **you never need to press any physical buttons on the controllers** (trigger pulling is only needed for menu selection).
@@ -203,23 +203,20 @@ Whether you play each note or turn on AutoPlay, the stage should feel like it be
 
 ### Phase 1: Visual Effects and Hit Feedback
 - [x] **Visuals and judgements** — URP bloom and vignette, note fades, hit particles and distinct animations for all four judgement results.
-- [ ] **Spinner countdown and haptics (Awaiting release)** — A translucent disc shrinks behind the cursor rings and progress indicator. Each hand feels sustained feedback as it contributes to the spin.
+- [x] **Spinner countdown and haptics** — A translucent disc shrinks behind the cursor rings and progress indicator. Each hand feels sustained feedback as it contributes to the spin.
 
 ### Phase 2: Data-Driven Audio Visualization Stage (Audio $\rightarrow$ Visual)
 - [x] **Gameplay stage** — A 128-point spectrum runs along the floor lights and twin arcs. Higher graphics presets add realtime lighting and Effekseer particles that respond to the beat, hits and Kiai.
 - [x] **Circular hall** — The menus and results share a star field and a dark reflective floor. Previews light up both sides of the hall, and the colours change with your grade.
-- [ ] **Dynamic stage (Awaiting release)** — Manual play and AutoPlay share the same stage. Timbre and harmony shape the palette and distant lights. Beams fan out as a melody returns. Charts without media get the full show. Reflections use only the final composite of the video and Storyboard.
+- [x] **Dynamic stage** — Manual play and AutoPlay share the same stage. Timbre and harmony shape the palette. Distant lights spread out in layers from the opening trend and the song’s bass and treble balance, while the floor rails, near arcs, far arcs and side wings take turns leading. Beams fan out as a melody returns. Charts without media get the full show. Reflections use only the final composite of the video and Storyboard.
 - [ ] **Storyboard transitions** — Dim the side lights as the outro fades. Let a few particles catch the light along the outer arc during transitions, keeping the centre clear for notes.
-- [ ] **Stage alternatives (To evaluate)** — Compare the same song and viewpoint in Unity 2022 for visual quality, occlusion, stereo comfort and frame time. Replace existing effects only where the comparison shows a clear benefit.
-  - **S** — Compare local scattering with Unity URP Volumetric Light and try using Sonosthesia to reshape distant scenery in time with the music.
-  - **A** — Evaluate StageLightManeuver for group choreography and Unity Splines for light trails in 3D.
-  - **B** — Evaluate UnitySSGIURP for indirect lighting and dark reflective surfaces.
+- [x] **Stage alternatives** — Compared songs from fixed viewpoints for visuals, occlusion and frame time. Adopted Sonosthesia-style multi-band shaping and StageLightManeuver-style group handoffs in our own code and kept our local volumetric beams; Unity Splines is deferred, and neither the URP Volumetric Light package nor UnitySSGIURP is integrated.
 
 ### Phase 3: Classic osu! Features in VR
 - [x] **Storyboard and video** — Read `.osb` files and animations embedded in `.osu` files. Adjust brightness and opacity after combining the background, video and Storyboard.
-- [ ] **Skippable outros (Awaiting release)** — Results wait for the last playable Storyboard event. A video alone won’t delay results. Select “Skip Outro” to see your score while the music keeps playing.
-- [ ] **Beatmap sounds (Awaiting release)** — Play timed Storyboard `Sample` events and custom hit sounds for individual objects. Missing hit sound files fall back to the skin’s sounds.
-- [ ] **Local audio compatibility (Awaiting release)** — Support `+` in paths and keep empty WAV samples silent. If an MP3’s Xing header reports zero frames, verify the audio frames and correct only a temporary copy.
+- [x] **Skippable outros** — Results wait for the last playable Storyboard event. A video alone won’t delay results. Select “Skip Outro” to see your score while the music keeps playing.
+- [x] **Beatmap sounds** — Play timed Storyboard `Sample` events and custom hit sounds for individual objects. Missing hit sound files fall back to the skin’s sounds.
+- [x] **Local audio compatibility** — Support `+` in paths and keep empty WAV samples silent. If an MP3’s Xing header reports zero frames, verify the audio frames and correct only a temporary copy.
 
 ### Phase 4: Platform Support (PC / Quest / Pico)
 - [x] **PC and standalone builds** — Import `.osz` files from the Songs folder on Windows PC VR or through the system file picker on standalone Android headsets.
@@ -231,8 +228,8 @@ Whether you play each note or turn on AutoPlay, the stage should feel like it be
 
 ### Phase 6: Song Library and Immersive Playback
 - [x] **Song selection and previews** — Search, sort, filter, browse Favorites or Recent, or pick a random song. The library remembers your position when you return.
-- [ ] **Media filters (Awaiting release)** — Find beatmap sets with a Storyboard or video. Selecting both includes sets with either.
-- [ ] **Custom playlists (Awaiting release)** — Add and sort individual difficulties. Only playlists offer Next Song and carry Mods over. AutoPlay continues after a five-second countdown on the results screen. You can cancel it, and playback stops at the last song.
+- [x] **Media filters** — Find beatmap sets with a Storyboard or video. Selecting both includes sets with either.
+- [x] **Custom playlists** — Add and sort individual difficulties. Only playlists offer Next Song and carry Mods over. AutoPlay continues after a five-second countdown on the results screen. You can cancel it, and playback stops at the last song.
 - [ ] **Local scores (under consideration)** — Save personal bests and score history by difficulty and Mods, separate from AutoPlay demonstrations.
 
 ### Phase ???: Beyond the Stars — 🔭 Unity 6
@@ -265,27 +262,30 @@ This project's transformation from cocoon to butterfly would not be possible wit
 * **[storybrew](https://github.com/Damnae/storybrew)**: Reference benchmark for Storyboard editor and rendering simulation. Its command timeline system, easing function implementation, Loop/Trigger runtime parsing, and Sprite compositing logic helped us calibrate every detail of the rendering pipeline.
 * **[osu-droid](https://github.com/osudroid/osu-droid)**: Its battle-tested C# open-source parsing code provided critical and irreplaceable reference for our independently written zero-error top-tier beatmap parser (`OsuParser`).
 * **[OsuParsers](https://github.com/mrflashstudio/OsuParsers)**: Lightweight .osu/.osb file format parsing library. Its clear decoder architecture and data model design provided important cross-reference for our beatmap parser completion and validation.
-* **[StbImageSharp](https://github.com/StbSharp/StbImageSharp)** (StbImageSharpTeam) — Decodes Storyboard images and animation frames in C#. [Unlicense](ProjectEther/Assets/Plugins/StbImageSharp/NOTICE.md)
-* **[Lasp](https://github.com/keijiro/Lasp)** (Keijiro Takahashi) — The stage uses the FFT code from Lasp 2.1.8 to analyse the distribution of pitches in each song. [Unlicense](ProjectEther/Assets/Scripts/Visuals/Stage/Music/Lasp/LICENSE.txt)
-* **[AudioLink](https://github.com/llealloo/audiolink)** (llealloo) — The live spectrum drives the lights along the floor rails and twin arcs.
+* **[StbImageSharp](https://github.com/StbSharp/StbImageSharp)** 2.30.16 (StbImageSharpTeam) — Decodes Storyboard images and animation frames in C# (Unlicense OR MIT; used here under Unlicense). [License & source](ProjectEther/Assets/Plugins/StbImageSharp/NOTICE.md)
+* **[Lasp](https://github.com/keijiro/Lasp)** 2.1.8 (Keijiro Takahashi) — The stage uses its FFT code to analyse song pitch classes, and system audio capture is built on the same Lasp version. [Unlicense](ProjectEther/Assets/Scripts/Visuals/Stage/Music/Lasp/LICENSE.txt)
+* **[AudioLink](https://github.com/llealloo/audiolink)** 3.1.2 (llealloo and contributors, MIT) — The live spectrum drives the lights along the floor rails and twin arcs.
 * **[KlakMath](https://github.com/keijiro/KlakMath)** (Keijiro Takahashi) — The spotlights use `CdsTween` to change direction smoothly as the beams converge and fan out. [Unlicense](ProjectEther/Assets/Plugins/KlakMath/LICENSE.txt)
 * **[VideoAreaLight](https://github.com/towneh/VideoAreaLight)** (Matt Town) — The specular lighting code from `RectAreaLight.hlsl` brings the screen’s colours onto the reflective floor. [MIT](ProjectEther/Assets/Shader/Stage/Upstream/LICENSE.txt)
-* **[X-PostProcessing-Library](https://github.com/QianMo/X-PostProcessing-Library) (by QianMo)**: A library of URP post-processing filters that raised the visual ceiling for this project. In fond remembrance of QianMo.
-* **[Effekseer](https://effekseer.github.io/)** — Powers drifting motes, hit sparks and Kiai bursts on stage.
-* **[Graphy](https://github.com/Tayx94/graphy) (Tayx94 / Martín Pane) [MIT]**: FPS, Memory, and Audio stats and graphs for the floor performance monitor, using v4.0.0 pinned to commit [`1068f3de2bc9f1e4a905150abd59f31e6dead679`](https://github.com/Tayx94/graphy/commit/1068f3de2bc9f1e4a905150abd59f31e6dead679).
-* **[Unity](https://unity.com/)**: Thanks to the official **XR Interaction Toolkit**, **Universal Render Pipeline** and **VFX Graph**, enabling every ordinary indie developer to single-handedly create 3D immersive worlds with exceptional fluidity and visual fidelity.
+* **[X-PostProcessing-Library](https://github.com/QianMo/X-PostProcessing-Library)** (QianMo, MIT) — A source of inspiration for post-processing effects and parameters, kept here as a reference. In fond remembrance of QianMo.
+* **[Effekseer](https://effekseer.github.io/)** (MIT) — Powers stage motes, hit sparks, hall particles and Kiai bursts.
+* **[Graphy](https://github.com/Tayx94/graphy)** (Tayx94 / Martín Pane) — FPS, memory and audio stats and graphs for the floor performance monitor, using v4.0.0 pinned to commit [`1068f3de2bc9f1e4a905150abd59f31e6dead679`](https://github.com/Tayx94/graphy/commit/1068f3de2bc9f1e4a905150abd59f31e6dead679). Licensed under [MIT](ProjectEther/Assets/Resources/ThirdPartyLicenses/Graphy.txt) (`Copyright (c) 2018 Martín Pane`). The full license ships with the game and is shown on the in-game Credits page.
+* **[Unity](https://unity.com/)**: Thanks to the official **XR Interaction Toolkit**, **OpenXR / Oculus XR Plugin**, **Universal Render Pipeline** and **VFX Graph**, enabling every ordinary indie developer to single-handedly create 3D immersive worlds with exceptional fluidity and visual fidelity. Packages fall under the Unity Companion License, with XR runtime binaries also under the Unity Package Distribution License.
+* **Source Han Sans (Adobe & Google, SIL OFL 1.1)** — CJK UI typeface for Chinese and Japanese (`SourceHanSansSC` and `SourceHanSans` SDF fonts). [Bundled license](<ProjectEther/Assets/TextMesh Pro/Resources/Fonts & Materials/SourceHanSans - OFL.txt>)
+* **Liberation Sans (Google / Red Hat, SIL OFL 1.1)** — Latin UI and judgement fallback font. [Bundled license](<ProjectEther/Assets/TextMesh Pro/Fonts/LiberationSans - OFL.txt>)
 * **Oxanium SemiBold (Severin Meyer, SIL OFL 1.1)** is used for the game title, gameplay HUD, pause and result display text. [Font project](https://github.com/sevmeyer/oxanium) · [Bundled license](ProjectEther/Assets/Resources/MainMenu/Oxanium-OFL.txt)
 
 **Stage design references**
 
-* **[pychorus](https://github.com/vivjay30/pychorus)** (vivjay30) — Its approach to chroma and time-lag similarity informed our C# implementation for detecting repeated phrases. [MIT](ProjectEther/Assets/Scripts/Visuals/Stage/Music/pychorus-LICENSE.txt)
-* **[Unity StageLightManeuver](https://github.com/murasaqi/Unity_StageLightManeuver)** (murasaqi) — A reference for grouping lights and blending cues between groups.
-* **[Unity URP Volumetric Light](https://github.com/CristianQiu/Unity-URP-Volumetric-Light)** (CristianQiu) — Informed the light scattering inside individual beams.
-* **[Volumetric Lines](https://github.com/johannesugb/VolumetricLinesUnity)** (johannesugb) — A reference for drawing slender beams with low-polygon geometry.
+* **[pychorus](https://github.com/vivjay30/pychorus)** (vivjay30, MIT) — Its approach to chroma and time-lag similarity informed our C# implementation for detecting repeated phrases. [MIT](ProjectEther/Assets/Scripts/Visuals/Stage/Music/pychorus-LICENSE.txt)
+* **[Sonosthesia](https://github.com/jbat100/sonosthesia-unity-packages)** (jbat100) — Multi-band signal shaping ideas for the movement of our distant light layers.
+* **[Unity StageLightManeuver](https://github.com/murasaqi/Unity_StageLightManeuver)** (murasaqi, MIT) — Inspired light group handoffs and pauses between leading groups.
+* **[Unity URP Volumetric Light](https://github.com/CristianQiu/Unity-URP-Volumetric-Light)** (CristianQiu, MIT) — Compared for local volumetric lighting; we kept our own light cones.
+* **[Volumetric Lines](https://github.com/johannesugb/VolumetricLinesUnity)** (johannesugb, MIT) — A reference for drawing slender beams with simple geometry.
 
 ---
 
 ## 📄 License
 This project proudly embraces the open-source spirit, released under the **GNU General Public License v3.0 (GPL-3.0)**. The GPL-3.0 **permits commercial use**: you are free to use, modify and redistribute this project, but copying, modification and distribution come with licence obligations — distributing a derivative work requires keeping the appropriate notices and providing the corresponding source under GPL-3.0, among other conditions. See the [LICENSE](LICENSE) file in the repository root directory for details; third-party assets may carry their own licences that need separate review.
 
-Graphy is licensed under the **MIT License**, with the notice `Copyright (c) 2018 Martín Pane`. Its complete upstream license is preserved in [Resources/ThirdPartyLicenses/Graphy.txt](ProjectEther/Assets/Resources/ThirdPartyLicenses/Graphy.txt) and included in builds; the in-game Credits also display this copyright notice and the full MIT terms.
+Other third-party components shipped with the game keep their own licences: Lasp, KlakMath and StbImageSharp under the [Unlicense](ProjectEther/Assets/Scripts/Visuals/Stage/Music/Lasp/LICENSE.txt) (StbImageSharp also offers MIT and is used under Unlicense here; see [NOTICE.md](ProjectEther/Assets/Plugins/StbImageSharp/NOTICE.md)), VideoAreaLight, pychorus, Effekseer and AudioLink under MIT, and the three fonts under SIL OFL 1.1.

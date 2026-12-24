@@ -3,7 +3,7 @@
 ![Unity](https://img.shields.io/badge/Made%20with-Unity%202022.3%20LTS-black?style=flat&logo=unity)
 ![C#](https://img.shields.io/badge/Language-C%23-blue)
 ![Platform](https://img.shields.io/badge/Platform-PC%20VR%20%2F%20Standalone%20VR%20(OpenXR)-green)
-![Status](https://img.shields.io/badge/Status-v0.8.1-brightgreen)
+![Status](https://img.shields.io/badge/Status-v0.8.2-brightgreen)
 
 **中文** | [English](README_EN.md)
 
@@ -17,7 +17,7 @@
 
 你只需举起手中的虚拟射线，在纯粹的音波起伏与绚丽的光影交错之间，便能轻松惬意地沉浸于每一首高质量 osu! 谱面带来的视听震撼。
 
-> 🟢 **当前状态：v0.8.1**
+> 🟢 **当前状态：v0.8.2**
 
 > 核心链路（启动 -> 选曲 -> 游玩 -> 结算）已经打通，单点 (Circle)、滑条 (Slider)、转盘 (Spinner) 都已加入演奏。Storyboard 常见指令解析与 GPU 实例化渲染已上线，背景图、视频、SB 三层合成，亮度与透明度交给设置面板统一掌舵。Unity Jobs + Burst 已接手部分时间轴求值、矩阵计算与粒子颜色更新；主线程仍负责对象管理和绘制提交。打歌时，脚边的直线灯带和头顶的两道圆弧接住 AudioLink 频谱。每次开歌，星尘、灯带和舞台会换一组相近的色调，跟着乐句慢慢变化。击打音会点亮对应一侧，中档起能看到实时聚光灯扫过暗色金属，高档和超高档还有 Effekseer 余火和 Kiai 喷发。从主菜单到结算，玩家站在同一片星空下。环形大厅里的星尘沿着灯槽流动，试听会点亮两侧的频谱灯，出成绩时光线再跟着评级换色。
 >
@@ -160,9 +160,9 @@ Android 构建已配置为使用自定义签名：keystore 放在 Unity 的用�
 
 游戏的场景流转顺序非常清晰：
 1. `MainMenuScene` (主界面): 调整语言、画面亮度，最重要的是可以在这里根据你的 VR 串流情况微调音频延迟。
-2. `SongSelectScene` (选歌界面) — 曲库只列出 osu! Standard 难度。可以搜索、筛选、翻看收藏和最近游玩，也可以随机选一首试听。选好难度后，在右侧开启 AutoPlay 看演示，或搭配其他 Mod 自己上场。
-3. `GameScene` (演奏核心): 想休息一下？按左手柄的 `X` 或右手柄的 `A` 打开暂停面板。再按一次，倒计时三秒后继续。手柄上的 `Menu` / `Options`（设备支持时）和键盘 `Esc` 也能暂停和继续。
-4. `ResultScene` (结算大厅) — 查看评级、分数、准确率、最大连击和各档判定次数。想再来一遍就点重试，也可以回到选歌页换首歌。
+2. `SongSelectScene` (选歌界面) — 曲库只列出 osu! Standard 难度。可以搜索、按「有 SB」「有视频」筛选、翻看收藏和最近游玩，也可以自建歌单或随机选一首试听。选好难度后，在右侧开启 AutoPlay 看演示，或搭配其他 Mod 自己上场；歌单模式提供「下一首」。
+3. `GameScene` (演奏核心): 想休息一下？按左手柄的 `X` 或右手柄的 `A` 打开暂停面板。再按一次，倒计时三秒后继续。手柄上的 `Menu` / `Options`（设备支持时）和键盘 `Esc` 也能暂停和继续。片尾还有 Storyboard 或音效收尾时，右下角会出现「跳过尾奏」，点它直接进入结算，音乐照常接着放。
+4. `ResultScene` (结算大厅) — 查看评级、分数、准确率、最大连击和各档判定次数。想再来一遍就点重试，也可以回到选歌页换首歌。歌单模式下可点「下一首」继续，AutoPlay 结算后会倒计时 5 秒自动连播，可点「取消连播」停下。
 
 **独创的 Relax 交互机制诀窍**：
 * 整个打歌过程中，**你完全不需要按下手柄上的任何物理按键**（仅在菜单点选时需要扣动扳机 Trigger）。
@@ -202,23 +202,20 @@ A: 我们的 SB 引擎参考了 osu!lazer 和 storybrew 的开源实现，力求
 
 ### 阶段一：视觉特效重构与画面张力提升
 - [x] **画面与判定** — URP 泛光与暗角、音符淡入淡出、击打粒子和四档判定动画。
-- [ ] **转盘缩圈与震动（待发布）** — 半透明圆面向中心收拢，指环和进度浮在上层。哪只手带动转盘，哪只手就有持续震动。
+- [x] **转盘缩圈与震动** — 半透明圆面向中心收拢，指环和进度浮在上层。哪只手带动转盘，哪只手就有持续震动。
 
 ### 阶段二：数据驱动的音频可视化舞台 (Audio $\rightarrow$ Visual)
 - [x] **打歌舞台** — 128 点频谱沿直线灯带和双弧展开。实时灯光和 Effekseer 粒子按画质档位启用，响应节拍、击打和 Kiai。
 - [x] **环形大厅** — 从主菜单到结算共用星空与暗镜面地台，试听点亮两翼，出成绩时灯光跟着评级换色。
-- [ ] **动态舞台（待发布）** — 普通游玩和 AutoPlay 共用舞台。音色与和声影响配色和远景，旋律回归时灯束重新展开。纯谱也有完整演出，幕布映光只读取视频与 Storyboard 的最终合成画面。
+- [x] **动态舞台** — 普通游玩和 AutoPlay 共用舞台。音色与和声影响配色，远景灯阵随开场走势与全曲频段分层舒展，直轨、近弧、远弧与侧翼轮流承担主光，旋律回归时灯束重新展开。纯谱也有完整演出，幕布映光只读取视频与 Storyboard 的最终合成画面。
 - [ ] **Storyboard 转场** — 让两侧灯光随片尾画面淡出，转场时沿外弧点亮少量光尘，留出中央读谱区。
-- [ ] **舞台方案对照（待评估）** — 在 Unity 2022 中固定曲目和视点，对比观感、遮挡、双眼舒适度和帧时间，确认有收益再替换现有实现。
-  - **S** — 对比 Unity URP Volumetric Light 的局部体积散射，用 Sonosthesia 试验随音乐变化的远景形变。
-  - **A** — 评估 StageLightManeuver 的灯组编舞与 Unity Splines 的空间光轨。
-  - **B** — 评估 UnitySSGIURP 对间接光和暗镜面的改善。
+- [x] **舞台方案对照** — 已在固定曲目和视点下对照观感、遮挡与帧时间。借鉴 Sonosthesia 的多频带形变与 StageLightManeuver 的灯组交接自行实现，保留自研局部体积光；Unity Splines 暂缓，不接入 URP 体积光插件与 UnitySSGIURP。
 
 ### 阶段三：osu! 经典特性 VR 重塑
 - [x] **Storyboard 与视频** — 支持独立的 `.osb` 和 `.osu` 里的内联动画。背景图、视频与 Storyboard 合成后统一调节亮度和透明度。
-- [ ] **跳过尾奏（待发布）** — 结算会等到 Storyboard 最后一个可播放的事件，纯视频不会延长等待。点「跳过尾奏」后，音乐在结算页继续播放。
-- [ ] **谱面音效（待发布）** — 支持 Storyboard 定时 `Sample` 和物件自定义击打音。击打音文件缺失时回退到皮肤音效。
-- [ ] **本地音频兼容（待发布）** — 支持路径中的 `+`，空 WAV 保持静音。遇到 Xing 头标记为零帧的 MP3，核实音频帧后只在临时副本中修复。
+- [x] **跳过尾奏** — 结算会等到 Storyboard 最后一个可播放的事件，纯视频不会延长等待。点「跳过尾奏」后，音乐在结算页继续播放。
+- [x] **谱面音效** — 支持 Storyboard 定时 `Sample` 和物件自定义击打音。击打音文件缺失时回退到皮肤音效。
+- [x] **本地音频兼容** — 支持路径中的 `+`，空 WAV 保持静音。遇到 Xing 头标记为零帧的 MP3，核实音频帧后只在临时副本中修复。
 
 ### 阶段四：多平台设备全面适配 (PC / Quest / Pico)
 - [x] **双平台构建** — 支持 Windows PC VR 和 Android 一体机。PC 可将 `.osz` 放入 Songs 目录，一体机可用系统文件选择器导入。
@@ -230,8 +227,8 @@ A: 我们的 SB 引擎参考了 osu!lazer 和 storybrew 的开源实现，力求
 
 ### 阶段六：曲库与沉浸式播放
 - [x] **选歌与试听** — 支持搜索、排序、筛选、收藏、最近游玩和随机选歌，返回时保留浏览位置。
-- [ ] **媒体筛选（待发布）** — 按谱面包筛选「有 SB」和「有视频」。两项都选时，满足任一项即可。
-- [ ] **自定义歌单（待发布）** — 按难度添加和排序。仅歌单模式提供「下一首」，切歌时保留 Mod。AutoPlay 结算后倒计时 5 秒连播，可取消，末首停下。
+- [x] **媒体筛选** — 按谱面包筛选「有 SB」和「有视频」。两项都选时，满足任一项即可。
+- [x] **自定义歌单** — 按难度添加和排序。仅歌单模式提供「下一首」，切歌时保留 Mod。AutoPlay 结算后倒计时 5 秒连播，可取消，末首停下。
 - [ ] **本地成绩（构想）** — 按难度和 Mod 保存个人最佳与历史成绩，单独记录 AutoPlay 演示。
 
 ### 阶段？？？：星河彼岸 — 🔭 Unity 6
@@ -264,27 +261,30 @@ A: 我们的 SB 引擎参考了 osu!lazer 和 storybrew 的开源实现，力求
 * **[storybrew](https://github.com/Damnae/storybrew)**: Storyboard 编辑器与渲染推演的参考标杆。其命令时间轴系统、缓动函数实现、Loop/Trigger 运行时解析、以及 Sprite 合成逻辑，帮助我们逐一校准了渲染管线的每一个细节。
 * **[osu-droid](https://github.com/osudroid/osu-droid)**: 其久经考验的 C# 开源解析代码，为我们独立手写并实现零误差的顶级谱面解析器 (`OsuParser`) 提供了极其关键且无可替代的参考。
 * **[OsuParsers](https://github.com/mrflashstudio/OsuParsers)**: 轻量级 .osu/.osb 文件格式解析库。其清晰的解码器架构与数据模型设计，为我们的谱面解析器补全与校验提供了重要的对照参考。
-* **[StbImageSharp](https://github.com/StbSharp/StbImageSharp)** (StbImageSharpTeam) — 用 C# 解码 Storyboard 的图片和动画帧。 [Unlicense](ProjectEther/Assets/Plugins/StbImageSharp/NOTICE.md)
-* **[Lasp](https://github.com/keijiro/Lasp)** (Keijiro Takahashi) — 舞台使用 Lasp 2.1.8 的 FFT 内核分析歌曲中的音高分布。 [Unlicense](ProjectEther/Assets/Scripts/Visuals/Stage/Music/Lasp/LICENSE.txt)
-* **[AudioLink](https://github.com/llealloo/audiolink)** (llealloo) — 实时频谱驱动脚边的灯带和头顶的双弧。
+* **[StbImageSharp](https://github.com/StbSharp/StbImageSharp)** 2.30.16 (StbImageSharpTeam) — 用 C# 解码 Storyboard 的图片和动画帧（Unlicense OR MIT，本项目按 Unlicense 使用）。 [许可与来源](ProjectEther/Assets/Plugins/StbImageSharp/NOTICE.md)
+* **[Lasp](https://github.com/keijiro/Lasp)** 2.1.8 (Keijiro Takahashi) — 舞台使用其 FFT 内核分析歌曲中的音高分布，系统捕获路径也基于同版本 Lasp。 [Unlicense](ProjectEther/Assets/Scripts/Visuals/Stage/Music/Lasp/LICENSE.txt)
+* **[AudioLink](https://github.com/llealloo/audiolink)** 3.1.2 (llealloo 及贡献者) — 实时频谱驱动脚边的灯带和头顶的双弧。MIT
 * **[KlakMath](https://github.com/keijiro/KlakMath)** (Keijiro Takahashi) — 灯头用 `CdsTween` 平滑转向，在乐句交替时自然收束、展开。 [Unlicense](ProjectEther/Assets/Plugins/KlakMath/LICENSE.txt)
 * **[VideoAreaLight](https://github.com/towneh/VideoAreaLight)** (Matt Town) — 移植了 `RectAreaLight.hlsl` 的镜面反射计算，让幕布的光落到地板上。 [MIT](ProjectEther/Assets/Shader/Stage/Upstream/LICENSE.txt)
-* **[X-PostProcessing-Library](https://github.com/QianMo/X-PostProcessing-Library) (by 浅墨)**: 提供了无比惊艳的 URP 定制化后期处理大片级滤镜库，极大拔高了项目的画面张力上限。在此深切缅怀 浅墨 大神。
-* **[Effekseer](https://effekseer.github.io/)** — 用于舞台浮尘、击打火花和 Kiai 时的粒子喷发。
-* **[Graphy](https://github.com/Tayx94/graphy) (Tayx94 / Martín Pane) [MIT]**: 为地面性能监视器提供 FPS、内存和音频统计与图表，使用 v4.0.0，固定提交为 [`1068f3de2bc9f1e4a905150abd59f31e6dead679`](https://github.com/Tayx94/graphy/commit/1068f3de2bc9f1e4a905150abd59f31e6dead679)。
-* **[Unity](https://unity.com/)**: 感谢官方提供的 **XR Interaction Toolkit**、**Universal Render Pipeline** 与 **VFX Graph**，让每一位平凡的独立开发者，都能凭一己之力打造出拥有极高流畅度与画面表现力的 3D 沉浸式世界。
+* **[X-PostProcessing-Library](https://github.com/QianMo/X-PostProcessing-Library)** (浅墨，MIT) — 后期效果与参数设计的灵感参考，目前仅作参考保留。在此深切缅怀浅墨。
+* **[Effekseer](https://effekseer.github.io/)** (MIT) — 用于舞台浮尘、击打火花、大厅粒子与 Kiai 时的粒子喷发。
+* **[Graphy](https://github.com/Tayx94/graphy)** (Tayx94 / Martín Pane) — 地面性能监视器的 FPS、内存与音频统计图表，使用 v4.0.0，固定提交为 [`1068f3de2bc9f1e4a905150abd59f31e6dead679`](https://github.com/Tayx94/graphy/commit/1068f3de2bc9f1e4a905150abd59f31e6dead679)。采用 [MIT](ProjectEther/Assets/Resources/ThirdPartyLicenses/Graphy.txt) 许可（`Copyright (c) 2018 Martín Pane`），许可全文随游戏附带并在制作人员页展示。
+* **[Unity](https://unity.com/)**: 感谢官方提供的 **XR Interaction Toolkit**、**OpenXR / Oculus XR Plugin**、**Universal Render Pipeline** 与 **VFX Graph**，让每一位平凡的独立开发者，都能凭一己之力打造出拥有极高流畅度与画面表现力的 3D 沉浸式世界。相关包采用 Unity Companion License，XR 运行时二进制另含 Unity Package Distribution License。
+* **Source Han Sans（Adobe & Google，SIL OFL 1.1）** — 中文与日文界面字形（`SourceHanSansSC` 与 `SourceHanSans` SDF 字体）。 [随项目附带的许可](<ProjectEther/Assets/TextMesh Pro/Resources/Fonts & Materials/SourceHanSans - OFL.txt>)
+* **Liberation Sans（Google / Red Hat，SIL OFL 1.1）** — 拉丁字形与判定的回退字体。 [随项目附带的许可](<ProjectEther/Assets/TextMesh Pro/Fonts/LiberationSans - OFL.txt>)
 * **Oxanium SemiBold（Severin Meyer，SIL OFL 1.1）** 用于游戏主标题、游玩 HUD、暂停与结算界面的显示字形。[字体项目](https://github.com/sevmeyer/oxanium) · [随游戏附带的许可](ProjectEther/Assets/Resources/MainMenu/Oxanium-OFL.txt)
 
 **舞台演出参考**
 
-* **[pychorus](https://github.com/vivjay30/pychorus)** (vivjay30) — 借鉴音级与时滞相似度的分析思路，在 C# 中识别反复出现的乐句。 [MIT](ProjectEther/Assets/Scripts/Visuals/Stage/Music/pychorus-LICENSE.txt)
-* **[Unity StageLightManeuver](https://github.com/murasaqi/Unity_StageLightManeuver)** (murasaqi) — 灯具分组与组间过渡的设计参考。
-* **[Unity URP Volumetric Light](https://github.com/CristianQiu/Unity-URP-Volumetric-Light)** (CristianQiu) — 为局部光束的散射效果提供参考。
-* **[Volumetric Lines](https://github.com/johannesugb/VolumetricLinesUnity)** (johannesugb) — 为用少量几何体表现细光束提供参考。
+* **[pychorus](https://github.com/vivjay30/pychorus)** (vivjay30，MIT) — 借鉴音级与时滞相似度的分析思路，在 C# 中识别反复出现的乐句。 [MIT](ProjectEther/Assets/Scripts/Visuals/Stage/Music/pychorus-LICENSE.txt)
+* **[Sonosthesia](https://github.com/jbat100/sonosthesia-unity-packages)** (jbat100) — 多频带信号驱动几何形变的思路参考，用在远景灯阵的分层舒展上。
+* **[Unity StageLightManeuver](https://github.com/murasaqi/Unity_StageLightManeuver)** (murasaqi，MIT) — 灯具分组、主光交接与段落留白的编排参考。
+* **[Unity URP Volumetric Light](https://github.com/CristianQiu/Unity-URP-Volumetric-Light)** (CristianQiu，MIT) — 对照过局部体积光方案，最终保留自研局部光锥。
+* **[Volumetric Lines](https://github.com/johannesugb/VolumetricLinesUnity)** (johannesugb，MIT) — 用少量几何体表现细光束的思路参考。
 
 ---
 
 ## 📄 开源协议 (License)
 本项目始终拥抱开源精神，基于 **GNU General Public License v3.0 (GPL-3.0)** 协议开源。GPL-3.0 **允许商业使用**——你可以自由使用、修改、分发本项目；相应地，复制、修改与分发也请遵循许可证的义务：分发衍生作品时保留相应声明，并以 GPL-3.0 提供对应源码等。详情请参阅仓库根目录里的 [LICENSE](LICENSE) 文件；第三方资源可能另有各自的许可，请分别确认。
 
-Graphy 采用 **MIT License**，版权声明为 `Copyright (c) 2018 Martín Pane`。上游完整许可保留在 [Resources/ThirdPartyLicenses/Graphy.txt](ProjectEther/Assets/Resources/ThirdPartyLicenses/Graphy.txt) 中，并随构建包含；游戏内制作人员页面也显示该版权声明与 MIT 许可全文。
+随游戏分发的其他第三方组件保留各自许可：Lasp、KlakMath 与 StbImageSharp 采用 [Unlicense](ProjectEther/Assets/Scripts/Visuals/Stage/Music/Lasp/LICENSE.txt)（StbImageSharp 另有 MIT 选项，本项目按 Unlicense 使用，见 [NOTICE.md](ProjectEther/Assets/Plugins/StbImageSharp/NOTICE.md)），VideoAreaLight、pychorus、Effekseer 与 AudioLink 采用 MIT，三款字体采用 SIL OFL 1.1。

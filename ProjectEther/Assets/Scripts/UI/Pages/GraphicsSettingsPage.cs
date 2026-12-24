@@ -38,13 +38,7 @@ namespace OsuVR
         )
         {
             // 画质下拉框
-            var qualityOptions = new List<string>
-            {
-                LocalizationManager.GetText("ui_low"),
-                LocalizationManager.GetText("ui_medium"),
-                LocalizationManager.GetText("ui_high"),
-                LocalizationManager.GetText("ui_ultra"),
-            };
+            var qualityOptions = BuildQualityOptions();
             qualityDropdown = CreateDropdown(
                 parent,
                 "Quality",
@@ -84,13 +78,7 @@ namespace OsuVR
 
 #if !UNITY_ANDROID || UNITY_EDITOR
             // 抗锯齿下拉框（Android 隐藏，由预设自动管理）
-            var aaOptions = new List<string>
-            {
-                LocalizationManager.GetText("ui_off"),
-                "2x",
-                "4x",
-                "8x",
-            };
+            var aaOptions = BuildAntiAliasingOptions();
             int aaIndex = AaValueToIndex(tempSettings.antiAliasing);
             antiAliasingDropdown = CreateDropdown(
                 parent,
@@ -345,12 +333,15 @@ namespace OsuVR
 
         public override void RefreshUI(GameSettings tempSettings)
         {
-            SetDropdownValueWithoutNotify(qualityDropdown, tempSettings.qualityLevel);
+            ApplyDropdownOptions(qualityDropdown, BuildQualityOptions(), tempSettings.qualityLevel);
+#if !UNITY_ANDROID || UNITY_EDITOR
             if (antiAliasingDropdown != null)
-                SetDropdownValueWithoutNotify(
+                ApplyDropdownOptions(
                     antiAliasingDropdown,
+                    BuildAntiAliasingOptions(),
                     AaValueToIndex(tempSettings.antiAliasing)
                 );
+#endif
             if (particleDensitySlider != null)
                 SetSliderValueWithoutNotify(
                     particleDensitySlider,
@@ -392,6 +383,71 @@ namespace OsuVR
                 PercentFormat,
                 100f
             );
+        }
+
+        public void RefreshLocalizedOptions()
+        {
+            if (qualityDropdown != null)
+                ApplyDropdownOptions(qualityDropdown, BuildQualityOptions(), qualityDropdown.value);
+#if !UNITY_ANDROID || UNITY_EDITOR
+            if (antiAliasingDropdown != null)
+                ApplyDropdownOptions(
+                    antiAliasingDropdown,
+                    BuildAntiAliasingOptions(),
+                    antiAliasingDropdown.value
+                );
+#endif
+        }
+
+        private static List<string> BuildQualityOptions() =>
+            new List<string>
+            {
+                LocalizationManager.GetText("ui_low"),
+                LocalizationManager.GetText("ui_medium"),
+                LocalizationManager.GetText("ui_high"),
+                LocalizationManager.GetText("ui_ultra"),
+            };
+
+#if !UNITY_ANDROID || UNITY_EDITOR
+        private static List<string> BuildAntiAliasingOptions() =>
+            new List<string> { LocalizationManager.GetText("ui_off"), "2x", "4x", "8x" };
+#endif
+
+        private void ApplyDropdownOptions(
+            TMP_Dropdown dropdown,
+            List<string> options,
+            int selectedIndex
+        )
+        {
+            if (dropdown == null || options == null || options.Count == 0)
+                return;
+            int clamped = Mathf.Clamp(selectedIndex, 0, options.Count - 1);
+            if (dropdown.options.Count == options.Count)
+            {
+                for (int i = 0; i < options.Count; i++)
+                    dropdown.options[i].text = options[i];
+                SetDropdownValueWithoutNotify(dropdown, clamped);
+            }
+            else
+            {
+                dropdown.ClearOptions();
+                dropdown.AddOptions(options);
+                SetDropdownValueWithoutNotify(dropdown, clamped);
+            }
+
+            // 下拉列表展开时同步更新可见选项文案，跳过未激活的模板 Item。
+            var list = dropdown.transform.Find("Dropdown List");
+            if (list != null)
+            {
+                var items = list.GetComponentsInChildren<Toggle>(false);
+                int count = Mathf.Min(items.Length, options.Count);
+                for (int i = 0; i < count; i++)
+                {
+                    var label = items[i].transform.Find("Item Label")?.GetComponent<TMP_Text>();
+                    if (label != null)
+                        label.text = options[i];
+                }
+            }
         }
 
         private static int AaValueToIndex(int value)
