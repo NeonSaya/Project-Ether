@@ -262,23 +262,26 @@ This project's transformation from cocoon to butterfly would not be possible wit
 * **[storybrew](https://github.com/Damnae/storybrew)**: Reference benchmark for Storyboard editor and rendering simulation. Its command timeline system, easing function implementation, Loop/Trigger runtime parsing, and Sprite compositing logic helped us calibrate every detail of the rendering pipeline.
 * **[osu-droid](https://github.com/osudroid/osu-droid)**: Its battle-tested C# open-source parsing code provided critical and irreplaceable reference for our independently written zero-error top-tier beatmap parser (`OsuParser`).
 * **[OsuParsers](https://github.com/mrflashstudio/OsuParsers)**: Lightweight .osu/.osb file format parsing library. Its clear decoder architecture and data model design provided important cross-reference for our beatmap parser completion and validation.
-* **[StbImageSharp](https://github.com/StbSharp/StbImageSharp)** (StbImageSharpTeam) — Decodes Storyboard images and animation frames in C#. [Unlicense](ProjectEther/Assets/Plugins/StbImageSharp/NOTICE.md)
-* **[Lasp](https://github.com/keijiro/Lasp)** (Keijiro Takahashi) — The stage uses the FFT code from Lasp 2.1.8 to analyse the distribution of pitches in each song. [Unlicense](ProjectEther/Assets/Scripts/Visuals/Stage/Music/Lasp/LICENSE.txt)
-* **[AudioLink](https://github.com/llealloo/audiolink)** (llealloo) — The live spectrum drives the lights along the floor rails and twin arcs.
+* **[StbImageSharp](https://github.com/StbSharp/StbImageSharp)** 2.30.16 (StbImageSharpTeam) — Decodes Storyboard images and animation frames in C# (Unlicense OR MIT; used here under Unlicense). [License & source](ProjectEther/Assets/Plugins/StbImageSharp/NOTICE.md)
+* **[Lasp](https://github.com/keijiro/Lasp)** 2.1.8 (Keijiro Takahashi) — The stage uses its FFT code to analyse song pitch classes, and system audio capture is built on the same Lasp version. [Unlicense](ProjectEther/Assets/Scripts/Visuals/Stage/Music/Lasp/LICENSE.txt)
+* **[AudioLink](https://github.com/llealloo/audiolink)** 3.1.2 (llealloo and contributors, MIT) — The live spectrum drives the lights along the floor rails and twin arcs.
 * **[KlakMath](https://github.com/keijiro/KlakMath)** (Keijiro Takahashi) — The spotlights use `CdsTween` to change direction smoothly as the beams converge and fan out. [Unlicense](ProjectEther/Assets/Plugins/KlakMath/LICENSE.txt)
 * **[VideoAreaLight](https://github.com/towneh/VideoAreaLight)** (Matt Town) — The specular lighting code from `RectAreaLight.hlsl` brings the screen’s colours onto the reflective floor. [MIT](ProjectEther/Assets/Shader/Stage/Upstream/LICENSE.txt)
-* **[X-PostProcessing-Library](https://github.com/QianMo/X-PostProcessing-Library) (by QianMo)**: A library of URP post-processing filters that raised the visual ceiling for this project. In fond remembrance of QianMo.
-* **[Effekseer](https://effekseer.github.io/)** — Powers drifting motes, hit sparks and Kiai bursts on stage.
+* **[X-PostProcessing-Library](https://github.com/QianMo/X-PostProcessing-Library)** (QianMo, MIT) — A source of inspiration for post-processing effects and parameters, kept here as a reference. In fond remembrance of QianMo.
+* **[Effekseer](https://effekseer.github.io/)** (MIT) — Powers stage motes, hit sparks, hall particles and Kiai bursts.
 * **[Graphy](https://github.com/Tayx94/graphy) (Tayx94 / Martín Pane) [MIT]**: FPS, Memory, and Audio stats and graphs for the floor performance monitor, using v4.0.0 pinned to commit [`1068f3de2bc9f1e4a905150abd59f31e6dead679`](https://github.com/Tayx94/graphy/commit/1068f3de2bc9f1e4a905150abd59f31e6dead679).
-* **[Unity](https://unity.com/)**: Thanks to the official **XR Interaction Toolkit**, **Universal Render Pipeline** and **VFX Graph**, enabling every ordinary indie developer to single-handedly create 3D immersive worlds with exceptional fluidity and visual fidelity.
+* **[Unity](https://unity.com/)**: Thanks to the official **XR Interaction Toolkit**, **OpenXR / Oculus XR Plugin**, **Universal Render Pipeline** and **VFX Graph**, enabling every ordinary indie developer to single-handedly create 3D immersive worlds with exceptional fluidity and visual fidelity. Packages fall under the Unity Companion License, with XR runtime binaries also under the Unity Package Distribution License.
+* **Source Han Sans (Adobe & Google, SIL OFL 1.1)** — CJK UI typeface for Chinese and Japanese (`SourceHanSansSC` and `SourceHanSans` SDF fonts). [Bundled license](<ProjectEther/Assets/TextMesh Pro/Resources/Fonts & Materials/SourceHanSans - OFL.txt>)
+* **Liberation Sans (Google / Red Hat, SIL OFL 1.1)** — Latin UI and judgement fallback font. [Bundled license](<ProjectEther/Assets/TextMesh Pro/Fonts/LiberationSans - OFL.txt>)
 * **Oxanium SemiBold (Severin Meyer, SIL OFL 1.1)** is used for the game title, gameplay HUD, pause and result display text. [Font project](https://github.com/sevmeyer/oxanium) · [Bundled license](ProjectEther/Assets/Resources/MainMenu/Oxanium-OFL.txt)
 
 **Stage design references**
 
-* **[pychorus](https://github.com/vivjay30/pychorus)** (vivjay30) — Its approach to chroma and time-lag similarity informed our C# implementation for detecting repeated phrases. [MIT](ProjectEther/Assets/Scripts/Visuals/Stage/Music/pychorus-LICENSE.txt)
-* **[Unity StageLightManeuver](https://github.com/murasaqi/Unity_StageLightManeuver)** (murasaqi) — A reference for grouping lights and blending cues between groups.
-* **[Unity URP Volumetric Light](https://github.com/CristianQiu/Unity-URP-Volumetric-Light)** (CristianQiu) — Informed the light scattering inside individual beams.
-* **[Volumetric Lines](https://github.com/johannesugb/VolumetricLinesUnity)** (johannesugb) — A reference for drawing slender beams with low-polygon geometry.
+* **[pychorus](https://github.com/vivjay30/pychorus)** (vivjay30, MIT) — Its approach to chroma and time-lag similarity informed our C# implementation for detecting repeated phrases. [MIT](ProjectEther/Assets/Scripts/Visuals/Stage/Music/pychorus-LICENSE.txt)
+* **[Sonosthesia](https://github.com/jbat100/sonosthesia-unity-packages)** (jbat100) — Multi-band signal shaping ideas for the movement of our distant light layers.
+* **[Unity StageLightManeuver](https://github.com/murasaqi/Unity_StageLightManeuver)** (murasaqi, MIT) — Inspired light group handoffs and pauses between leading groups.
+* **[Unity URP Volumetric Light](https://github.com/CristianQiu/Unity-URP-Volumetric-Light)** (CristianQiu, MIT) — Compared for local volumetric lighting; we kept our own light cones.
+* **[Volumetric Lines](https://github.com/johannesugb/VolumetricLinesUnity)** (johannesugb, MIT) — A reference for drawing slender beams with simple geometry.
 
 ---
 
@@ -286,3 +289,5 @@ This project's transformation from cocoon to butterfly would not be possible wit
 This project proudly embraces the open-source spirit, released under the **GNU General Public License v3.0 (GPL-3.0)**. The GPL-3.0 **permits commercial use**: you are free to use, modify and redistribute this project, but copying, modification and distribution come with licence obligations — distributing a derivative work requires keeping the appropriate notices and providing the corresponding source under GPL-3.0, among other conditions. See the [LICENSE](LICENSE) file in the repository root directory for details; third-party assets may carry their own licences that need separate review.
 
 Graphy is licensed under the **MIT License**, with the notice `Copyright (c) 2018 Martín Pane`. Its complete upstream license is preserved in [Resources/ThirdPartyLicenses/Graphy.txt](ProjectEther/Assets/Resources/ThirdPartyLicenses/Graphy.txt) and included in builds; the in-game Credits also display this copyright notice and the full MIT terms.
+
+Other third-party components shipped with the game keep their own licences: Lasp, KlakMath and StbImageSharp under the [Unlicense](ProjectEther/Assets/Scripts/Visuals/Stage/Music/Lasp/LICENSE.txt) (StbImageSharp also offers MIT and is used under Unlicense here; see [NOTICE.md](ProjectEther/Assets/Plugins/StbImageSharp/NOTICE.md)), VideoAreaLight, pychorus, Effekseer and AudioLink under MIT, and the three fonts under SIL OFL 1.1.
