@@ -66,3 +66,7 @@ Desktop.ini
 
 # Local Unity MCP configuration and editor helpers
 /ProjectEther/.ai-game-dev/
+
+# Local-only MCP tooling (kept locally, not distributed with the project)
+/ProjectEther/Assets/Plugins/NuGet/
+/ProjectEther/Assets/Plugins/NuGet.meta
