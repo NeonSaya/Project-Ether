@@ -47,12 +47,12 @@ namespace OsuVR
         {
             Frame(module, MainMenuStyle.Cyan, 95, 0f);
             Chart(module, "fps_graph", "fps_text_inside_graph", 129, 60);
-            Readout(module, "fps_text", "fps_text_value", 16, 52, 166, 43, primary: true);
-            Readout(module, "ms_text", "ms_text_value", 215, 52, 169, 34, primary: true);
-            MainMenuStyle.Stroke(module, 196, 61, 196, 113, MainMenuStyle.DimRule);
-            Readout(module, "avg_fps_text", "avg_fps_value", 16, 201, 116, 24);
-            Readout(module, "1%_fps_text", "1%_fps_value", 142, 201, 116, 24);
-            Readout(module, "0.1%_fps_text", "0.1%_fps_value", 268, 201, 116, 24);
+            Readout(module, "fps_text", "fps_text_value", 16, 52, 172, 44, primary: true);
+            Readout(module, "ms_text", "ms_text_value", 212, 52, 172, 44, primary: true);
+            MainMenuStyle.Stroke(module, 200, 61, 200, 113, MainMenuStyle.DimRule);
+            Readout(module, "avg_fps_text", "avg_fps_value", 16, 201, 116, 31);
+            Readout(module, "1%_fps_text", "1%_fps_value", 142, 201, 116, 31);
+            Readout(module, "0.1%_fps_text", "0.1%_fps_value", 268, 201, 116, 31);
         }
 
         private static void Memory(RectTransform module, GraphyManager graphy)
@@ -66,7 +66,7 @@ namespace OsuVR
                 16,
                 57,
                 116,
-                27,
+                35,
                 swatch: graphy.AllocatedRamColor
             );
             Readout(
@@ -76,7 +76,7 @@ namespace OsuVR
                 142,
                 57,
                 116,
-                27,
+                35,
                 swatch: graphy.ReservedRamColor
             );
             Readout(
@@ -86,7 +86,7 @@ namespace OsuVR
                 268,
                 57,
                 116,
-                27,
+                35,
                 swatch: graphy.MonoRamColor
             );
         }
@@ -94,7 +94,7 @@ namespace OsuVR
         private static void Audio(RectTransform module)
         {
             Frame(module, MainMenuStyle.Rose, 303, 0.085f);
-            Readout(module, "db_text", "db_value_text", 16, 50, 368, 32);
+            Readout(module, "db_text", "db_value_text", 16, 50, 368, 41);
             Chart(module, "audio_spectrum_graph", "audio_text_inside_graph", 126, 126);
         }
 
@@ -117,7 +117,7 @@ namespace OsuVR
                 SongSelectionStyle.Place(icon, 16, 15, 23, 23);
                 iconImage.color = accent;
             }
-            TextBox(module, "ModuleTitle", 48, 9, 336, 35, 17, false, MainMenuStyle.Foreground);
+            TextBox(module, "ModuleTitle", 48, 9, 336, 35, 22, false, MainMenuStyle.Foreground);
             MainMenuStyle.HeaderSeam(
                 module,
                 46,
@@ -175,12 +175,12 @@ namespace OsuVR
                 x + labelInset,
                 y,
                 width - labelInset,
-                28,
-                primary ? 16 : 13,
+                30,
+                primary ? 21 : 17,
                 false,
                 primary ? MainMenuStyle.Foreground : MainMenuStyle.Muted
             );
-            TextBox(module, value, x, y + 24, width, Mathf.Max(34, size * 1.3f), size, true);
+            TextBox(module, value, x, y + 27, width, Mathf.Max(38, size * 1.3f), size, true);
         }
 
         private static void TextBox(

@@ -81,6 +81,10 @@ namespace OsuVR
             if (area.name != "LeftArea_SongList")
                 return;
 
+            // 让曲库、难度和弹窗共用同一个射线平面，给玩家前倾留出空间。
+            var panel = area.GetComponentInParent<Canvas>().rootCanvas.transform;
+            panel.localPosition = new Vector3(0f, MenuPageStyle.HallHeight, 1.75f);
+
             var background = area.parent.GetComponent<Image>();
             if (background != null)
             {
@@ -193,7 +197,7 @@ namespace OsuVR
                 14,
                 27
             );
-            count = SongSelectionStyle.Label(left, "LibraryResultCount", font, 13);
+            count = SongSelectionStyle.Label(left, "LibraryResultCount", font, 15);
             SongSelectionStyle.Place(count.rectTransform, 14, 146, 158, 36);
             count.color = MainMenuStyle.Muted;
             clearFilters = LocalButton(
@@ -269,10 +273,14 @@ namespace OsuVR
             var image = SongSelectionStyle.Fill(root, MainMenuStyle.Control, true);
             var viewport = SongSelectionStyle.Rect(root, "TextArea", 12, 0, 240, 44);
             viewport.gameObject.AddComponent<RectMask2D>();
-            var text = SongSelectionStyle.Label(viewport, "Text", font, 15);
+            var text = SongSelectionStyle.Label(viewport, "Text", font, 17);
+            text.overflowMode = TextOverflowModes.Overflow;
             SongSelectionStyle.Place(text.rectTransform, 0, 0, 240, 44);
             text.color = MainMenuStyle.Foreground;
-            var placeholder = SongSelectionStyle.Label(viewport, "Placeholder", font, 14);
+            var placeholder = SongSelectionStyle.Label(viewport, "Placeholder", font, 16);
+            placeholder.enableAutoSizing = true;
+            placeholder.fontSizeMin = 13;
+            placeholder.fontSizeMax = 16;
             SongSelectionStyle.Place(placeholder.rectTransform, 0, 0, 240, 44);
             placeholder.color = MainMenuStyle.Muted;
             Bind(placeholder, "ui_library_search_placeholder");
@@ -670,10 +678,10 @@ namespace OsuVR
                 owner.backgroundImage.gameObject.SetActive(false);
             }
             SongSelectionStyle.Place(owner.titleText.rectTransform, 24, 16, 702, 54);
-            SongSelectionStyle.ConfigureText(owner.titleText, 28);
+            SongSelectionStyle.ConfigureText(owner.titleText, 31);
             owner.titleText.color = MainMenuStyle.Foreground;
-            SongSelectionStyle.Place(owner.artistText.rectTransform, 24, 72, 386, 34);
-            SongSelectionStyle.ConfigureText(owner.artistText, 18);
+            SongSelectionStyle.Place(owner.artistText.rectTransform, 24, 71, 386, 38);
+            SongSelectionStyle.ConfigureText(owner.artistText, 20);
             owner.artistText.color = MainMenuStyle.Muted;
             addToPlaylist = LocalButton(
                 info,
@@ -728,13 +736,13 @@ namespace OsuVR
                 SongSelectionStyle.Place(label.rectTransform, 4, 2, 120, 28);
                 label.rectTransform.anchorMax = new Vector2(1, 1);
                 label.rectTransform.sizeDelta = new Vector2(-8, 28);
-                SongSelectionStyle.ConfigureText(label, 13, TextAlignmentOptions.Center);
+                SongSelectionStyle.ConfigureText(label, 15, TextAlignmentOptions.Center);
                 label.color = MainMenuStyle.Muted;
                 Bind(label, "ui_library_stat_" + cell.name.ToLowerInvariant());
                 SongSelectionStyle.Place(value.rectTransform, 4, 32, 120, 44);
                 value.rectTransform.anchorMax = new Vector2(1, 1);
                 value.rectTransform.sizeDelta = new Vector2(-8, 44);
-                SongSelectionStyle.ConfigureText(value, 24, TextAlignmentOptions.Center);
+                SongSelectionStyle.ConfigureText(value, 25, TextAlignmentOptions.Center);
                 if (MainMenuStyle.DisplayFont != null)
                     value.font = MainMenuStyle.DisplayFont;
             }
@@ -764,8 +772,8 @@ namespace OsuVR
             );
             owner.difficultyDropdownContainer = difficultyScroll.content;
             difficultyReveal = MenuReveal.Fade(difficultyScroll.content, 0.04f, 0.18f);
-            metadata = SongSelectionStyle.Label(info, "MapMetadata", font, 14);
-            SongSelectionStyle.Place(metadata.rectTransform, 24, 114, 702, 28);
+            metadata = SongSelectionStyle.Label(info, "MapMetadata", font, 16);
+            SongSelectionStyle.Place(metadata.rectTransform, 24, 112, 702, 32);
             metadata.color = MainMenuStyle.Muted;
             MenuReveal.Fade(owner.titleText.rectTransform);
             MenuReveal.Fade(owner.artistText.rectTransform, 0.035f);
@@ -916,7 +924,7 @@ namespace OsuVR
                 var text = button.GetComponentInChildren<TextMeshProUGUI>();
                 SongSelectionStyle.ConfigureText(
                     text,
-                    button == owner.playButton ? 24 : 18,
+                    button == owner.playButton ? 27 : 20,
                     TextAlignmentOptions.Center
                 );
                 text.color = MainMenuStyle.Foreground;
@@ -987,7 +995,7 @@ namespace OsuVR
             MainMenuStyle.StyleChoice(button, selected);
             var text = button.GetComponentInChildren<TextMeshProUGUI>();
             SongSelectionStyle.Place(text.rectTransform, 10, 0, 314, 44);
-            SongSelectionStyle.ConfigureText(text, 16);
+            SongSelectionStyle.ConfigureText(text, 19);
             text.color = selected ? MainMenuStyle.Cyan : MainMenuStyle.Foreground;
             if (selected)
                 pendingDifficulty = (RectTransform)button.transform;
@@ -1296,7 +1304,12 @@ namespace OsuVR
                 size,
                 cue
             );
-            Bind(button.GetComponentInChildren<TextMeshProUGUI>(), key);
+            // 排序和筛选标签会随语言、排序字段变化；保留图标用的宽度。
+            var label = button.GetComponentInChildren<TextMeshProUGUI>();
+            label.enableAutoSizing = true;
+            label.fontSizeMin = size - 1;
+            label.fontSizeMax = size + 2;
+            Bind(label, key);
             return button;
         }
 

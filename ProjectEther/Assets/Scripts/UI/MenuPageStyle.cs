@@ -71,6 +71,18 @@ namespace OsuVR
             return label;
         }
 
+        // 大厅页面共用阅读距离。保留各自的场景锚点，避免覆盖父级的布局和朝向。
+        internal const float ReadingDistance = 1.45f;
+        internal const float HallHeight = 2.41f;
+
+        // 大厅根在原点后方 25 厘米，设置和鸣谢的根另带 2.5 米高度。
+        internal static readonly Vector3 HomePosition = new(
+            0f,
+            HallHeight,
+            ReadingDistance + 0.25f
+        );
+        internal static readonly Vector3 ReadingPosition = HomePosition - Vector3.up * 2.5f;
+
         internal static Button Button(
             Transform parent,
             string name,
@@ -91,7 +103,7 @@ namespace OsuVR
                 0,
                 width,
                 height,
-                15,
+                17,
                 MenuCue.None
             );
             var label = button.GetComponentInChildren<TextMeshProUGUI>();
@@ -190,7 +202,7 @@ namespace OsuVR
             foreach (var text in row.GetComponentsInChildren<TextMeshProUGUI>(true))
             {
                 text.font = Font;
-                SongSelectionStyle.ConfigureText(text, 14);
+                SongSelectionStyle.ConfigureText(text, 16);
                 text.color = MainMenuStyle.Foreground;
             }
         }

@@ -1411,10 +1411,14 @@ namespace OsuVR
         {
             if (_toastObj == null)
             {
-                // 独立世界空间 Canvas，悬浮在玩家面前
+                // 提示贴近曲库面板，侧身时与内容保持相近的视差。
                 _toastObj = new GameObject("Toast_Prompt");
-                _toastObj.transform.position = new Vector3(0f, 2.5f, 1f);
-                _toastObj.transform.localScale = Vector3.one * 0.002f;
+                var panel = listContent.GetComponentInParent<Canvas>().rootCanvas.transform;
+                _toastObj.transform.SetPositionAndRotation(
+                    panel.position - panel.forward * 0.03f,
+                    panel.rotation
+                );
+                _toastObj.transform.localScale = panel.lossyScale;
 
                 var canvas = _toastObj.AddComponent<Canvas>();
                 canvas.renderMode = RenderMode.WorldSpace;

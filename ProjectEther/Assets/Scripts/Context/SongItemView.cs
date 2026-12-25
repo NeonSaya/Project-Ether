@@ -133,12 +133,16 @@ namespace OsuVR
                 artistText != null
                     ? artistText
                     : SongSelectionStyle.Label(transform, "Artist", font, 13);
-            StyleRowText(titleText, 4, 34, 17);
-            StyleRowText(artistText, 36, 26, 13);
+            StyleRowText(titleText, 1, 36, 20);
+            // 短标题优先用大字；长标题先缩到原字号，再按原规则省略。
+            titleText.fontSizeMin = 17;
+            titleText.fontSizeMax = 20;
+            titleText.enableAutoSizing = true;
+            StyleRowText(artistText, 36, 30, 16);
             if (difficultyCountText != null)
                 difficultyCountText.gameObject.SetActive(false);
             metadataText = SongSelectionStyle.Label(transform, "LibraryMetadata", font, 12);
-            StyleRowText(metadataText, 64, 24, 12);
+            StyleRowText(metadataText, 63, 28, 14);
             metadataText.color = MainMenuStyle.Muted;
             favoriteButton = SongSelectionStyle.Button(
                 transform,
