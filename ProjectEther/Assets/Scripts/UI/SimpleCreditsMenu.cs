@@ -13,7 +13,6 @@ namespace OsuVR
         public AudioClip clickSound;
 
         // ---- 布局常量（与 SimpleVRSettingsMenu 一致） ----
-        private const float CanvasLocalZ = 1.5f;
         private const float CanvasScale = 0.0025f;
         private const int SortingOrder = 100;
         private const float CanvasWidth = 660f;
@@ -81,7 +80,7 @@ namespace OsuVR
             var canvas = UILayoutHelper.CreateCanvas("CreditsCanvas", CanvasWidth, CanvasHeight);
             canvas.sortingOrder = SortingOrder;
             canvas.transform.SetParent(transform, false);
-            canvas.transform.localPosition = new Vector3(0, 0, CanvasLocalZ);
+            canvas.transform.localPosition = MenuPageStyle.ReadingPosition;
             canvas.transform.localScale = Vector3.one * CanvasScale;
             canvas.GetComponent<CanvasScaler>().dynamicPixelsPerUnit = 10;
 

@@ -3605,6 +3605,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3393334931092180126}
   - component: {fileID: 2925934729807056156}
+  - component: {fileID: 5831857401983731542}
   - component: {fileID: 7980310704630910506}
   - component: {fileID: 7114650343390729023}
   - component: {fileID: 7501489632530999681}
@@ -3650,6 +3651,18 @@ MonoBehaviour:
   m_CameraFloorOffsetObject: {fileID: 4089526529754630626}
   m_RequestedTrackingOriginMode: 0
   m_CameraYOffset: 1.36144
+--- !u!114 &5831857401983731542
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3393334931092180125}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d1cbc063bd84423da29d4d66ea9d3c65, type: 3}
+  m_Name:
+  m_EditorClassIdentifier:
 --- !u!143 &7980310704630910506
 CharacterController:
   m_ObjectHideFlags: 0

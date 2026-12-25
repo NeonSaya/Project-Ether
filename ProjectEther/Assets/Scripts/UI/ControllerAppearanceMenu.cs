@@ -19,7 +19,7 @@ namespace OsuVR
         private const float DisplayHeight = 162f;
         private const float ModelDiameter = 147f;
         private const float ModelDepth = 79f;
-        private const float CenterViewDistance = 1.25f / CanvasScale;
+        private const float CenterViewDistance = MenuPageStyle.ReadingDistance / CanvasScale;
 
         private static readonly Color Panel = new Color32(18, 28, 42, 234);
         private static readonly Color SelectedPanel = new Color32(20, 35, 47, 244);
@@ -128,7 +128,7 @@ namespace OsuVR
             canvas.worldCamera = Camera.main;
             canvas.transform.SetParent(transform, false);
             canvas.transform.localScale = Vector3.one * CanvasScale;
-            canvas.transform.localPosition = new Vector3(0f, 2.5f, 1.5f);
+            canvas.transform.localPosition = MenuPageStyle.HomePosition;
             var root = (RectTransform)canvas.transform;
             root.anchorMin = root.anchorMax = root.pivot = Vector2.one * 0.5f;
 

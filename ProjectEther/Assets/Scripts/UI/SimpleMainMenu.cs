@@ -99,7 +99,7 @@ namespace OsuVR
             var root = (RectTransform)rootCanvas.transform;
             root.SetParent(transform, false);
             root.localScale = Vector3.one * CanvasScale;
-            root.localPosition = new Vector3(0f, 2.5f, 1.5f);
+            root.localPosition = MenuPageStyle.HomePosition;
             root.anchorMin = root.anchorMax = root.pivot = Vector2.one * 0.5f;
             rootCanvas.GetComponent<CanvasScaler>().dynamicPixelsPerUnit = 10f;
             MenuLightShade.Place(root, 68f);
@@ -225,7 +225,7 @@ namespace OsuVR
             float width = rect.rect.width;
             float height = rect.rect.height;
             var visuals = ButtonVisuals(rect);
-            var label = ButtonLabel(visuals, key, 8, 0, width - 12, height - 8, 17);
+            var label = ButtonLabel(visuals, key, 8, 0, width - 12, height - 8, 19);
             float lineY = height - 6;
             Line(visuals, 1, lineY, underlineWidth - 17, lineY, Rule);
             var end = Line(
