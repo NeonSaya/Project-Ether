@@ -39,6 +39,8 @@ namespace OsuVR
         private ResultScreenView(ResultScreenController owner, RectTransform panel)
         {
             resultPanel = panel;
+            if (owner.TryGetComponent<Canvas>(out var canvas))
+                canvas.transform.localPosition = new Vector3(0f, MenuPageStyle.HallHeight, 2.25f);
             // 保留原有 85% 展示比例，入场时画布尺寸固定。
             panel.localScale *= 0.85f;
             var image = panel.GetComponent<Image>();
@@ -63,7 +65,7 @@ namespace OsuVR
             Place(info, owner.textTitle, 56, 22, 900, 54, 30);
             Place(info, owner.textArtist, 56, 76, 632, 32, 17, MainMenuStyle.Muted);
             Place(info, owner.textDifficulty, 56, 107, 632, 32, 17, MainMenuStyle.Cyan);
-            Place(info, owner.textMapper, 56, 139, 632, 28, 14, MainMenuStyle.Muted);
+            Place(info, owner.textMapper, 56, 139, 632, 30, 16, MainMenuStyle.Muted);
             var header = MenuPageStyle.Rect(panel, "ResultHeader", 56, 176, 632, 1);
             MainMenuStyle.HeaderSeam(header, 0, 0, 0.34f, MainMenuStyle.Rule);
             // 保留共用线段的形状，整条接缝统一跟随结算时间轴。
@@ -74,7 +76,7 @@ namespace OsuVR
 
             var metrics = Layer(panel, "ResultReadouts");
             readouts = DisplayGroup(metrics);
-            Caption(metrics, "RankLabel", "ui_rank", 56, 184, 200, 28, 14);
+            Caption(metrics, "RankLabel", "ui_rank", 56, 184, 200, 28, 15);
             Place(
                 panel,
                 owner.textRank,
@@ -92,7 +94,7 @@ namespace OsuVR
             rankRule = DisplayGroup(
                 MainMenuStyle.Stroke(panel, 56, 380, 132, 380, rose).rectTransform
             );
-            Caption(metrics, "ScoreLabel", "ui_score", 286, 184, 104, 28, 14);
+            Caption(metrics, "ScoreLabel", "ui_score", 286, 184, 104, 28, 15);
             if (owner.textMods == null)
                 owner.textMods = SongSelectionStyle.Label(
                     metrics,
@@ -112,10 +114,10 @@ namespace OsuVR
                 TextAlignmentOptions.MidlineRight
             );
             Place(metrics, owner.textScore, 280, 210, 408, 94, 70, numbers: true);
-            Caption(metrics, "AccuracyLabel", "ui_accuracy", 286, 307, 182, 28, 14);
+            Caption(metrics, "AccuracyLabel", "ui_accuracy", 286, 307, 182, 28, 15);
             Place(metrics, owner.textAccuracy, 286, 333, 182, 48, 29, numbers: true);
             Line(metrics, "MetricDivider", 479, 307, 1, 65);
-            Caption(metrics, "ComboLabel", "ui_max_combo", 500, 307, 188, 28, 14);
+            Caption(metrics, "ComboLabel", "ui_max_combo", 500, 307, 188, 28, 15);
             Place(metrics, owner.textMaxCombo, 500, 333, 188, 48, 29, numbers: true);
 
             Line(metrics, "StatisticsDivider", 56, 394, 632, 1);
@@ -189,7 +191,7 @@ namespace OsuVR
                     strip,
                     "NextSongTitle",
                     MenuPageStyle.Font,
-                    16
+                    18
                 );
                 SongSelectionStyle.Place(nextTitle.rectTransform, 14, 0, 406, 47);
                 nextButton = SongSelectionStyle.Button(

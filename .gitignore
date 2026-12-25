@@ -63,3 +63,7 @@ ProjectEther_CrashLog.txt
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Local-only MCP tooling (kept locally, not distributed with the project)
+/ProjectEther/Assets/Plugins/NuGet/
+/ProjectEther/Assets/Plugins/NuGet.meta

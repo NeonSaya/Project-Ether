@@ -60,11 +60,10 @@ namespace OsuVR
             var canvas = UILayoutHelper.CreateCanvas("SettingsCanvas", CanvasWidth, CanvasHeight);
             canvas.sortingOrder = 100;
             canvas.transform.SetParent(transform, false);
-            canvas.transform.localPosition = new Vector3(0, 0, 1.5f);
             canvas.transform.localScale = Vector3.one * 0.0025f;
             var canvasRect = (RectTransform)canvas.transform;
             canvasRect.anchorMin = canvasRect.anchorMax = canvasRect.pivot = Vector2.one * 0.5f;
-            canvasRect.anchoredPosition = Vector2.zero;
+            canvasRect.localPosition = MenuPageStyle.ReadingPosition;
             canvas.GetComponent<CanvasScaler>().dynamicPixelsPerUnit = 10;
             canvasGroup = canvas.gameObject.AddComponent<CanvasGroup>();
 

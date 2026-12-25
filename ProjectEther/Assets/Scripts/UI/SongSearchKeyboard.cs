@@ -54,7 +54,7 @@ namespace OsuVR
                     44 + row * 44,
                     62,
                     38,
-                    17,
+                    20,
                     MenuCue.Key
                 );
                 if (row == 0)
@@ -73,6 +73,7 @@ namespace OsuVR
                 224,
                 160,
                 40,
+                18,
                 cue: MenuCue.Select
             );
             space = SongSelectionStyle.Button(
@@ -85,6 +86,7 @@ namespace OsuVR
                 224,
                 160,
                 40,
+                18,
                 cue: MenuCue.Key
             );
             backspace = SongSelectionStyle.Button(
@@ -97,6 +99,7 @@ namespace OsuVR
                 224,
                 160,
                 40,
+                18,
                 cue: MenuCue.Deselect
             );
             done = SongSelectionStyle.Button(
@@ -109,6 +112,7 @@ namespace OsuVR
                 224,
                 170,
                 40,
+                18,
                 cue: MenuCue.Confirm
             );
             paste.GetComponentInChildren<TextMeshProUGUI>().color = MainMenuStyle.Muted;
