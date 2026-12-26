@@ -587,11 +587,10 @@ namespace OsuVR
 
         private static void CalculateSliderPath(SliderObject slider)
         {
-            List<Vector2> rawPoints = SliderPathCalculator.CalculatePoints(
-                slider.CurveType,
-                slider.ControlPoints
+            slider.PathPoints = SliderPathCalculator.CalculateRelativePath(
+                slider,
+                slider.PixelLength
             );
-            slider.PathPoints = TrimPathToLength(rawPoints, slider.PixelLength);
         }
 
         /// <summary>
@@ -1006,43 +1005,6 @@ namespace OsuVR
                     colors.Add(new Color(r, g, b));
                 }
             }
-        }
-
-        /// <summary>
-        /// 辅助函数：将路径裁剪到指定像素长度
-        /// </summary>
-        private static List<Vector2> TrimPathToLength(List<Vector2> points, double targetLength)
-        {
-            if (points == null || points.Count < 2)
-                return points;
-
-            List<Vector2> newPoints = new List<Vector2>();
-            newPoints.Add(points[0]);
-
-            double currentLength = 0;
-
-            for (int i = 0; i < points.Count - 1; i++)
-            {
-                Vector2 p1 = points[i];
-                Vector2 p2 = points[i + 1];
-                double dist = Vector2.Distance(p1, p2);
-
-                // 如果加上这一段还没超长，就直接加
-                if (currentLength + dist <= targetLength)
-                {
-                    newPoints.Add(p2);
-                    currentLength += dist;
-                }
-                else
-                {
-                    // 如果超长了，就只加一部分，然后直接结束
-                    double remaining = targetLength - currentLength;
-                    Vector2 direction = (p2 - p1).normalized;
-                    newPoints.Add(p1 + direction * (float)remaining);
-                    break;
-                }
-            }
-            return newPoints;
         }
 
         /// <summary>

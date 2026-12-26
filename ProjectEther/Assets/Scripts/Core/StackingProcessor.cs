@@ -93,7 +93,8 @@ namespace OsuVR
                         && curSlider.PathPoints.Count > 0
                     )
                     {
-                        Vector2 tailPos = curSlider.PathPoints[curSlider.PathPoints.Count - 1];
+                        // 路径点相对起点存储，偶数跨的最终尾点回到起点。
+                        Vector2 tailPos = curSlider.EndPosition;
                         closeToTail =
                             Vector2.Distance(tailPos, nextObj.Position) < STACK_DISTANCE_THRESHOLD;
                     }

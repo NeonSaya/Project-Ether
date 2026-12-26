@@ -23,6 +23,7 @@ namespace OsuVR
         private readonly RectTransform resultPanel;
         private RectTransform nextPanel;
         private TextMeshProUGUI nextTitle;
+        private TextMeshProUGUI nextDifficulty;
         private TextMeshProUGUI nextLabel;
         private Button nextButton;
         private Button cancelButton;
@@ -184,16 +185,13 @@ namespace OsuVR
             }
             if (nextPanel == null)
             {
-                nextPanel = MenuPageStyle.Rect(resultPanel, "NextSongPanel", 710, 452, 434, 115);
-                var strip = MenuPageStyle.Rect(nextPanel, "NextSongStrip", 0, 0, 434, 47);
+                // 标题向上扩一行，保留下方倒计时、下一首和取消按钮的原位置。
+                nextPanel = MenuPageStyle.Rect(resultPanel, "NextSongPanel", 710, 417, 434, 150);
+                var strip = MenuPageStyle.Rect(nextPanel, "NextSongStrip", 0, 0, 434, 82);
                 SongSelectionStyle.Fill(strip, new Color32(18, 15, 27, 182));
-                nextTitle = SongSelectionStyle.Label(
-                    strip,
-                    "NextSongTitle",
-                    MenuPageStyle.Font,
-                    18
-                );
-                SongSelectionStyle.Place(nextTitle.rectTransform, 14, 0, 406, 47);
+                nextTitle = NextLine(strip, "NextSongTitle", 0);
+                nextDifficulty = NextLine(strip, "NextSongDifficulty", 39);
+                nextDifficulty.color = MainMenuStyle.Cyan;
                 nextButton = SongSelectionStyle.Button(
                     nextPanel,
                     "PlaylistNext",
@@ -201,7 +199,7 @@ namespace OsuVR
                     MenuPageStyle.Font,
                     play,
                     0,
-                    57,
+                    92,
                     434,
                     58,
                     20,
@@ -221,7 +219,7 @@ namespace OsuVR
                     MenuPageStyle.Font,
                     cancel,
                     260,
-                    57,
+                    92,
                     174,
                     58,
                     17,
@@ -231,12 +229,25 @@ namespace OsuVR
                     .GetComponentInChildren<TextMeshProUGUI>(true)
                     .gameObject.AddComponent<LocalizedText>()
                     .SetKey("ui_playlist_cancel_auto");
-                timer = MenuPageStyle.Rect(strip, "AdvanceTime", 0, 45, 434, 2);
+                timer = MenuPageStyle.Rect(strip, "AdvanceTime", 0, 80, 434, 2);
                 SongSelectionStyle.Fill(timer, MainMenuStyle.Cyan);
             }
             bool original = SettingsManager.Instance?.Settings?.displayOriginalLanguage ?? false;
-            nextTitle.text = $"{map.GetDisplayTitle(original)}   /   {map.Version}";
+            nextTitle.text = map.GetDisplayTitle(original);
+            nextDifficulty.text = string.IsNullOrWhiteSpace(map.Version)
+                ? LocalizationManager.GetText("ui_normal")
+                : map.Version;
             nextPanel.gameObject.SetActive(true);
+        }
+
+        private static TextMeshProUGUI NextLine(RectTransform strip, string name, float top)
+        {
+            var line = SongSelectionStyle.Label(strip, name, MenuPageStyle.Font, 18);
+            SongSelectionStyle.Place(line.rectTransform, 14, top, 406, 38);
+            line.enableAutoSizing = true;
+            line.fontSizeMin = 14;
+            line.fontSizeMax = 18;
+            return line;
         }
 
         internal void UpdateAdvance(float remaining, float duration, bool force = false)

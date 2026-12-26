@@ -265,6 +265,8 @@ namespace OsuVR
         // 镜面地板
         private GameObject mirrorFloorObj;
         private GameObject fpsDisplay;
+        private bool fpsRequested;
+        private bool fpsPositionPending;
         private Material mirrorFloorMaterial;
         private Material mirrorFallbackMaterial; // URP Lit 不可用时的兜底材质
 
@@ -678,7 +680,7 @@ namespace OsuVR
         void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
             SetupCamera();
-            if (fpsDisplay != null && fpsDisplay.activeSelf)
+            if (fpsRequested)
                 PositionFpsDisplay();
             DetectPhase(scene);
             // 每次加载场景时重新检测AudioLink（因为AudioLink预制体可能只在特定场景存在）
@@ -1273,6 +1275,9 @@ namespace OsuVR
 
         public void SetFpsVisible(bool visible)
         {
+            // 画质选项也会重新应用此设置，已显示的面板留在原来的世界位置。
+            if (fpsRequested == visible && fpsDisplay != null)
+                return;
             if (visible && fpsDisplay == null && mirrorFloorObj != null)
             {
                 var prefab = Resources.Load<GameObject>("GraphyFloorDisplay");
@@ -1289,20 +1294,33 @@ namespace OsuVR
                 fpsDisplay.transform.localRotation = Quaternion.Euler(60f, 0f, 0f);
             }
 
-            if (fpsDisplay != null)
+            fpsRequested = visible;
+            if (visible)
+                PositionFpsDisplay();
+            else
             {
-                if (visible)
-                    PositionFpsDisplay();
-                fpsDisplay.SetActive(visible);
+                fpsPositionPending = false;
+                if (fpsDisplay != null)
+                    fpsDisplay.SetActive(false);
             }
         }
 
         private void PositionFpsDisplay()
         {
+            if (fpsDisplay == null)
+                return;
             if (_cachedCam == null)
                 _cachedCam = Camera.main;
-            if (_cachedCam == null || fpsDisplay == null)
+
+            // sceneLoaded 早于新 Rig 的首份头姿。跟踪就绪前不显示临时眼位上的面板。
+            var tracking =
+                _cachedCam != null ? _cachedCam.GetComponentInParent<StageTrackingSpace>() : null;
+            fpsPositionPending = _cachedCam == null || (tracking != null && tracking.AwaitingPose);
+            if (fpsPositionPending)
+            {
+                fpsDisplay.SetActive(false);
                 return;
+            }
 
             // 保留原先的前下方布局；1.75m 是头显到面板中心的世界距离，
             // 而不是父节点的 local Z。打开时定位，不随转头晃动。
@@ -1312,6 +1330,7 @@ namespace OsuVR
             if (direction.sqrMagnitude < 0.0001f)
                 direction = mirrorFloorObj.transform.forward;
             fpsDisplay.transform.position = playerPosition + direction.normalized * 1.75f;
+            fpsDisplay.SetActive(true);
         }
 
         // ---- 星云层 ----
@@ -2096,6 +2115,8 @@ namespace OsuVR
         // 大厅与打歌舞台共用地平面。关闭旧效果时仍保留地面性能面板和射线。
         private void LateUpdate()
         {
+            if (fpsPositionPending)
+                PositionFpsDisplay();
             if (atriumActive != atriumRequested)
             {
                 atriumActive = atriumRequested;

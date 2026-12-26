@@ -9,6 +9,10 @@ namespace OsuVR
     {
         private TMP_InputField input;
         private TextMeshProUGUI heading;
+        private TextMeshProUGUI preview;
+        private TextMeshProUGUI results;
+        private string lastText;
+        private int lastCaret;
         private string headingKey;
         private UnityEngine.UI.Button paste;
         private UnityEngine.UI.Button space;
@@ -31,8 +35,32 @@ namespace OsuVR
             SongSelectionStyle.Place(rect, 24, 326, 702, 278);
             SongSelectionStyle.Fill(rect, MainMenuStyle.Surface, true);
             heading = SongSelectionStyle.Label(rect, "KeyboardHeading", font, 16);
-            SongSelectionStyle.Place(heading.rectTransform, 14, 8, 670, 30);
+            SongSelectionStyle.Place(heading.rectTransform, 14, 5, 156, 32);
             heading.color = MainMenuStyle.Foreground;
+            preview = SongSelectionStyle.Label(
+                rect,
+                "KeyboardPreview",
+                font,
+                17,
+                TextAlignmentOptions.Center
+            );
+            SongSelectionStyle.Place(preview.rectTransform, 174, 5, 354, 32);
+            preview.color = MainMenuStyle.Cyan;
+            preview.enableAutoSizing = true;
+            preview.fontSizeMin = 13;
+            preview.fontSizeMax = 17;
+            results = SongSelectionStyle.Label(
+                rect,
+                "KeyboardCount",
+                font,
+                15,
+                TextAlignmentOptions.MidlineRight
+            );
+            SongSelectionStyle.Place(results.rectTransform, 532, 5, 156, 32);
+            results.color = MainMenuStyle.Muted;
+            results.enableAutoSizing = true;
+            results.fontSizeMin = 12;
+            results.fontSizeMax = 15;
             MainMenuStyle.HeaderSeam(rect, 38, 14, 0.28f);
             string[] rows = { "1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm,./" };
             var numberSurface = Color.Lerp(
@@ -132,7 +160,49 @@ namespace OsuVR
         {
             gameObject.SetActive(true);
             transform.SetAsLastSibling();
+            RefreshPreview();
             VisibilityChanged?.Invoke();
+        }
+
+        internal void SetResultCount(string value) => results.text = value ?? "";
+
+        // 射线按键在设置文字之后才移动光标。等输入处理完再回显，也覆盖粘贴和光标移动。
+        private void LateUpdate() => RefreshPreview();
+
+        private void RefreshPreview()
+        {
+            if (input == null || preview == null)
+                return;
+            string text = input.text;
+            int caret = input.selectionStringFocusPosition;
+            if (lastText == text && lastCaret == caret)
+                return;
+            lastText = text;
+            lastCaret = caret;
+            const int window = 18;
+            if (text.Length <= window)
+            {
+                preview.text = text;
+                return;
+            }
+
+            // 只截取光标附近的完整文本元素，避免截断代理对和组合字符。
+            var starts = StringInfo.ParseCombiningCharacters(text);
+            if (starts.Length <= window)
+            {
+                preview.text = text;
+                return;
+            }
+            int index = System.Array.BinarySearch(starts, caret);
+            if (index < 0)
+                index = ~index;
+            int first = Mathf.Clamp(index - window / 2, 0, starts.Length - window);
+            int end = first + window;
+            int stop = end == starts.Length ? text.Length : starts[end];
+            preview.text =
+                (first > 0 ? "…" : "")
+                + text.Substring(starts[first], stop - starts[first])
+                + (stop < text.Length ? "…" : "");
         }
 
         public void Close()

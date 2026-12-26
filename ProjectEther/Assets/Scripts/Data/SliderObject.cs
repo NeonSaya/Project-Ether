@@ -42,20 +42,10 @@ namespace OsuVR
         /// </summary>
         public List<Vector2> ControlPoints { get; set; }
 
-        private List<Vector2> _pathPoints;
-
         /// <summary>
         /// 计算后的真实路径点（相对于滑条起点 Position）
         /// </summary>
-        public List<Vector2> PathPoints
-        {
-            get => _pathPoints;
-            set
-            {
-                _pathPoints = value;
-                _endPositionCache = null;
-            }
-        }
+        public List<Vector2> PathPoints { get; set; }
 
         /// <summary>
         /// 滑条总跨数（即 osu! 中的 repeat count，1=单次，2=往返）
@@ -98,26 +88,11 @@ namespace OsuVR
 
         #endregion
 
-        #region 缓存与计算属性
-
-        private Vector2? _endPositionCache;
-
-        /// <summary>
-        /// 获取滑条最终的结束位置（考虑了折返）
-        /// </summary>
-        public override Vector2 EndPosition
-        {
-            get
-            {
-                if (!_endPositionCache.HasValue)
-                {
-                    _endPositionCache = CalculateEndPosition();
-                }
-                return _endPositionCache.Value;
-            }
-        }
-
-        #endregion
+        /// <summary>堆叠会移动起点，尾点必须使用最新位置并考虑折返。</summary>
+        public override Vector2 EndPosition =>
+            SpanCount % 2 == 0 || PathPoints == null || PathPoints.Count == 0
+                ? Position
+                : Position + PathPoints[^1];
 
         #region 构造函数
 
@@ -145,34 +120,6 @@ namespace OsuVR
             if (ControlPoints.Count == 0 || ControlPoints[0] != Vector2.zero)
             {
                 ControlPoints.Insert(0, Vector2.zero);
-            }
-        }
-
-        #endregion
-
-        #region 核心逻辑
-
-        /// <summary>
-        /// 计算滑条结束时的世界坐标（考虑折返）
-        /// </summary>
-        private Vector2 CalculateEndPosition()
-        {
-            // 如果没有路径点，回退到起点
-            if (_pathPoints == null || _pathPoints.Count == 0)
-                return Position;
-
-            // 获取单次路径的终点（相对于 Position）
-            Vector2 pathEnd = _pathPoints[_pathPoints.Count - 1];
-
-            // 偶数次跨越 (A->B->A)，终点在起点
-            if (SpanCount % 2 == 0)
-            {
-                return Position;
-            }
-            // 奇数次跨越 (A->B)，终点在路径末端
-            else
-            {
-                return Position + pathEnd;
             }
         }
 

@@ -852,6 +852,8 @@ namespace OsuVR
                 playButton.interactable = false;
             if (titleText != null)
                 titleText.text = LocalizationManager.GetText("ui_select_beatmap");
+            if (lengthText != null)
+                lengthText.color = MainMenuStyle.Foreground;
             foreach (
                 var text in new[]
                 {
@@ -1047,11 +1049,6 @@ namespace OsuVR
 
             try
             {
-                if (lengthText != null)
-                {
-                    lengthText.text = mapData.GetDisplayLength();
-                }
-
                 if (difficultyText != null)
                 {
                     string diffName = string.IsNullOrEmpty(mapData.Version)
@@ -1097,6 +1094,19 @@ namespace OsuVR
             Color normalColor = Color.white;
             Color increasedColor = new Color(1f, 0.5f, 0.5f);
             Color decreasedColor = new Color(0.5f, 1f, 0.5f);
+
+            // 两项都标记播放速度。加速标红，减速标绿，原速各自恢复默认颜色。
+            float speed = effects.SpeedMultiplier;
+            Color? speedTint =
+                speed > 1f ? increasedColor
+                : speed < 1f ? decreasedColor
+                : null;
+            libraryView?.RefreshBpm(selectedDifficulty, selectedDifficulty.BPM * speed, speedTint);
+            if (lengthText != null)
+            {
+                lengthText.text = BeatmapMetadata.FormatLength(selectedDifficulty.Length / speed);
+                lengthText.color = speedTint ?? MainMenuStyle.Foreground;
+            }
 
             try
             {
