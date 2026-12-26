@@ -20,6 +20,9 @@ namespace OsuVR
         private TMP_InputField search;
         private TextMeshProUGUI count;
         private TextMeshProUGUI metadata;
+        private int bpmStart;
+        private int bpmEnd;
+        private Color32 bpmColor;
         private TextMeshProUGUI emptyMessage;
         private Button all;
         private Button favorites;
@@ -301,6 +304,7 @@ namespace OsuVR
             search.onValueChanged.AddListener(value =>
             {
                 pendingSearch = value;
+                keyboard?.SetResultCount(null);
                 searchDeadline = Time.unscaledTime + 0.12f;
             });
             search.onSelect.AddListener(_ => ShowKeyboard());
@@ -775,6 +779,7 @@ namespace OsuVR
             metadata = SongSelectionStyle.Label(info, "MapMetadata", font, 16);
             SongSelectionStyle.Place(metadata.rectTransform, 24, 112, 702, 32);
             metadata.color = MainMenuStyle.Muted;
+            metadata.OnPreRenderText += TintBpmDigits;
             MenuReveal.Fade(owner.titleText.rectTransform);
             MenuReveal.Fade(owner.artistText.rectTransform, 0.035f);
         }
@@ -1165,15 +1170,47 @@ namespace OsuVR
                 favorite ? MainMenuStyle.RoseSurface : MainMenuStyle.Control,
                 favorite ? MainMenuStyle.Rose : (Color?)null
             );
-            metadata.text =
-                owner.InPlaylist && owner.PlaylistItem >= 0 && map == null
-                    ? LocalizationManager.GetText("ui_playlist_missing")
-                : map == null ? LocalizationManager.GetText("ui_library_pick_hint")
-                : string.Format(
-                    LocalizationManager.GetText("ui_library_metadata"),
-                    string.IsNullOrWhiteSpace(map.Creator) ? "-" : map.Creator,
-                    map.BPM.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)
+            if (map == null)
+            {
+                bpmEnd = 0;
+                metadata.text = LocalizationManager.GetText(
+                    owner.InPlaylist && owner.PlaylistItem >= 0
+                        ? "ui_playlist_missing"
+                        : "ui_library_pick_hint"
                 );
+            }
+        }
+
+        public void RefreshBpm(BeatmapMetadata map, float bpm, Color? tint)
+        {
+            string number = bpm.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+            string line = string.Format(
+                LocalizationManager.GetText("ui_library_metadata"),
+                string.IsNullOrWhiteSpace(map.Creator) ? "-" : map.Creator,
+                number
+            );
+            bpmStart = line.LastIndexOf(number, StringComparison.Ordinal);
+            bpmEnd = tint.HasValue && bpmStart >= 0 ? bpmStart + number.Length : 0;
+            bpmColor = tint ?? metadata.color;
+            metadata.text = line;
+            // 切换难度时数值可能恰好相同，但变速状态已改变。
+            metadata.havePropertiesChanged = true;
+        }
+
+        // 谱师名来自外部谱面，维持纯文本，只改 BPM 数字的顶点色。
+        private void TintBpmDigits(TMP_TextInfo info)
+        {
+            if (bpmEnd == 0)
+                return;
+            for (int i = 0; i < info.characterCount; i++)
+            {
+                var c = info.characterInfo[i];
+                if (!c.isVisible || c.index < bpmStart || c.index >= bpmEnd || c.character == '…')
+                    continue;
+                var colors = info.meshInfo[c.materialReferenceIndex].colors32;
+                for (int corner = 0; corner < 4; corner++)
+                    colors[c.vertexIndex + corner] = bpmColor;
+            }
         }
 
         public void PanelChanged(bool modsOpen)
@@ -1238,6 +1275,7 @@ namespace OsuVR
                 visibleCount,
                 totalCount
             );
+            keyboard?.SetResultCount(pendingSearch == null ? count.text : null);
             clearFilters.gameObject.SetActive(visibleCount > 0 && query.HasFilters);
             resetFilters.gameObject.SetActive(totalCount > 0);
             RefreshEmptyState();

@@ -92,11 +92,11 @@ namespace OsuVR
             curve.tessellationSegments = segments;
         }
 
-        internal static void Pause(VRPauseMenu menu)
+        internal static Image Pause(VRPauseMenu menu)
         {
             var panel = menu.transform.Find("PauseMenu_Container") as RectTransform;
             if (panel == null)
-                return;
+                return null;
 
             if (panel.TryGetComponent<Image>(out var background))
                 background.color = WithAlpha(MainMenuStyle.Surface, 0.94f);
@@ -149,6 +149,7 @@ namespace OsuVR
                 MainMenuStyle.Stroke(clock, 168, 82, 168, 127, MainMenuStyle.DimRule);
                 MenuReveal.Fade(clock, duration: 0.16f);
             }
+            return background;
         }
 
         private static void PauseButton(Button button, Color surface, Color accent)

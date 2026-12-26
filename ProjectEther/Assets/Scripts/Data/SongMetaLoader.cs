@@ -47,9 +47,11 @@ namespace OsuVR
             return Artist;
         }
 
-        public string GetDisplayLength()
+        public string GetDisplayLength() => FormatLength(Length);
+
+        internal static string FormatLength(float milliseconds)
         {
-            int totalSeconds = Mathf.RoundToInt(Length / 1000f);
+            int totalSeconds = Mathf.RoundToInt(milliseconds / 1000f);
             int minutes = totalSeconds / 60;
             int seconds = totalSeconds % 60;
             return $"{minutes}:{seconds:D2}";
