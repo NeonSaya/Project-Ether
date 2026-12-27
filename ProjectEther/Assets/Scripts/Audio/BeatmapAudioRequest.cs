@@ -12,15 +12,18 @@ namespace OsuVR
     {
         private readonly string path;
         private readonly double deadline;
+        private readonly bool typeIsWav;
         private CancellationTokenSource cancellation;
         private UnityWebRequest request;
         private Task<XingFrameCount> preparing;
         private XingFrameCount copy;
         internal string Error { get; private set; }
+        internal bool DecodedEmpty { get; private set; }
 
         internal BeatmapAudioRequest(string path, AudioType type, int timeout = 0)
         {
             this.path = path;
+            typeIsWav = type == AudioType.WAV;
             deadline =
                 timeout > 0 ? Time.realtimeSinceStartupAsDouble + timeout : double.PositiveInfinity;
             Begin(path, type);
@@ -99,6 +102,7 @@ namespace OsuVR
                 Error = "解码后没有可用的音频数据";
                 if (clip == null)
                     return true;
+                DecodedEmpty = typeIsWav;
                 UnityEngine.Object.Destroy(clip);
                 clip = null;
                 if (

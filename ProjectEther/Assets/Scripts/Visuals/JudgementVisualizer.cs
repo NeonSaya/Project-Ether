@@ -49,6 +49,8 @@ namespace OsuVR
         private Transform poolContainer;
         private MaterialPropertyBlock _propBlock;
         private Camera _cachedCamera;
+        private const float LabelFadeSeconds = 0.06f;
+        private readonly List<JudgementItem> activeLabels = new(20);
 
         void Awake()
         {
@@ -356,8 +358,12 @@ namespace OsuVR
                     break;
             }
 
+            // 只处理文字。闪光、音效和计分仍逐次触发，滑条尾叉走独立动画。
+            item.IsGreat = score == 300;
             item.Tmp.text = text;
             item.Tmp.color = mainColor;
+            ResolveOverlap(item, pos);
+            activeLabels.Add(item);
             item.Tmp.gameObject.SetActive(true);
 
             Color flashCol = Color.clear;
@@ -375,6 +381,32 @@ namespace OsuVR
 
             // 把 flashCol 传进协程
             StartCoroutine(AnimateJudgement(item, score == 0, scaleMult, flashCol));
+        }
+
+        private void ResolveOverlap(JudgementItem current, Vector3 position)
+        {
+            // 平面上按 GREAT 展开后的字宽和字高预留空间，两眼共用一次判断。
+            float width = 0.14f * globalScale;
+            float height = 0.032f * globalScale;
+            foreach (var previous in activeLabels)
+            {
+                if (previous.Retiring || (!previous.IsGreat && previous.Tmp.alpha < 0.1f))
+                    continue;
+                var delta = previous.Root.transform.position - position;
+                if (Mathf.Abs(delta.x) >= width || Mathf.Abs(delta.y) >= height)
+                    continue;
+
+                // 非满判提示优先。不同位置的双手判定互不影响。
+                if (previous.IsGreat)
+                    previous.Retiring = true;
+                if (current.IsGreat)
+                {
+                    // 同位置的满判一进一退，已有低判时只保留新一击的闪光。
+                    current.Tmp.alpha = 0f;
+                    if (!previous.IsGreat)
+                        current.Retiring = true;
+                }
+            }
         }
 
         public void ShowTailMiss(Vector3 pos)
@@ -487,11 +519,24 @@ namespace OsuVR
                     item.Root.transform.position = Vector3.Lerp(startPos, endPos, gravityT);
                 }
 
-                if (t > 0.5f)
+                if (item.Retiring)
+                    item.Tmp.alpha = Mathf.MoveTowards(
+                        item.Tmp.alpha,
+                        0f,
+                        Time.deltaTime / LabelFadeSeconds
+                    );
+                else if (t > 0.5f)
                     item.Tmp.alpha = 1f - (t - 0.5f) * 2f;
+                else if (item.IsGreat && item.Tmp.alpha < color300.a)
+                    item.Tmp.alpha = Mathf.MoveTowards(
+                        item.Tmp.alpha,
+                        color300.a,
+                        Time.deltaTime / LabelFadeSeconds
+                    );
 
                 yield return null;
             }
+            activeLabels.Remove(item);
             pool.Release(item);
         }
 
@@ -534,6 +579,8 @@ namespace OsuVR
         {
             public GameObject Root;
             public TextMeshPro Tmp;
+            public bool IsGreat;
+            public bool Retiring;
             public MeshRenderer FlashRenderer;
             public GameObject XRoot;
             public MeshRenderer XRenderer1;
@@ -558,6 +605,8 @@ namespace OsuVR
 
             public void ResetState()
             {
+                IsGreat = false;
+                Retiring = false;
                 Root.transform.localScale = Vector3.one;
 
                 Tmp.alpha = 1f;

@@ -6,9 +6,54 @@ namespace OsuVR.Storyboard.Engine
     /// <summary>把旧式命令映射到 lazer 中相互独立的 transform 属性。</summary>
     public static class SBCommandGroupBuilder
     {
+        // 一次分配最终原生数组。M 和 V 拆成两个属性，未知参数沿用原有的忽略规则。
+        internal static int CountDirect(SBElement e) =>
+            checked(
+                e.FadeCommands.Count
+                + e.MoveCommands.Count * 2
+                + e.MoveXCommands.Count
+                + e.MoveYCommands.Count
+                + e.ScaleCommands.Count
+                + e.ScaleVectorCommands.Count * 2
+                + e.RotateCommands.Count
+                + e.ColorCommands.Count
+                + CountParameters(e.ParameterCommands)
+            );
+
+        internal static int CountDirect(SBLoop loop) =>
+            checked(
+                loop.FadeCommands.Count
+                + loop.MoveCommands.Count * 2
+                + loop.MoveXCommands.Count
+                + loop.MoveYCommands.Count
+                + loop.ScaleCommands.Count
+                + loop.ScaleVectorCommands.Count * 2
+                + loop.RotateCommands.Count
+                + loop.ColorCommands.Count
+                + CountParameters(loop.ParameterCommands)
+            );
+
+        static int CountParameters(List<SBParameterCommand> commands)
+        {
+            int count = 0;
+            foreach (var command in commands)
+                if (ParameterTarget(command.Parameter).HasValue)
+                    count++;
+            return count;
+        }
+
+        static SBCommandTarget? ParameterTarget(string parameter) =>
+            parameter switch
+            {
+                "A" => SBCommandTarget.BlendingMode,
+                "H" => SBCommandTarget.FlipH,
+                "V" => SBCommandTarget.FlipV,
+                _ => null,
+            };
+
         public static SBCommandGroup Build(SBElement element)
         {
-            var group = new SBCommandGroup();
+            var group = new SBCommandGroup(checked(CountDirect(element) + element.Loops.Count));
             AddCommands(
                 group,
                 element.FadeCommands,
@@ -31,7 +76,7 @@ namespace OsuVR.Storyboard.Engine
 
         public static SBCommandGroup BuildLoopInnerGroup(SBLoop loop)
         {
-            var group = new SBCommandGroup();
+            var group = new SBCommandGroup(CountDirect(loop));
             AddCommands(
                 group,
                 loop.FadeCommands,
@@ -152,21 +197,8 @@ namespace OsuVR.Storyboard.Engine
                     );
                     break;
                 case SBParameterCommand c:
-                    SBCommandTarget target;
-                    switch (c.Parameter)
-                    {
-                        case "A":
-                            target = SBCommandTarget.BlendingMode;
-                            break;
-                        case "H":
-                            target = SBCommandTarget.FlipH;
-                            break;
-                        case "V":
-                            target = SBCommandTarget.FlipV;
-                            break;
-                        default:
-                            return;
-                    }
+                    if (ParameterTarget(c.Parameter) is not SBCommandTarget target)
+                        return;
                     group.Commands.Add(
                         new SBBoolCommand(
                             target,

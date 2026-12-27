@@ -89,6 +89,7 @@ namespace OsuVR
 
         // 嵌套物件判定索引
         private int currentNestedIndex = 0;
+        private double earliestNodeTime = double.NegativeInfinity;
 
         // 记录获得了多少个 Tick (用于计算最终分数)
         private int ticksGot = 0;
@@ -506,7 +507,12 @@ namespace OsuVR
             if (_propBlock == null)
                 _propBlock = new MaterialPropertyBlock();
 
-            // 生成逻辑
+            // 长时间卡顿后仍可接续滑条，但不能用本帧手位补中出场前的节点。
+            earliestNodeTime =
+                manager.currentMusicTimeMs > sliderData.StartTime + manager.JudgementWindowMs
+                    ? manager.currentMusicTimeMs
+                    : double.NegativeInfinity;
+
             GenerateSliderPath();
             GenerateMeshes();
 
@@ -955,7 +961,7 @@ namespace OsuVR
             {
                 foreach (var nested in sliderData.NestedHitObjects)
                 {
-                    if (nested.Type == SliderEventType.Tick)
+                    if (nested.Type == SliderEventType.Tick && nested.Time >= earliestNodeTime)
                     {
                         GameObject tickObj = null;
                         try
@@ -1109,6 +1115,8 @@ namespace OsuVR
 
             // 当前处于第几个 span（基于时间）
             double totalDur = sliderData.EndTime - sliderData.StartTime;
+            if (totalDur <= 0)
+                return;
             double spanDur = totalDur / sliderData.RepeatCount;
             double timeSinceStart = currentMusicTimeCache - sliderData.StartTime;
             int currentSpan = Mathf.Clamp(
@@ -1266,8 +1274,10 @@ namespace OsuVR
         /// </summary>
         private Vector3 GetPositionOnPathOptimized(float progress)
         {
-            if (worldPathPoints.Count < 2)
-                return transform.position;
+            if (worldPathPoints.Count == 0)
+                return Vector3.zero;
+            if (worldPathPoints.Count == 1 || totalPathLength <= 0f)
+                return worldPathPoints[0];
 
             progress = Mathf.Clamp01(progress);
             float targetDist = progress * totalPathLength;
@@ -1276,15 +1286,11 @@ namespace OsuVR
             // BinarySearch 如果没找到确切值，返回位补码 ~index，表示如果插入该值应该在的位置
             int index = cumulativeLengths.BinarySearch(targetDist);
 
-            if (index < 0)
-            {
-                index = ~index; // 转换为插入点索引
-            }
+            // 相邻重合点会有相同的累计距离。精确命中时直接返回，避免除以零。
+            if (index >= 0)
+                return worldPathPoints[index];
 
-            // index 是第一个比 targetDist 大的点的索引
-            // 所以目标在线段: (index-1) 到 (index) 之间
-
-            // 边界检查
+            index = ~index;
             if (index <= 0)
                 return worldPathPoints[0];
             if (index >= cumulativeLengths.Count)
@@ -1298,6 +1304,8 @@ namespace OsuVR
 
             // 局部插值
             float segmentLen = distB - distA;
+            if (segmentLen <= 0f)
+                return worldPathPoints[indexB];
             float t = (targetDist - distA) / segmentLen;
 
             return Vector3.Lerp(worldPathPoints[indexA], worldPathPoints[indexB], t);
@@ -1634,6 +1642,9 @@ namespace OsuVR
         {
             StopTrackingAudio();
             StopAllCoroutines();
+            pulseCoroutine = null;
+            if (followBall != null)
+                followBall.transform.localScale = Vector3.one * baseBallScale;
             // 此时父级可能正在激活/停用：禁止 SetParent 或释放任何子对象池。
             // 外部禁用保留资源，下一次 Initialize/显式回池清理；销毁走 OnDestroy。
         }
@@ -1680,10 +1691,17 @@ namespace OsuVR
                 lastEffectiveTrackingHandMask = isRightHand ? 2 : 1;
                 RayHitFeedback.NotifyHit(isRightHand, transform);
 
-                if (isRightHand)
-                    isRightHandTracking = true;
-                else
-                    isLeftHandTracking = true;
+                // 只有 OnRayStay 提供追踪位置，Auto 主动击头不伪造后续跟随。
+                double effectiveOffset = isAutoPlay ? 0 : offset;
+                // 仅对连续悬停跨过早判边界的首帧补偿量化误差。
+                if (
+                    !isAutoPlay
+                    && !double.IsNaN(prevHeadCheckDiff)
+                    && prevHeadCheckDiff < earlyWindow
+                    && (offset - prevHeadCheckDiff) <= 40.0
+                )
+                    effectiveOffset = earlyWindow;
+                int headScore = JudgementConfig.ScoreFromHitOffset(effectiveOffset, hitWindowMs);
 
                 // 2. 视觉与触觉反馈
                 if (followBall)
@@ -1691,7 +1709,7 @@ namespace OsuVR
                     // 射线命中可能晚于本帧位置更新；显示前按本次采样定位，提前命中钳制在起点。
                     followBall.transform.localPosition = GetPositionAtTime(hitTimeMs);
                     followBall.SetActive(true);
-                    StartCoroutine(FollowBallPulse());
+                    PulseFollowBall();
                 }
                 // Head 使用节点索引 0 的音效
                 if (AudioManager.Instance != null)
@@ -1708,50 +1726,24 @@ namespace OsuVR
                     );
                 if (CodeOnlyVFX.Instance != null)
                 {
-                    double absDiff01 = 1.0 - (System.Math.Abs(offset) / hitWindowMs);
-                    int vfxScore = RhythmGameManager.CalculateScoreFromAccuracy(
-                        System.Math.Clamp(absDiff01, 0.0, 1.0)
-                    );
                     CodeOnlyVFX.Instance.PlayHit(
                         transform.position,
                         transform.rotation,
                         this.sliderWidth,
                         currentComboColor,
                         this.nextNotePosition,
-                        vfxScore
+                        headScore
                     );
                 }
                 ticksGot++;
 
-                // 3. 计算动态分数 (300/100/50)
-                // AutoPlay 模式：强制判定时间为 0ms
-                double effectiveOffset = isAutoPlay ? 0 : offset;
-                // 帧量化修正：判定窗口在本帧与上次检查之间开启（玩家早已在半径内悬停）时，
-                // 真实命中时刻即窗口边界，而非本帧采样时间（消除 0~1 帧量化误差）
-                // 两次检查间隔大于 40ms 说明射线中途离开过，无法用上次采样推断，回退到当前采样
-                if (
-                    !isAutoPlay
-                    && !double.IsNaN(prevHeadCheckDiff)
-                    && prevHeadCheckDiff < earlyWindow
-                    && (offset - prevHeadCheckDiff) <= 40.0
-                )
-                    effectiveOffset = earlyWindow;
-                double maxWindow = hitWindowMs;
-                double absDiff = System.Math.Abs(effectiveOffset);
-                double accuracy01 = 1.0 - (absDiff / maxWindow);
-                accuracy01 = System.Math.Clamp(accuracy01, 0.0, 1.0);
-
-                int headScore = RhythmGameManager.CalculateScoreFromAccuracy(accuracy01);
-                if (headScore == 0)
-                    headScore = 50; // 只要接住就给保底 50 分
-
-                // 4. 提交分数
+                // 提交与特效一致的分数
                 if (gameManager != null && gameManager.scoreManager != null)
                 {
                     gameManager.scoreManager.RegisterHit(headScore);
                 }
 
-                // 5. ShowJudgement 调用
+                // 显示本次判定
                 if (JudgementVisualizer.Instance != null)
                 {
                     JudgementVisualizer.Instance.ShowJudgement(
@@ -1851,8 +1843,8 @@ namespace OsuVR
                 // 视觉反馈单独记录当前距离合格的手，不改变命中判定。
                 int hitHandMask = 0;
 
-                // [修改] 使用容错机制判定
-                if (followBall != null)
+                // 出场前的节点沿用下方漏击计数，不触发追踪与尾判容错。
+                if (nestedObject.Time >= earliestNodeTime && followBall != null)
                 {
                     float allowedRadius = (sliderWidth * 0.5f) * followRadiusMultiplier;
                     float minDist = float.MaxValue;
@@ -1920,9 +1912,7 @@ namespace OsuVR
                     switch (nestedObject.Type)
                     {
                         case SliderEventType.Tick:
-                            if (pulseCoroutine != null)
-                                StopCoroutine(pulseCoroutine);
-                            StartCoroutine(FollowBallPulse());
+                            PulseFollowBall();
 
                             for (int i = 0; i < tickVisuals.Count; i++)
                             {
@@ -2090,7 +2080,7 @@ namespace OsuVR
                     // 注册滑条统计结果
                     if (gameManager?.scoreManager != null)
                     {
-                        bool isPerfect = finalAcc > 0.9f;
+                        bool isPerfect = ticksGot == sliderData.NestedHitObjects.Count + 1;
                         bool isOk = finalAcc > 0.5f;
                         gameManager.scoreManager.RegisterSliderResult(isPerfect, isOk);
                     }
@@ -2201,6 +2191,15 @@ namespace OsuVR
             followBallRenderer.SetPropertyBlock(_propBlock);
         }
 
+        private void PulseFollowBall()
+        {
+            if (followBall == null)
+                return;
+            if (pulseCoroutine != null)
+                StopCoroutine(pulseCoroutine);
+            pulseCoroutine = StartCoroutine(FollowBallPulse());
+        }
+
         /// <summary>
         /// 跟随球的呼吸/脉冲效果 (Tick 击中反馈)
         /// </summary>
@@ -2248,6 +2247,12 @@ namespace OsuVR
         {
             double startTime = sliderData.StartTime;
             double duration = sliderData.EndTime - startTime;
+
+            // 瞬时滑条在起拍前停在头部，到拍后由最后一跨决定落点。
+            if (!(duration > 0))
+                return GetPositionOnPathOptimized(
+                    time >= startTime && (sliderData.SpanCount & 1) != 0 ? 1f : 0f
+                );
 
             // 计算总进度 (0.0 ~ 1.0)
             double totalProgress = (time - startTime) / duration;

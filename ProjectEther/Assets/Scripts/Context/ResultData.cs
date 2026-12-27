@@ -59,9 +59,9 @@ namespace OsuVR
         public int ticksHit; // 命中的 Tick 数
 
         public int totalSliders; // 总滑条数
-        public int slidersPerfect; // 完美滑条数 (所有 Tick 都拿到)
-        public int slidersOk; // 良好滑条数 (漏了部分 Tick)
-        public int slidersMiss; // 失败滑条数 (头或尾没打到)
+        public int slidersPerfect; // 头、Tick、折返和尾全部命中
+        public int slidersOk; // 命中过半但未全部命中
+        public int slidersMiss; // 命中不超过一半
 
         // =========================================================
         // 转盘统计

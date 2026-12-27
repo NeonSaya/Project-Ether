@@ -396,6 +396,28 @@ namespace OsuVR
             ComputeScore();
         }
 
+        // 仅用于从未生成且已彻底过期的物件。与 Initialize 的理论分母保持一致，
+        // 头记一次 Miss，尾和中间节点只影响分数与连击，最后统一刷新仪表盘。
+        internal void RegisterExpired(HitObject hitObject)
+        {
+            if (hitObject is SliderObject slider)
+            {
+                _totalHitsPerformed++;
+                _currentMaxBaseScore += 300;
+                _comboEverBroken = true;
+                foreach (var node in slider.NestedHitObjects)
+                {
+                    if (node.Type == SliderEventType.Tail)
+                        continue;
+                    _totalHitsPerformed++;
+                    _currentMaxBaseScore += node.Type == SliderEventType.Tick ? 10 : 30;
+                }
+                RegisterSliderResult(false, false);
+            }
+
+            RegisterMiss(300);
+        }
+
         public void RegisterSliderResult(bool isPerfect, bool isOk)
         {
             if (isPerfect)

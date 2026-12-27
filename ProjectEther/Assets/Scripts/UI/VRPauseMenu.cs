@@ -41,6 +41,8 @@ namespace OsuVR
 
         private Canvas canvas;
         private CanvasGroup canvasGroup;
+        private Image backdrop;
+        private Color pauseColor;
         private bool isPaused = false;
         private bool isCountingDown = false;
         private float countdownTimer = 0f;
@@ -51,7 +53,9 @@ namespace OsuVR
             canvas = GetComponent<Canvas>();
             canvasGroup = GetComponent<CanvasGroup>();
 
-            GameplayUiStyle.Pause(this);
+            backdrop = GameplayUiStyle.Pause(this);
+            if (backdrop != null)
+                pauseColor = backdrop.color;
             AutoAttachLocalizedTexts();
 
             if (canvas.renderMode != RenderMode.WorldSpace)
@@ -271,6 +275,18 @@ namespace OsuVR
 
         void UpdateCountdownDisplay()
         {
+            // 只淡出底板，保留数字、标题和射线热区。每次换数后缓动，余下时间保持稳定。
+            if (backdrop != null)
+            {
+                const float fadeSeconds = 0.35f;
+                var color = pauseColor;
+                color.a =
+                    countdownTimer > 2f ? pauseColor.a
+                    : countdownTimer > 1f
+                        ? Mathf.SmoothStep(pauseColor.a, 0.6f, (2f - countdownTimer) / fadeSeconds)
+                    : Mathf.SmoothStep(0.6f, 0.25f, (1f - countdownTimer) / fadeSeconds);
+                backdrop.color = color;
+            }
             if (countdownText != null)
             {
                 int seconds = Mathf.CeilToInt(countdownTimer);
@@ -294,6 +310,8 @@ namespace OsuVR
 
         void HideCountdown()
         {
+            if (backdrop != null)
+                backdrop.color = pauseColor;
             if (countdownPanel != null)
             {
                 countdownPanel.SetActive(false);

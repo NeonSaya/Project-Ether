@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using System.IO;
 using UnityEngine;
 using UnityEngine.Scripting;
 
@@ -30,6 +31,9 @@ namespace OsuVR
     [Preserve]
     public class SliderObject : HitObject
     {
+        // 每个 Tick 都会借用一个可见对象，折返点还会展开独立的节点音效。
+        internal const int MaxNestedObjects = 4096;
+
         #region 核心属性
 
         /// <summary>
@@ -42,20 +46,10 @@ namespace OsuVR
         /// </summary>
         public List<Vector2> ControlPoints { get; set; }
 
-        private List<Vector2> _pathPoints;
-
         /// <summary>
         /// 计算后的真实路径点（相对于滑条起点 Position）
         /// </summary>
-        public List<Vector2> PathPoints
-        {
-            get => _pathPoints;
-            set
-            {
-                _pathPoints = value;
-                _endPositionCache = null;
-            }
-        }
+        public List<Vector2> PathPoints { get; set; }
 
         /// <summary>
         /// 滑条总跨数（即 osu! 中的 repeat count，1=单次，2=往返）
@@ -98,26 +92,11 @@ namespace OsuVR
 
         #endregion
 
-        #region 缓存与计算属性
-
-        private Vector2? _endPositionCache;
-
-        /// <summary>
-        /// 获取滑条最终的结束位置（考虑了折返）
-        /// </summary>
-        public override Vector2 EndPosition
-        {
-            get
-            {
-                if (!_endPositionCache.HasValue)
-                {
-                    _endPositionCache = CalculateEndPosition();
-                }
-                return _endPositionCache.Value;
-            }
-        }
-
-        #endregion
+        /// <summary>堆叠会移动起点，尾点必须使用最新位置并考虑折返。</summary>
+        public override Vector2 EndPosition =>
+            SpanCount % 2 == 0 || PathPoints == null || PathPoints.Count == 0
+                ? Position
+                : Position + PathPoints[^1];
 
         #region 构造函数
 
@@ -150,34 +129,6 @@ namespace OsuVR
 
         #endregion
 
-        #region 核心逻辑
-
-        /// <summary>
-        /// 计算滑条结束时的世界坐标（考虑折返）
-        /// </summary>
-        private Vector2 CalculateEndPosition()
-        {
-            // 如果没有路径点，回退到起点
-            if (_pathPoints == null || _pathPoints.Count == 0)
-                return Position;
-
-            // 获取单次路径的终点（相对于 Position）
-            Vector2 pathEnd = _pathPoints[_pathPoints.Count - 1];
-
-            // 偶数次跨越 (A->B->A)，终点在起点
-            if (SpanCount % 2 == 0)
-            {
-                return Position;
-            }
-            // 奇数次跨越 (A->B)，终点在路径末端
-            else
-            {
-                return Position + pathEnd;
-            }
-        }
-
-        #endregion
-
         /// <summary>
         /// 更新 Combo 信息 (例如堆叠处理)
         /// </summary>
@@ -192,8 +143,14 @@ namespace OsuVR
         public void CalculateNestedHitObjects(double tickRate, double beatLength)
         {
             NestedHitObjects.Clear();
-            if (tickRate <= 0 || beatLength <= 0 || RepeatCount == 0)
-                return;
+            if (PathPoints == null)
+                throw new System.ArgumentNullException(nameof(PathPoints));
+            if (PathPoints.Count == 0)
+                throw new System.InvalidOperationException("滑条路径不能为空。");
+            if (RepeatCount < 1 || RepeatCount > MaxNestedObjects)
+                throw new InvalidDataException(
+                    $"滑条 {StartTime}ms 的跨度超出 1–{MaxNestedObjects}。"
+                );
 
             // 1. 计算 Tick 间隔
             double tickInterval = beatLength / tickRate;
@@ -201,6 +158,22 @@ namespace OsuVR
             double spanDuration = Duration / RepeatCount;
             // 3. 最小 Tick 距离 (防止 Tick 离头尾太近)
             double minTickDistanceFromEnd = 0.01 * spanDuration;
+            double tickEnd = spanDuration - minTickDistanceFromEnd;
+            if (
+                !double.IsFinite(tickInterval)
+                || tickInterval <= 0
+                || !double.IsFinite(spanDuration)
+                || spanDuration <= 0
+                || !double.IsFinite(EndTime)
+                || EndTime <= StartTime
+            )
+                throw new InvalidDataException($"滑条 {StartTime}ms 的时长或 Tick 间隔无效。");
+
+            // Tick 严格早于 tickEnd，每跨还需一个折返点或尾节点。先估算，防止转为整数时溢出。
+            if (System.Math.Ceiling(tickEnd / tickInterval) * RepeatCount > MaxNestedObjects)
+                throw new InvalidDataException(
+                    $"滑条 {StartTime}ms 的节点数超过 {MaxNestedObjects}。"
+                );
 
             for (int span = 0; span < RepeatCount; span++)
             {
@@ -210,8 +183,13 @@ namespace OsuVR
                 // Ticks 是基于长度生成的，这里简化为基于时间
                 double currentTickTime = tickInterval;
 
-                while (currentTickTime < spanDuration - minTickDistanceFromEnd)
+                while (currentTickTime < tickEnd)
                 {
+                    // 保留逐次累加的原时序，同时防止边界舍入多生成节点。
+                    if (NestedHitObjects.Count >= MaxNestedObjects - (RepeatCount - span))
+                        throw new InvalidDataException(
+                            $"滑条 {StartTime}ms 的节点数超过 {MaxNestedObjects}。"
+                        );
                     double absoluteTime = spanStartTime + currentTickTime;
 
                     NestedHitObjects.Add(
@@ -228,13 +206,8 @@ namespace OsuVR
                 }
 
                 // --- B. 生成 Repeat (折返点) 或 Tail (终点) ---
-                double spanEndTime = spanStartTime + spanDuration;
-
-                // 首跨结束前必须有路径末点，否则由解析器拒绝该滑条。
-                if (PathPoints == null)
-                    throw new System.ArgumentNullException(nameof(PathPoints));
-                if (PathPoints.Count == 0)
-                    throw new System.InvalidOperationException("滑条路径不能为空。");
+                double spanEndTime =
+                    span == RepeatCount - 1 ? EndTime : spanStartTime + spanDuration;
 
                 NestedHitObjects.Add(
                     new SliderNestedObject

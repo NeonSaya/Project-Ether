@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using UnityEngine;
 
 namespace OsuVR
@@ -16,37 +17,113 @@ namespace OsuVR
         public const float CIRCULAR_ARC_TOLERANCE = 0.1f;
         private const float EPSILON = 0.0001f; // 用于浮点数比较的精度
 
+        // 限制单条曲线的临时展开量。超出时交由加载入口报告，不能截断后继续判定。
+        internal const int MaxGeneratedPoints = 131_072;
+        private const long MaxBezierAverages = 2_097_152;
+
+        private static void CheckPointCount(long count)
+        {
+            if (count > MaxGeneratedPoints)
+                throw new InvalidDataException($"滑条展开点数超过 {MaxGeneratedPoints}。");
+        }
+
         /// <summary>
         /// 创建贝塞尔曲线的分段线性逼近
         /// 通过自适应重复细分控制点，直到它们的逼近误差低于给定阈值
         /// </summary>
         /// <param name="controlPoints">曲线的控制点</param>
         /// <returns>表示结果分段线性逼近的点</returns>
-        public static List<Vector2> ApproximatedBezier(List<Vector2> controlPoints)
-        {
-            List<Vector2> output = new List<Vector2>();
-            int count = controlPoints.Count - 1;
+        public static List<Vector2> ApproximatedBezier(List<Vector2> controlPoints) =>
+            BuildBezier(controlPoints, null);
 
-            if (count < 0)
-            {
+        private static List<Vector2> BuildBezier(List<Vector2> controlPoints, SliderBudget budget)
+        {
+            CheckPointCount(controlPoints.Count);
+            var output = new List<Vector2>(controlPoints.Count);
+            if (controlPoints.Count == 0)
                 return output;
+
+            // 旧格式用连续重合的控制点标记转角。末点不能另起一段。
+            int first = 0;
+            long remaining = MaxBezierAverages;
+            for (int i = 1; i < controlPoints.Count - 1; i++)
+            {
+                if (!controlPoints[i].Equals(controlPoints[i - 1]))
+                    continue;
+                AppendBezier(controlPoints, first, i - first, output, ref remaining, budget);
+                first = i;
             }
+            AppendBezier(
+                controlPoints,
+                first,
+                controlPoints.Count - first,
+                output,
+                ref remaining,
+                budget
+            );
+            CheckPointCount(output.Count + 1);
+            output.Add(controlPoints[^1]);
+            return output;
+        }
+
+        // 每段只写起点和中间点，共用的端点由下一段写入一次。
+        private static void AppendBezier(
+            List<Vector2> controlPoints,
+            int first,
+            int length,
+            List<Vector2> output,
+            ref long remaining,
+            SliderBudget budget
+        )
+        {
+            if (length < 2)
+                return;
+            if (length == 2)
+            {
+                CheckPointCount(output.Count + 1);
+                output.Add(controlPoints[first]);
+                return;
+            }
+            int count = length - 1;
+
+            // 每次弹栈都要做一次完整细分，平坦分支内的近似也不例外。
+            long cost = (long)length * count / 2;
+            if (cost > remaining)
+                throw new InvalidDataException(
+                    $"贝塞尔单段有 {length} 个控制点，超出剩余细分预算（每条最多 {MaxBezierAverages} 次向量平均）。"
+                );
 
             // "toFlatten" 包含所有尚未足够近似的曲线
             // 我们使用栈来模拟递归，而没有栈溢出的风险
             Stack<Vector2[]> toFlatten = new Stack<Vector2[]>();
             Stack<Vector2[]> freeBuffers = new Stack<Vector2[]>();
 
-            toFlatten.Push(controlPoints.ToArray());
+            var segment = new Vector2[length];
+            controlPoints.CopyTo(first, segment, 0, length);
+            toFlatten.Push(segment);
             Vector2[] subdivisionBuffer1 = new Vector2[count + 1];
             Vector2[] subdivisionBuffer2 = new Vector2[count * 2 + 1];
 
             while (toFlatten.Count > 0)
             {
+                remaining -= cost;
+                if (remaining < 0)
+                    throw new InvalidDataException(
+                        $"贝塞尔细分超过 {MaxBezierAverages} 次向量平均。"
+                    );
+                if (budget != null)
+                {
+                    budget.BezierAverages += cost;
+                    if (budget.BezierAverages > SliderBudget.MaxMapBezierAverages)
+                        throw new InvalidDataException(
+                            $"全谱贝塞尔细分超过 {SliderBudget.MaxMapBezierAverages} 次向量平均。"
+                        );
+                }
                 Vector2[] parent = toFlatten.Pop();
 
                 if (BezierIsFlatEnough(parent))
                 {
+                    CheckPointCount(output.Count + count);
                     // 如果当前操作的控制点足够"平坦"，我们使用
                     // De Casteljau 算法的扩展来获得由我们的控制点表示的贝塞尔曲线的分段线性逼近
                     BezierApproximate(
@@ -80,9 +157,6 @@ namespace OsuVR
                 toFlatten.Push(rightChild);
                 toFlatten.Push(parent);
             }
-
-            output.Add(controlPoints[count]);
-            return output;
         }
 
         /// <summary>
@@ -92,6 +166,7 @@ namespace OsuVR
         /// <returns>表示结果分段线性逼近的点</returns>
         public static List<Vector2> ApproximatedCatmull(List<Vector2> controlPoints)
         {
+            CheckPointCount((long)(controlPoints.Count - 1) * CATMULL_DETAIL * 2);
             List<Vector2> result = new List<Vector2>();
 
             for (int i = 0; i < controlPoints.Count - 1; i++)
@@ -116,12 +191,18 @@ namespace OsuVR
         /// </summary>
         /// <param name="controlPoints">控制点（应为3个点）</param>
         /// <returns>表示结果分段线性逼近的点</returns>
-        public static List<Vector2> ApproximatedCircularArc(List<Vector2> controlPoints)
+        public static List<Vector2> ApproximatedCircularArc(List<Vector2> controlPoints) =>
+            BuildCircularArc(controlPoints, null);
+
+        private static List<Vector2> BuildCircularArc(
+            List<Vector2> controlPoints,
+            SliderBudget budget
+        )
         {
             if (controlPoints.Count != 3)
             {
                 // 如果不是3个点，退回到贝塞尔曲线逼近
-                return ApproximatedBezier(controlPoints);
+                return BuildBezier(controlPoints, budget);
             }
 
             Vector2 a = controlPoints[0];
@@ -132,7 +213,7 @@ namespace OsuVR
             float cross = (b.y - a.y) * (c.x - a.x) - (b.x - a.x) * (c.y - a.y);
             if (Mathf.Abs(cross) < EPSILON)
             {
-                return ApproximatedBezier(controlPoints);
+                return BuildBezier(controlPoints, budget);
             }
 
             // 参见：https://en.wikipedia.org/wiki/Circumscribed_circle#Cartesian_coordinates_2
@@ -182,13 +263,14 @@ namespace OsuVR
             }
             else
             {
-                amountPoints = Mathf.Max(
-                    2,
-                    (int)
-                        Math.Ceiling(
-                            thetaRange / (2 * Math.Acos(1 - CIRCULAR_ARC_TOLERANCE / radius))
-                        )
+                double required = Math.Ceiling(
+                    thetaRange / (2 * Math.Acos(1 - CIRCULAR_ARC_TOLERANCE / radius))
                 );
+                if (!double.IsFinite(required) || required > MaxGeneratedPoints)
+                    throw new InvalidDataException(
+                        $"圆弧采样点数无效或超过 {MaxGeneratedPoints}。"
+                    );
+                amountPoints = Mathf.Max(2, (int)required);
             }
 
             List<Vector2> output = new List<Vector2>();
@@ -211,6 +293,7 @@ namespace OsuVR
         /// <param name="controlPoints">控制点</param>
         public static List<Vector2> ApproximatedLinear(List<Vector2> controlPoints)
         {
+            CheckPointCount(controlPoints.Count);
             // 线性曲线：直接返回输入点
             return new List<Vector2>(controlPoints);
         }
@@ -224,6 +307,12 @@ namespace OsuVR
         public static List<Vector2> CalculatePoints(
             CurveType curveType,
             List<Vector2> controlPoints
+        ) => BuildPoints(curveType, controlPoints, null);
+
+        private static List<Vector2> BuildPoints(
+            CurveType curveType,
+            List<Vector2> controlPoints,
+            SliderBudget budget
         )
         {
             switch (curveType)
@@ -232,18 +321,52 @@ namespace OsuVR
                     return ApproximatedLinear(controlPoints);
 
                 case CurveType.Bezier:
-                    return ApproximatedBezier(controlPoints);
+                    return BuildBezier(controlPoints, budget);
 
                 case CurveType.Catmull:
                     return ApproximatedCatmull(controlPoints);
 
                 case CurveType.Perfect:
-                    return ApproximatedCircularArc(controlPoints);
+                    return BuildCircularArc(controlPoints, budget);
 
                 default:
                     Debug.LogWarning($"未知的曲线类型: {curveType}，使用线性逼近");
                     return ApproximatedLinear(controlPoints);
             }
+        }
+
+        /// <summary>所有分段拼好后再处理整条滑条的声明长度，保留中间的精确转角。</summary>
+        internal static List<Vector2> CalculateRelativePath(
+            SliderObject slider,
+            double length,
+            SliderBudget budget = null
+        )
+        {
+            var points = BuildPoints(slider.CurveType, slider.ControlPoints, budget);
+            if (points.Count < 2 || !(length > 0) || !double.IsFinite(length))
+                return points;
+
+            double remaining = length;
+            for (int i = 1; i < points.Count; i++)
+            {
+                Vector2 delta = points[i] - points[i - 1];
+                float distance = delta.magnitude;
+                if (distance >= remaining)
+                {
+                    points[i] = points[i - 1] + delta * (float)(remaining / distance);
+                    points.RemoveRange(i + 1, points.Count - i - 1);
+                    return points;
+                }
+                remaining -= distance;
+            }
+
+            // 贝塞尔曲线短于声明长度时沿最后一段延伸，重合尾点没有可延伸的方向。
+            if (slider.CurveType == CurveType.Bezier)
+            {
+                Vector2 direction = (points[^1] - points[^2]).normalized;
+                points[^1] += direction * (float)remaining;
+            }
+            return points;
         }
 
         /// <summary>
@@ -428,6 +551,8 @@ namespace OsuVR
 
             // 计算总长度
             float totalLength = CalculatePathLength(points);
+            if (!float.IsFinite(totalLength) || totalLength <= 0)
+                return points[0];
             float targetLength = totalLength * progress;
 
             // 找到目标点所在的线段
@@ -435,6 +560,8 @@ namespace OsuVR
             for (int i = 0; i < points.Count - 1; i++)
             {
                 float segmentLength = Vector2.Distance(points[i], points[i + 1]);
+                if (segmentLength <= 0)
+                    continue;
 
                 if (accumulatedLength + segmentLength >= targetLength)
                 {
@@ -465,76 +592,16 @@ namespace OsuVR
             if (slider.ControlPoints == null || slider.ControlPoints.Count == 0)
                 return new List<Vector2>();
 
-            // 将控制点转换为相对于滑条起点的坐标
-            List<Vector2> controlPoints = new List<Vector2>();
-            foreach (Vector2 point in slider.ControlPoints)
-            {
-                controlPoints.Add(point);
-            }
-
-            // 计算路径点
-            List<Vector2> pathPoints = SliderPathCalculator.CalculatePoints(
-                slider.CurveType,
-                controlPoints
-            );
-
-            // 如果有指定的像素长度，调整路径
-            float targetLength = pixelLength > 0 ? pixelLength : (float)slider.PixelLength;
-            if (targetLength > 0)
-            {
-                // 计算当前路径长度
-                float currentLength = SliderPathCalculator.CalculatePathLength(pathPoints);
-
-                if (currentLength > 0 && Mathf.Abs(currentLength - targetLength) > 0.01f)
-                {
-                    // 重新采样路径以匹配目标长度
-                    pathPoints = ResamplePathToLength(pathPoints, targetLength);
-                }
-            }
-
-            // 将点转换回世界坐标
-            for (int i = 0; i < pathPoints.Count; i++)
-            {
-                pathPoints[i] = pathPoints[i] + slider.Position;
-            }
-
-            return pathPoints;
-        }
-
-        /// <summary>
-        /// 将路径重新采样到指定长度
-        /// </summary>
-        /// <param name="originalPath">原始路径</param>
-        /// <param name="targetLength">目标长度</param>
-        /// <returns>重新采样后的路径</returns>
-        private static List<Vector2> ResamplePathToLength(
-            List<Vector2> originalPath,
-            float targetLength
-        )
-        {
-            float currentLength = SliderPathCalculator.CalculatePathLength(originalPath);
-
-            // 如果长度很接近，不需要重新采样
-            if (Mathf.Abs(currentLength - targetLength) < 0.01f)
-                return new List<Vector2>(originalPath);
-
-            List<Vector2> resampled = new List<Vector2>();
-
-            // 根据目标长度计算需要的点数（每单位长度至少一个点）
-            int numPoints = Mathf.Max(2, Mathf.CeilToInt(targetLength));
-
-            for (int i = 0; i < numPoints; i++)
-            {
-                float progress = i / (float)(numPoints - 1);
-                float fractionOnOriginalCurve = progress * (targetLength / currentLength);
-                Vector2 point = SliderPathCalculator.FindPointOnPath(
-                    originalPath,
-                    fractionOnOriginalCurve
-                );
-                resampled.Add(point);
-            }
-
-            return resampled;
+            // 复用解析后的相对路径，不按像素重新采样，否则转角可能被跨过。
+            var relative =
+                pixelLength > 0
+                    ? SliderPathCalculator.CalculateRelativePath(slider, pixelLength)
+                    : slider.PathPoints
+                        ?? SliderPathCalculator.CalculateRelativePath(slider, slider.PixelLength);
+            var absolute = new List<Vector2>(relative.Count);
+            foreach (var point in relative)
+                absolute.Add(slider.Position + point);
+            return absolute;
         }
     }
 }

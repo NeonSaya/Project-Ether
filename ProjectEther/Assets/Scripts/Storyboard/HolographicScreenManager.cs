@@ -40,6 +40,8 @@ namespace OsuVR.Storyboard
         Material screenMaterial;
         Texture2D edgeFadeTexture;
         Texture2D backgroundTexture;
+        internal Texture2D LoadedBackground => _hasContent ? backgroundTexture : null;
+        internal string LoadedBackgroundPath { get; private set; }
 
         // --- 中层: 视频 Overlay ---
         GameObject videoOverlayObject;
@@ -153,11 +155,7 @@ namespace OsuVR.Storyboard
             _hasStoryboardTexture = false;
             if (overlayObject != null)
                 overlayObject.SetActive(false);
-            if (backgroundTexture != null)
-            {
-                Destroy(backgroundTexture);
-                backgroundTexture = null;
-            }
+            ReleaseBackground();
 
             // 始终加载背景图 (即使有视频): 作为视频加载失败的回退, 避免纯黑屏
             // ApplyVisibility 仍保证 视频/背景 互斥显示, 不影响正确情况下的渲染
@@ -190,6 +188,7 @@ namespace OsuVR.Storyboard
                 videoOverlayObject.SetActive(false);
             if (overlayObject != null)
                 overlayObject.SetActive(false);
+            ReleaseBackground();
         }
 
         /// <summary>
@@ -332,7 +331,7 @@ namespace OsuVR.Storyboard
         void ApplyVisibility()
         {
             // 背景板关闭：幕布整体隐藏（背景/视频/SB Overlay 全灭），覆盖所有显示分支
-            if (!IsStoryboardEnabled())
+            if (!IsStoryboardEnabled() || GetScreenAlpha() <= 0f)
             {
                 if (screenObject != null)
                     screenObject.SetActive(false);
@@ -720,11 +719,28 @@ namespace OsuVR.Storyboard
         {
             backgroundTexture = StoryboardRenderer.LoadTexture(path);
             if (backgroundTexture != null)
+            {
+                LoadedBackgroundPath = path;
                 screenMaterial.mainTexture = backgroundTexture;
+            }
+        }
+
+        void ReleaseBackground()
+        {
+            if (backgroundTexture == null)
+                return;
+            // 同一原图可同时用作回退背景和 SB 精灵，销毁前先结束借用。
+            StoryboardRenderer.Instance?.DetachBackground(backgroundTexture);
+            if (screenMaterial != null)
+                screenMaterial.mainTexture = null;
+            SBTextureDecoder.Release(backgroundTexture);
+            backgroundTexture = null;
+            LoadedBackgroundPath = null;
         }
 
         void OnDestroy()
         {
+            ReleaseBackground();
             if (screenMaterial != null)
                 Destroy(screenMaterial);
             if (videoOverlayMaterial != null)
@@ -733,8 +749,6 @@ namespace OsuVR.Storyboard
                 Destroy(overlayMaterial);
             if (edgeFadeTexture != null)
                 Destroy(edgeFadeTexture);
-            if (backgroundTexture != null)
-                Destroy(backgroundTexture);
             if (_sharedCurvedMesh != null)
                 Destroy(_sharedCurvedMesh);
             if (Instance == this)

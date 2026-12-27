@@ -1,8 +1,10 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using UnityEngine;
+using Object = UnityEngine.Object;
 
 namespace OsuVR
 {
@@ -221,7 +223,7 @@ namespace OsuVR
                     if (
                         token != Path.GetFileName(token)
                         || token.Contains("\\")
-                        || !token.EndsWith(".osz", System.StringComparison.OrdinalIgnoreCase)
+                        || !token.EndsWith(".osz", StringComparison.OrdinalIgnoreCase)
                     )
                     {
                         errors.Add(LocalizationManager.GetText("ui_import_invalid_filename"));
@@ -229,7 +231,7 @@ namespace OsuVR
                     }
 
                     string name = Path.GetFileNameWithoutExtension(token);
-                    if (string.IsNullOrEmpty(name))
+                    if (!IsFolderName(name))
                     {
                         errors.Add(LocalizationManager.GetText("ui_import_invalid_filename"));
                         continue;
@@ -357,18 +359,12 @@ namespace OsuVR
         //  OSZ 解压
         // ============================================================
 
-        /// <summary>已导入 .osz 的 MD5 记录文件（Songs 目录下，每行一个哈希）。
-        /// 用于内容去重：同一文件改名后再次导入会被跳过。
-        /// 注：记录在本功能上线之前的存量歌曲无哈希可查，改名重导会重复一次，属已知限制。</summary>
-        private static readonly string HashFilePath = Path.Combine(
-            Application.persistentDataPath,
-            "Songs",
-            ".imported.md5"
-        );
-
         public static void ImportNewOszFiles()
         {
-            string[] oszFiles = Directory.GetFiles(SongsDirectory, "*.osz");
+            var oszFiles = Array.FindAll(
+                Directory.GetFiles(SongsDirectory),
+                path => path.EndsWith(".osz", StringComparison.OrdinalIgnoreCase)
+            );
             if (oszFiles.Length == 0)
                 return;
 
@@ -406,112 +402,242 @@ namespace OsuVR
                 );
         }
 
-        /// <summary>
-        /// 安全解压 zip：逐条校验条目路径，拒绝路径穿越（zip-slip）。
-        /// .osz 是不可信的社区内容，恶意条目（../ 或绝对路径）可能写出 Songs 目录之外。
-        /// </summary>
-        private static void ExtractZipSafely(string zipPath, string targetFolder)
+        // 明确标作备份的子目录只随主谱包保存，不参与难度目录选择。
+        private static bool IsBackupFolder(string root, string folder)
         {
-            Directory.CreateDirectory(targetFolder);
-            string fullTarget = Path.GetFullPath(targetFolder);
-            if (!fullTarget.EndsWith(Path.DirectorySeparatorChar.ToString()))
-                fullTarget += Path.DirectorySeparatorChar;
+            if (!folder.StartsWith(root, StringComparison.Ordinal) || folder == root)
+                return false;
+            int end = folder.IndexOf('/', root.Length);
+            if (end < 0)
+                return false;
+            string name = folder.Substring(root.Length, end - root.Length);
+            return name.Equals("backup", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("backups", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("bak", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("autosave", StringComparison.OrdinalIgnoreCase)
+                || name == "备份";
+        }
 
-            using (var archive = ZipFile.OpenRead(zipPath))
+        // 先收集所有难度目录，再选唯一的主目录。保留内部相对路径和 ZIP 中的其他素材。
+        private static List<(ZipArchiveEntry entry, string path)> ReadFiles(ZipArchive archive)
+        {
+            var files = new List<(ZipArchiveEntry entry, string path)>();
+            var mapFolders = new HashSet<string>(StringComparer.Ordinal);
+            string prefix = null;
+            foreach (var entry in archive.Entries)
             {
-                foreach (var entry in archive.Entries)
-                {
-                    string destPath = Path.GetFullPath(
-                        Path.Combine(
-                            fullTarget,
-                            entry.FullName.Replace('/', Path.DirectorySeparatorChar)
-                        )
+                string path = entry.FullName.Replace('\\', '/');
+                while (path.StartsWith("./", StringComparison.Ordinal))
+                    path = path.Substring(2);
+                if (
+                    path.StartsWith("/")
+                    || path.Contains(':')
+                    || Array.IndexOf(path.Split('/'), "..") >= 0
+                )
+                    throw new InvalidDataException(
+                        LocalizationManager.GetText("ui_import_invalid_filename")
                     );
-                    if (!destPath.StartsWith(fullTarget, System.StringComparison.Ordinal))
-                    {
-                        Debug.LogWarning(
-                            $"[Importer] 跳过可疑 zip 条目（路径越界）: {entry.FullName}"
-                        );
-                        continue;
-                    }
+                if (string.IsNullOrEmpty(path) || path.EndsWith("/"))
+                    continue;
+                files.Add((entry, path));
+                // macOS 资源分叉文件也可能以 .osu 结尾，只保留原件，不据此判断多谱包。
+                if (
+                    !path.EndsWith(".osu", StringComparison.OrdinalIgnoreCase)
+                    || path.StartsWith("__MACOSX/", StringComparison.OrdinalIgnoreCase)
+                    || path.IndexOf("/__MACOSX/", StringComparison.OrdinalIgnoreCase) >= 0
+                    || Path.GetFileName(path).StartsWith("._", StringComparison.Ordinal)
+                )
+                    continue;
+                string folder = path.Substring(0, path.LastIndexOf('/') + 1);
+                mapFolders.Add(folder);
+                if (prefix == null || folder.Length < prefix.Length)
+                    prefix = folder;
+            }
 
-                    if (string.IsNullOrEmpty(entry.Name))
-                    {
-                        Directory.CreateDirectory(destPath);
-                        continue;
-                    }
+            if (prefix == null)
+                throw new InvalidDataException(
+                    LocalizationManager.GetText("ui_import_no_standard")
+                );
 
-                    string parentDir = Path.GetDirectoryName(destPath);
-                    if (!string.IsNullOrEmpty(parentDir))
-                        Directory.CreateDirectory(parentDir);
-                    entry.ExtractToFile(destPath, true);
-                }
+            foreach (string folder in mapFolders)
+                if (folder != prefix && !IsBackupFolder(prefix, folder))
+                    throw new InvalidDataException(
+                        LocalizationManager.GetText("ui_import_multiple_folders")
+                    );
+
+            for (int i = 0; i < files.Count; i++)
+            {
+                var (entry, path) = files[i];
+                if (prefix.Length > 0 && path.StartsWith(prefix, StringComparison.Ordinal))
+                    path = path.Substring(prefix.Length);
+                if (Path.IsPathRooted(path))
+                    throw new InvalidDataException(
+                        LocalizationManager.GetText("ui_import_invalid_filename")
+                    );
+                files[i] = (entry, path.Replace('/', Path.DirectorySeparatorChar));
+            }
+            return files;
+        }
+
+        private static void ExtractZipSafely(
+            List<(ZipArchiveEntry entry, string path)> files,
+            string target
+        )
+        {
+            Directory.CreateDirectory(target);
+            string root = Path.GetFullPath(target) + Path.DirectorySeparatorChar;
+            foreach (var (entry, path) in files)
+            {
+                string dest = Path.GetFullPath(Path.Combine(root, path));
+                if (!dest.StartsWith(root, StringComparison.Ordinal))
+                    throw new InvalidDataException(
+                        LocalizationManager.GetText("ui_import_invalid_filename")
+                    );
+                Directory.CreateDirectory(Path.GetDirectoryName(dest));
+                // 展开后同名文件不能相互覆盖。任何失败都只回收本次临时目录。
+                entry.ExtractToFile(dest, false);
             }
         }
 
-        /// <summary>解压单个 .osz；返回是否成功，duplicate 单独标明已存在。</summary>
+        // 历史摘要只用于定位候选。即使目录仍在，里面的曲目也可能已经被移动、替换或修改。
+        private static bool MatchesArchive(
+            string folder,
+            List<(ZipArchiveEntry entry, string path)> files
+        )
+        {
+            if (!Directory.Exists(folder))
+                return false;
+            foreach (var (entry, path) in files)
+            {
+                var existing = new FileInfo(Path.Combine(folder, path));
+                if (!existing.Exists || existing.Length != entry.Length)
+                    return false;
+            }
+            if (!SongMetaLoader.HasDiscoverableDifficulty(folder))
+                return false;
+
+            var left = new byte[32768];
+            var right = new byte[left.Length];
+            foreach (var (entry, path) in files)
+            {
+                using var src = entry.Open();
+                using var dst = File.OpenRead(Path.Combine(folder, path));
+                int count;
+                while ((count = src.Read(left, 0, left.Length)) != 0)
+                {
+                    int offset = 0;
+                    while (offset < count)
+                    {
+                        int n = dst.Read(right, offset, count - offset);
+                        if (n == 0)
+                            return false;
+                        offset += n;
+                    }
+                    if (!left.AsSpan(0, count).SequenceEqual(right.AsSpan(0, count)))
+                        return false;
+                }
+                if (dst.ReadByte() != -1)
+                    return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>仅在已验证曲库有同内容、或新曲目完整移入后才消费归档。</summary>
         private static bool ImportOsz(string oszPath, out bool duplicate, out string error)
         {
             duplicate = false;
             error = null;
-            string fileName = Path.GetFileNameWithoutExtension(oszPath);
-            string targetFolder = Path.Combine(SongsDirectory, fileName);
-            bool createdTarget = false;
+            string staging = null;
             try
             {
-                if (!File.Exists(oszPath) || string.IsNullOrEmpty(fileName))
+                string name = Path.GetFileNameWithoutExtension(oszPath);
+                if (
+                    !IsFolderName(name)
+                    || !oszPath.EndsWith(".osz", StringComparison.OrdinalIgnoreCase)
+                )
+                    throw new InvalidDataException(
+                        LocalizationManager.GetText("ui_import_invalid_filename")
+                    );
+                if (!File.Exists(oszPath))
                     throw new FileNotFoundException(
                         LocalizationManager.GetText("ui_import_file_missing")
                     );
 
-                // 内容去重：同一 .osz 改名后再次导入（MD5 一致）则直接跳过
+                string root = Path.GetDirectoryName(Path.GetFullPath(oszPath));
+                string target = Path.Combine(root, name);
+                string history = Path.Combine(root, ".imported.md5");
                 string hash = ComputeFileMd5(oszPath);
-                var imported = LoadImportedHashes();
-                if (hash != null && imported.Contains(hash))
+                string recorded = FindRecord(history, hash, out bool legacy);
+                string matched = null;
+                using (var archive = ZipFile.OpenRead(oszPath))
                 {
-                    TryDeleteOsz(oszPath, "重复内容");
-                    duplicate = true;
-                    return true;
+                    var files = ReadFiles(archive);
+                    if (recorded != null && MatchesArchive(Path.Combine(root, recorded), files))
+                        matched = recorded;
+                    else if (legacy && recorded == null)
+                    {
+                        // 仅在旧版摘要首次命中时寻找实际目录。确认后补记关联，后续不再遍历。
+                        foreach (string folder in Directory.EnumerateDirectories(root))
+                            if (MatchesArchive(folder, files))
+                            {
+                                matched = Path.GetFileName(folder);
+                                break;
+                            }
+                    }
+                    if (matched == null)
+                    {
+                        if (Directory.Exists(target) || File.Exists(target))
+                            throw new IOException(
+                                LocalizationManager.GetText("ui_import_name_conflict")
+                            );
+
+                        // 同卷预解压，扫描曲库时不会把中间状态当作可玩的谱面。
+                        staging = Path.Combine(root, ".osz-import-" + Guid.NewGuid().ToString("N"));
+                        string unpacked = Path.Combine(staging, "files");
+                        ExtractZipSafely(files, unpacked);
+                        if (!SongMetaLoader.HasDiscoverableDifficulty(unpacked))
+                            throw new InvalidDataException(
+                                LocalizationManager.GetText("ui_import_no_standard")
+                            );
+
+                        Directory.Move(unpacked, target);
+                    }
                 }
 
-                if (Directory.Exists(targetFolder))
-                {
-                    // 重复导入: 目标文件夹已存在，直接清掉 .osz，
-                    // 否则它会一直残留在 Songs 里，导致每次启动都被重复扫描。
-                    // 同名不代表相同内容；未解压的新内容不能记作已导入。
-                    TryDeleteOsz(oszPath, "重复文件名");
-                    duplicate = true;
-                    return true;
-                }
-
-                Debug.Log($"正在解压: {fileName}...");
-                createdTarget = true;
-                ExtractZipSafely(oszPath, targetFolder);
-                File.Delete(oszPath);
-                if (hash != null)
-                    SaveImportedHashes(hash, imported);
-                Debug.Log($"<color=green>导入成功:</color> {fileName}");
+                duplicate = matched != null;
+                if (hash != null && recorded != (matched ?? name))
+                    SaveRecord(history, hash, matched ?? name);
+                TryDeleteOsz(oszPath, duplicate ? "重复内容" : "导入成功");
                 return true;
             }
             catch (System.Exception e)
             {
-                Debug.LogError($"解压失败 {oszPath}: {e.Message}");
                 error = e.Message;
-                // 只清理本次创建的目录，不删除用户原有曲目。
-                if (createdTarget && Directory.Exists(targetFolder))
+                Debug.LogWarning($"[Importer] 未导入 {oszPath}，保留归档：{error}");
+                return false;
+            }
+            finally
+            {
+                if (staging != null && Directory.Exists(staging))
                 {
                     try
                     {
-                        Directory.Delete(targetFolder, true);
+                        Directory.Delete(staging, true);
                     }
-                    catch (System.Exception cleanupError)
+                    catch (System.Exception e)
                     {
-                        Debug.LogWarning($"[Importer] 清理失败目录失败: {cleanupError.Message}");
+                        Debug.LogWarning($"[Importer] 清理临时目录失败：{e.Message}");
                     }
                 }
-                return false;
             }
         }
+
+        private static bool IsFolderName(string name) =>
+            !string.IsNullOrWhiteSpace(name)
+            && name != "."
+            && name != ".."
+            && name.IndexOfAny(new[] { '/', '\\', ':', '\t', '\r', '\n' }) < 0;
 
         private static void TryDeleteOsz(string oszPath, string reason)
         {
@@ -521,7 +647,7 @@ namespace OsuVR
             }
             catch (System.Exception e)
             {
-                Debug.LogWarning($"[Importer] 清理重复的 .osz 失败 ({reason}): {e.Message}");
+                Debug.LogWarning($"[Importer] 清理 .osz 失败 ({reason}): {e.Message}");
             }
         }
 
@@ -544,33 +670,45 @@ namespace OsuVR
             }
         }
 
-        private static HashSet<string> LoadImportedHashes()
+        // 旧记录仅有摘要。新记录追加文件夹名，最后一条有效关联优先，不重写用户既有记录。
+        private static string FindRecord(string history, string hash, out bool legacy)
         {
-            var set = new HashSet<string>();
+            legacy = false;
+            if (hash == null || !File.Exists(history))
+                return null;
+
+            string latest = null;
+            string prefix = hash + "\t";
             try
             {
-                if (File.Exists(HashFilePath))
-                    foreach (var line in File.ReadAllLines(HashFilePath))
-                        if (line.Length == 32)
-                            set.Add(line);
+                foreach (string line in File.ReadLines(history))
+                {
+                    if (line == hash)
+                        legacy = true;
+                    else if (line.StartsWith(prefix, StringComparison.Ordinal))
+                    {
+                        string folder = line.Substring(prefix.Length);
+                        if (IsFolderName(folder))
+                            latest = folder;
+                    }
+                }
             }
             catch (System.Exception e)
             {
-                Debug.LogWarning($"[Importer] 读取导入记录失败: {e.Message}");
+                Debug.LogWarning($"[Importer] 读取导入记录失败：{e.Message}");
             }
-            return set;
+            return latest;
         }
 
-        private static void SaveImportedHashes(string newHash, HashSet<string> imported)
+        private static void SaveRecord(string history, string hash, string name)
         {
             try
             {
-                imported.Add(newHash);
-                File.WriteAllLines(HashFilePath, imported);
+                File.AppendAllText(history, hash + "\t" + name + Environment.NewLine);
             }
             catch (System.Exception e)
             {
-                Debug.LogWarning($"[Importer] 写入导入记录失败: {e.Message}");
+                Debug.LogWarning($"[Importer] 写入导入记录失败：{e.Message}");
             }
         }
     }

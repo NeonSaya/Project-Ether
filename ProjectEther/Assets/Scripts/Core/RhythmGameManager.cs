@@ -29,7 +29,9 @@ namespace OsuVR
 
         [Tooltip("音乐文件（会赋值给musicSource的clip）")]
         public AudioClip musicClip;
+        private const int AudioLoadTimeoutSeconds = 30;
         private BeatmapAudioRequest songRequest;
+        private bool preparingAudio;
 
         [Header("音符预制体")]
         [Tooltip("打击圈预制体")]
@@ -353,8 +355,7 @@ namespace OsuVR
                     || (settings.enableStoryboard && settings.enableStoryboardPlayback)
                 )
                 {
-                    double lastEvent = StoryboardRenderer.Instance?.LatestEventTimeMs ?? 0d;
-                    outroEndMs = System.Math.Max(outroEndMs, lastEvent);
+                    outroEndMs = System.Math.Max(outroEndMs, GetStoryboardOutroEndMs());
                     outroEndMs = System.Math.Max(outroEndMs, fileSamples?.LastEventMs ?? 0d);
                 }
 
@@ -365,6 +366,30 @@ namespace OsuVR
 
             if (currentMusicTimeMs >= outroEndMs + ResultsDelayMs)
                 ShowResults();
+        }
+
+        private double GetStoryboardOutroEndMs()
+        {
+            var renderer = StoryboardRenderer.Instance;
+            if (renderer == null)
+                return 0d;
+
+            double visibleEnd = renderer.LatestEventTimeMs;
+            double declaredEnd = renderer.DeclaredEventTimeMs;
+            if (declaredEnd <= visibleEnd)
+                return visibleEnd;
+
+            // 只有已证明永久透明的尾段才缩短等待。保留原有音乐尾声，不把普通谱或视频延长到歌曲结束。
+            var clip = musicSource != null ? musicSource.clip : musicClip;
+            if (clip == null || clip.frequency <= 0 || clip.samples <= 0)
+                return visibleEnd;
+
+            // 与 UpdateCurrentTime 使用同一谱面时钟。音频样本已经在原曲时间轴上，无需再换算倍速。
+            double audioEnd =
+                clip.samples * 1000d / clip.frequency
+                - universalOffsetMs
+                - INHERENT_AUDIO_LATENCY_MS;
+            return System.Math.Max(visibleEnd, System.Math.Min(declaredEnd, audioEnd));
         }
 
         public bool TryGetOutroSkipTarget(out double targetTimeMs)
@@ -526,7 +551,7 @@ namespace OsuVR
         /// </summary>
         public void StartGame()
         {
-            if (returningAfterLoadFailure)
+            if (returningAfterLoadFailure || preparingAudio)
                 return;
             if (hitObjects == null || hitObjects.Count == 0)
             {
@@ -698,6 +723,7 @@ namespace OsuVR
             // 0. 停止之前的游戏状态
             CancelInvoke(nameof(StartGame));
             StopAllCoroutines();
+            preparingAudio = false;
             songRequest?.Dispose();
             songRequest = null;
             if (isPlaying || isBufferPhase)
@@ -911,6 +937,11 @@ namespace OsuVR
 
                 StartCoroutine(LoadAudioClip(currentBeatmap.General.AudioFilename));
             }
+            catch (InvalidDataException e)
+            {
+                Debug.LogWarning($"[Load] 无法展开滑条: {e.Message}");
+                ReturnToSongSelectionWithToast("ui_slider_invalid");
+            }
             catch (System.Exception e)
             {
                 Debug.LogWarning($"[Load] 谱面加载失败: {e.Message}\n{e.StackTrace}");
@@ -958,6 +989,9 @@ namespace OsuVR
         /// </summary>
         private IEnumerator LoadAudioClip(string audioFileName)
         {
+            preparingAudio = true;
+            // 大小写回退、Xing 临时副本和音效预载共用真实时间上限，不受谱面时钟影响。
+            double deadline = Time.realtimeSinceStartupAsDouble + AudioLoadTimeoutSeconds;
             string beatmapFolder = Path.GetDirectoryName(currentBeatmapPath ?? audioFileName);
             string audioPath = null;
             AudioClip clip = null;
@@ -969,13 +1003,30 @@ namespace OsuVR
             )
             {
                 string audioError;
-                using (songRequest = new BeatmapAudioRequest(candidate, AudioType.UNKNOWN))
+                using (
+                    songRequest = new BeatmapAudioRequest(
+                        candidate,
+                        AudioType.UNKNOWN,
+                        AudioLoadTimeoutSeconds
+                    )
+                )
                 {
                     while (!songRequest.TryFinish(out clip))
+                    {
+                        if (Time.realtimeSinceStartupAsDouble >= deadline)
+                            break;
                         yield return null;
+                    }
                     audioError = songRequest.Error;
                 }
                 songRequest = null;
+                if (Time.realtimeSinceStartupAsDouble >= deadline)
+                {
+                    if (clip != null)
+                        Destroy(clip);
+                    ReturnToSongSelectionWithToast("ui_audio_timeout");
+                    yield break;
+                }
                 if (clip != null)
                 {
                     try
@@ -1043,8 +1094,19 @@ namespace OsuVR
             SettingsManager.Instance?.ApplyMusicVolume(musicSource);
 
             // 外部音效与主音轨并行加载。预约 DSP 起点前保证首个事件已经可用。
-            while (fileSamples != null && fileSamples.IsLoading)
+            var audio = AudioManager.Instance;
+            while (audio != null && audio.FileSamples == fileSamples && audio.LoadingBeatmapSamples)
+            {
+                if (Time.realtimeSinceStartupAsDouble >= deadline)
+                {
+                    audio.UnloadBeatmapSamples();
+                    fileSamples = null;
+                    ReturnToSongSelectionWithToast("ui_audio_timeout");
+                    yield break;
+                }
                 yield return null;
+            }
+            preparingAudio = false;
             Debug.Log($"[Audio] 预热完成: {clip.name} ({clip.length:F1}s)");
 
             StartGame();
@@ -1121,29 +1183,28 @@ namespace OsuVR
                 obj.Position = pos;
 
                 // 2. 翻转滑条控制点
-                if (obj is SliderObject slider && slider.ControlPoints != null)
+                if (obj is SliderObject slider)
                 {
-                    for (int i = 0; i < slider.ControlPoints.Count; i++)
-                    {
-                        Vector2 cp = slider.ControlPoints[i];
-
-                        // 【核心修复】：因为控制点是相对坐标（偏移量）
-                        // 往下偏移变成往上偏移，只需要对 Y 取反，不需要减去 384
-                        cp.y = -cp.y;
-
-                        slider.ControlPoints[i] = cp;
-                    }
+                    // 起点是绝对坐标，控制点和已采样的轨迹都是相对偏移。共享同一列表时只翻一次。
+                    MirrorOffsets(slider.ControlPoints);
+                    if (!ReferenceEquals(slider.PathPoints, slider.ControlPoints))
+                        MirrorOffsets(slider.PathPoints);
                 }
             }
 
-            Debug.Log(
-                $"[Mod] HR Y轴镜像翻转完成，共处理 {hitObjects.Count} 个物件，已修复滑条相对坐标翻转"
-            );
+            static void MirrorOffsets(List<Vector2> points)
+            {
+                if (points == null)
+                    return;
+                for (int i = 0; i < points.Count; i++)
+                {
+                    Vector2 p = points[i];
+                    points[i] = new Vector2(p.x, -p.y);
+                }
+            }
         }
 
-        /// <summary>
-        /// 获取当前应用的 CS (考虑 Mod)
-        /// </summary>
+        /// <summary>获取当前谱面应用 Mod 后的 CS。</summary>
         public float GetCurrentCS()
         {
             if (currentBeatmap == null || currentBeatmap.Difficulty == null)
@@ -1155,9 +1216,9 @@ namespace OsuVR
 
         /// <summary>
         /// OD 绑定的判定窗口（毫秒）：350 - 12.5 × OD（OD Clamp 在 0~10）。
-        /// 同时用作「悬停命中注册窗口」（晚击上限）与「计分宽度」（|timeDiff| → accuracy01 的分母）。
+        /// 用于悬停命中注册和圆圈、滑条头的毫秒误差分档。
         /// 基准 OD8 = 250ms（与历史固定窗口一致）；OD10 = 225ms（收紧但保持宽松不过难）；OD0 = 350ms（放宽但计分 300 档 ±70ms 不至于无挑战）。
-        /// 对应档位：300 = ±0.2W，100 = ±0.4W，50 ≈ ±W（见 CalculateScoreFromAccuracy）。
+        /// 对应档位：300 = ±0.2W，100 = ±0.4W，50 = ±W（见 JudgementConfig.ScoreFromHitOffset）。
         /// 提前窗固定 -13ms（AutoPlay -16ms）不随 OD 变化；速度 Mod（DT/HT）不影响判定窗口。
         /// 公式实现见 JudgementConfig（独立程序集，带单元测试）。
         /// </summary>
@@ -1584,6 +1645,11 @@ namespace OsuVR
                 // Phase 3: SoA 扁平化 + Burst 预计算
                 InitializeNoteData();
             }
+            catch (InvalidDataException e)
+            {
+                Debug.LogWarning($"[Load] 无法展开滑条: {e.Message}");
+                ReturnToSongSelectionWithToast("ui_slider_invalid");
+            }
             catch (System.Exception e)
             {
                 Debug.LogError($"解析失败: {e.Message}\n{e.StackTrace}");
@@ -1675,32 +1741,7 @@ namespace OsuVR
                 && _noteSpawnTimes.IsCreated
                 && _noteSpawnTimes.Length == hitObjects.Count;
 
-            // 1. 过期音符处理 (从 cursor 线性扫描, 实际极少触发)
-            while (nextNoteIndex < hitObjects.Count)
-            {
-                double startTime = useSoA
-                    ? _noteStartTimes[nextNoteIndex]
-                    : hitObjects[nextNoteIndex].StartTime;
-                if (currentTime > startTime + JudgementWindowMs)
-                {
-#if UNITY_EDITOR
-                    Debug.LogWarning(
-                        $"[Manager] 丢弃过期音符: {startTime}ms (当前: {currentTime:F0})"
-                    );
-#endif
-                    if (scoreManager != null)
-                        scoreManager.RegisterMiss(300);
-                    nextNoteIndex++;
-                    spawnedNotes++;
-                }
-                else
-                    break;
-            }
-
-            if (nextNoteIndex >= hitObjects.Count)
-                return;
-
-            // 2. Binary Search: 在 _noteSpawnTimes 中 O(log N) 定位上界
+            // 先找生成上界，再统一处理区间内的过期和有效物件，避免长物件挡住后续漏判。
             int upperBound;
             if (useSoA)
             {
@@ -1736,17 +1777,22 @@ namespace OsuVR
             {
                 HitObject hitObject = hitObjects[nextNoteIndex];
 
-                // 安全检查: 过期音符已在步骤1处理, 跳过
-                if (currentTime > hitObject.StartTime + JudgementWindowMs)
+                double startTime = useSoA ? _noteStartTimes[nextNoteIndex] : hitObject.StartTime;
+                // 起点窗口已过时，尚未结束的滑条和转盘仍需进入正常游玩流程。
+                if (
+                    currentTime > startTime + JudgementWindowMs
+                    && currentTime
+                        > (hitObject is SliderObject slider ? slider.EndTime : hitObject.EndTime)
+                )
                 {
-                    nextNoteIndex++;
-                    continue;
+                    if (scoreManager != null)
+                        scoreManager.RegisterExpired(hitObject);
                 }
-
-                int safeRenderIndex = nextNoteIndex - currentRenderBaseline;
-
-                // Phase 3: 使用缓存世界坐标, 运行时零 MapToWorld 计算
-                SpawnNoteByType(hitObject, safeRenderIndex, nextNoteIndex);
+                else
+                {
+                    int safeRenderIndex = nextNoteIndex - currentRenderBaseline;
+                    SpawnNoteByType(hitObject, safeRenderIndex, nextNoteIndex);
+                }
 
                 nextNoteIndex++;
                 spawnedNotes++;
@@ -1994,25 +2040,11 @@ namespace OsuVR
 
                 if (scoreManager != null)
                 {
-                    // 将毫秒误差转换为 0-1 的准确率
-                    // 1.0 = 完美 (0ms误差), 0.0 = 极限 (判定窗口边缘，随 OD 变化)
-                    double maxWindow = JudgementWindowMs; // 与 NoteController 的命中注册窗口一致 (OD 绑定)
-                    double absDiff = System.Math.Abs(timeDiff);
-
-                    // 计算公式：1 - (误差 / 最大宽容度)
-                    double accuracy01 = 1.0 - (absDiff / maxWindow);
-
-                    // 钳制范围，防止负数
-                    accuracy01 = System.Math.Clamp(accuracy01, 0.0, 1.0);
-
-                    // 特殊情况：如果是滑条或转盘，它们传进来的本身就是百分比 (0~1 或 状态码)，直接信任
-                    if (hitObject is SliderObject || hitObject is SpinnerObject)
-                    {
-                        accuracy01 = timeDiff;
-                    }
-
-                    // 现在传入的是正确的 0~1 值，可以正确计分了
-                    int scoreValue = CalculateScoreFromAccuracy(accuracy01);
+                    // 圆圈传入毫秒误差，滑条和转盘传入完成度。
+                    int scoreValue =
+                        hitObject is SliderObject || hitObject is SpinnerObject
+                            ? CalculateScoreFromAccuracy(timeDiff)
+                            : JudgementConfig.ScoreFromHitOffset(timeDiff, JudgementWindowMs);
                     if (registerHit)
                         scoreManager.RegisterHit(scoreValue);
 
@@ -2041,7 +2073,11 @@ namespace OsuVR
                     }
                 }
 #if UNITY_EDITOR
-                Debug.Log($"击打音符: 误差={timeDiff:F1}ms, 转换后Acc={timeDiff:F2}");
+                Debug.Log(
+                    hitObject is HitCircle
+                        ? $"圆圈误差: {timeDiff:F1}ms"
+                        : $"长物件完成度: {timeDiff:F2}"
+                );
 #endif
             }
         }
@@ -2078,7 +2114,7 @@ namespace OsuVR
         }
 
         /// <summary>
-        /// accuracy01 (1.0=完美重合, 0.0=判定边缘) → 分数档位 300/100/50/0。
+        /// 滑条或转盘完成度（1.0 为完美，0.0 为未完成）转为 300/100/50/0。
         /// 实现见 JudgementConfig.ScoreFromAccuracy（独立程序集，带单元测试）。
         /// </summary>
         public static int CalculateScoreFromAccuracy(double accuracy01) =>

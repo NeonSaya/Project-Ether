@@ -13,19 +13,8 @@ using UnityEngine.Video;
 namespace OsuVR.Storyboard
 {
     /// <summary>
-    /// 纯 GPU 实例化 Storyboard 渲染器 (多线程版)
-    ///
-    /// 架构:
-    ///   - Update(): 推进引擎 → 收集精灵到 NativeArray → Schedule BuildInstanceJob
-    ///   - LateUpdate(): Complete Job → ComputeBuffer.SetData(NativeArray) → GPU 提交
-    ///   - 零 GC 运行时: 所有 NativeArray 使用 Allocator.Persistent 预分配
-    ///   - GPU 剔除法: 不可见精灵 Scale→zero, 由 Vertex Shader 瞬间剔除
-    ///   - CommandBuffer 按原图层/声明顺序提交，独立原尺寸纹理与统一实例缓冲
-    ///
-    /// 视频渲染:
-    ///   - VideoPlayer 直接输出到独立 RenderTexture (VideoRenderMode.RenderTexture)
-    ///   - 视频 RT 由 HolographicScreenManager 的视频 Overlay 层独立显示
-    ///   - 视频和 SB 完全解耦, 不经过 Graphics.DrawMesh
+    /// 更新时按谱面时钟求值，在 LateUpdate 将可见实例按声明顺序提交。
+    /// 背景或视频先作底图，整张合成结果再交给幕布和动态舞台。
     /// </summary>
     [DefaultExecutionOrder(1000)]
     public class StoryboardRenderer : MonoBehaviour
@@ -40,8 +29,6 @@ namespace OsuVR.Storyboard
 
         // ---- 隔离坐标 ----
         static readonly Vector3 IsolatedPosition = new Vector3(0, -1000f, 0);
-
-        // ---- 图层 ----
 
         // ---- GPU 实例化参数 ----
         const int InitialInstanceCapacity = 8192;
@@ -60,13 +47,13 @@ namespace OsuVR.Storyboard
         {
             public Matrix4x4 objectToWorld; // 64 字节
             public Vector4 color; // 16 字节
-            public Vector4 params0; // 16 字节 (x=texIndex, y=blendMode, z=flipH, w=flipV)
+            public Vector4 params0; // 原纹理索引、混合方式、数组层、批次纹理键
         } // 合计: 96 字节
 
         // SpriteInputData 已移至 SBFlatData.cs (OsuVR.Storyboard.Engine 命名空间)
 
         // =========================================================
-        //  Burst Job: 并行矩阵计算 + GPU 剔除
+        //  Burst Job: 并行矩阵计算和视口剔除
         // =========================================================
 
         [BurstCompile]
@@ -79,7 +66,7 @@ namespace OsuVR.Storyboard
             public NativeArray<float2> OriginOffsets;
 
             [ReadOnly]
-            public NativeArray<int2> TextureDimensions;
+            public NativeArray<int4> TextureDimensions;
 
             [WriteOnly]
             public NativeArray<SpriteInstanceData> Output;
@@ -88,6 +75,7 @@ namespace OsuVR.Storyboard
                 CanvasH;
             public float IsolatedY;
             public int InputCount;
+            public float HalfWidth;
 
             public void Execute(int i)
             {
@@ -99,7 +87,6 @@ namespace OsuVR.Storyboard
 
                 var input = Inputs[i];
 
-                // GPU 剔除法: 不可见精灵 Scale→zero, Vertex Shader 瞬间剔除
                 // 与 lazer/stable 的旧版行为一致: alpha 大于 1 时回绕取余,
                 // SB 作者会利用这一点刻意做出闪烁效果。
                 float alpha = input.Alpha;
@@ -115,15 +102,14 @@ namespace OsuVR.Storyboard
                 float x = input.X - CanvasW * 0.5f;
                 float y = -(input.Y - CanvasH * 0.5f) + IsolatedY;
 
-                int texWidth = input.TexWidth;
-                int texHeight = input.TexHeight;
-                if ((uint)input.TexIndex < (uint)TextureDimensions.Length)
+                if ((uint)input.TexIndex >= (uint)TextureDimensions.Length)
                 {
-                    texWidth = TextureDimensions[input.TexIndex].x;
-                    texHeight = TextureDimensions[input.TexIndex].y;
+                    Output[i] = default;
+                    return;
                 }
-                float scaleX = texWidth * input.ScaleX * (input.FlipH != 0 ? -1f : 1f);
-                float scaleY = texHeight * input.ScaleY * (input.FlipV != 0 ? -1f : 1f);
+                var texture = TextureDimensions[input.TexIndex];
+                float scaleX = texture.x * input.ScaleX * (input.FlipH != 0 ? -1f : 1f);
+                float scaleY = texture.y * input.ScaleY * (input.FlipV != 0 ? -1f : 1f);
 
                 int originIdx = input.OriginIndex;
                 if ((uint)originIdx >= (uint)OriginOffsets.Length)
@@ -162,18 +148,95 @@ namespace OsuVR.Storyboard
 
                 m.m23 = SBQuadZ;
 
+                // 旋转、翻转和锚点均已计入矩阵。仅排除完全在视口外的矩形，保留边界余量。
+                if (
+                    scaleX == 0f
+                    || scaleY == 0f
+                    || math.abs(m.m03) > HalfWidth + .5f * (math.abs(m.m00) + math.abs(m.m01)) + 1f
+                    || math.abs(m.m13)
+                        > CanvasH * .5f + .5f * (math.abs(m.m10) + math.abs(m.m11)) + 1f
+                )
+                {
+                    Output[i] = default;
+                    return;
+                }
+
                 Output[i] = new SpriteInstanceData
                 {
                     objectToWorld = m,
                     color = new float4(input.R, input.G, input.B, alpha),
-                    params0 = new float4(input.TexIndex, input.Additive != 0 ? 1f : 0f, 0f, 0f),
+                    params0 = new float4(
+                        input.TexIndex,
+                        input.Additive != 0 ? 1f : 0f,
+                        texture.w,
+                        texture.z
+                    ),
                 };
             }
         }
 
-        // =========================================================
-        //  运行时对象
-        // =========================================================
+        // 只在已完成矩阵构建的数组内向前压紧，不按纹理重排。透明空位不再打断相邻批次。
+        [BurstCompile]
+        struct PrepareDrawsJob : IJob
+        {
+            public NativeArray<SpriteInstanceData> Instances;
+
+            [ReadOnly]
+            public NativeArray<byte> Opaque;
+
+            [WriteOnly]
+            public NativeArray<int4> Ranges;
+
+            [WriteOnly]
+            public NativeArray<int3> Summary;
+            public int Count;
+            public float HalfWidth;
+
+            public void Execute()
+            {
+                int write = 0,
+                    ranges = 0,
+                    covered = 0;
+                int4 run = default;
+                for (int i = 0; i < Count; i++)
+                {
+                    var q = Instances[i];
+                    if (!(q.color.w > 0))
+                        continue;
+                    int key = (int)q.params0.w;
+                    int blend = q.params0.y > .5f ? 1 : 0;
+                    // 只信任逐像素确认过的不透明贴图。半透明、旋转及加色层仍按原序混合。
+                    if (blend == 0 && q.color.w == 1f && Opaque[(int)q.params0.x] != 0)
+                    {
+                        var m = q.objectToWorld;
+                        if (
+                            m.m01 == 0
+                            && m.m10 == 0
+                            && math.abs(m.m00) * .5f - math.abs(m.m03) >= HalfWidth
+                            && math.abs(m.m11) * .5f - math.abs(m.m13) >= CanvasHeight * .5f
+                        )
+                        {
+                            covered = 1;
+                            write = ranges = 0;
+                            run = default;
+                        }
+                    }
+                    if (run.y == 0 || key != run.z || blend != run.w)
+                    {
+                        if (run.y != 0)
+                            Ranges[ranges++] = run;
+                        run = new int4(write, 0, key, blend);
+                    }
+                    if (write != i)
+                        Instances[write] = q;
+                    run.y++;
+                    write++;
+                }
+                if (run.y != 0)
+                    Ranges[ranges++] = run;
+                Summary[0] = new int3(write, ranges, covered);
+            }
+        }
 
         Camera renderCamera;
         RenderTexture renderTexture;
@@ -226,6 +289,11 @@ namespace OsuVR.Storyboard
 
         // ---- 原尺寸纹理 ----
         readonly List<Texture2D> storyboardTextures = new List<Texture2D>();
+        readonly SBSpriteBatches textureBatches = new SBSpriteBatches();
+        SBTextureStream textureStream;
+        Texture2D borrowedBackground;
+        bool[] opaque;
+        int opacityRevision;
         Dictionary<string, int> textureIndexMap;
         Vector2Int[] textureDimensions;
         bool isWidescreen;
@@ -242,6 +310,15 @@ namespace OsuVR.Storyboard
         bool isRendering;
 
         internal double LatestEventTimeMs { get; private set; }
+        internal double DeclaredEventTimeMs { get; private set; }
+        bool canStopRendering;
+
+        // 时钟相同且没有新触发、视频帧、换源或跳转时，保留已合成的 RT。
+        bool framePending;
+        double frameTime;
+        double presentedTime = double.NaN;
+        float VisibleHalfWidth =>
+            isWidescreen ? CanvasHeight * .5f * RT_Width / RT_Height : CanvasWidth * .5f;
 
         // ---- Origin 偏移缓存 ----
         static readonly Vector2[] OriginOffsets = new Vector2[]
@@ -265,7 +342,10 @@ namespace OsuVR.Storyboard
         NativeArray<SpriteInputData> _jobInputs;
         NativeArray<SpriteInstanceData> _jobOutput;
         NativeArray<float2> _jobOriginOffsets;
-        NativeArray<int2> _jobTextureDimensions;
+        NativeArray<int4> _jobTextureDimensions;
+        NativeArray<byte> _jobOpaque;
+        NativeArray<int4> drawRanges;
+        NativeArray<int3> drawSummary;
         int _jobActiveCount;
         bool _jobScheduled;
         JobHandle _jobHandle;
@@ -273,6 +353,9 @@ namespace OsuVR.Storyboard
         MaterialPropertyBlock drawProperties;
         static readonly int MainTexId = Shader.PropertyToID("_MainTex");
         static readonly int InstanceOffsetId = Shader.PropertyToID("_InstanceOffset");
+        static readonly int TextureArrayId = Shader.PropertyToID("_SBTextureArray");
+        static readonly int TexelSizeId = Shader.PropertyToID("_MainTex_TexelSize");
+        static readonly int ViewProjectionId = Shader.PropertyToID("_StoryboardVP");
 
         // =========================================================
         //  生命周期
@@ -299,9 +382,6 @@ namespace OsuVR.Storyboard
             if (Application.isPlaying)
                 DontDestroyOnLoad(gameObject);
 
-            // GPU 缓冲区
-            instanceCapacity = InitialInstanceCapacity;
-            instanceBuffer = new ComputeBuffer(instanceCapacity, InstanceDataStride);
             drawProperties = new MaterialPropertyBlock();
             drawCommands = new CommandBuffer { name = "Storyboard ordered composition" };
 
@@ -311,12 +391,7 @@ namespace OsuVR.Storyboard
 
         void InitializeJobSystem()
         {
-            _jobInputs = new NativeArray<SpriteInputData>(instanceCapacity, Allocator.Persistent);
-            _jobOutput = new NativeArray<SpriteInstanceData>(
-                instanceCapacity,
-                Allocator.Persistent
-            );
-            _jobTextureDimensions = new NativeArray<int2>(0, Allocator.Persistent);
+            drawSummary = new NativeArray<int3>(1, Allocator.Persistent);
 
             // Origin offsets: 静态只读, Persistent
             _jobOriginOffsets = new NativeArray<float2>(OriginOffsets.Length, Allocator.Persistent);
@@ -328,20 +403,12 @@ namespace OsuVR.Storyboard
 
         void DisposeJobSystem()
         {
-            if (_jobScheduled)
-            {
-                _jobHandle.Complete();
-                _jobScheduled = false;
-            }
-
-            if (_jobInputs.IsCreated)
-                _jobInputs.Dispose();
-            if (_jobOutput.IsCreated)
-                _jobOutput.Dispose();
+            CompleteJobs();
+            ReleaseInstanceBuffers();
             if (_jobOriginOffsets.IsCreated)
                 _jobOriginOffsets.Dispose();
-            if (_jobTextureDimensions.IsCreated)
-                _jobTextureDimensions.Dispose();
+            if (drawSummary.IsCreated)
+                drawSummary.Dispose();
         }
 
         // =========================================================
@@ -380,8 +447,6 @@ namespace OsuVR.Storyboard
 
                 BuildTextures(storyboard, beatmapFolder);
                 SBDebugLog.Mem("纹理加载完成");
-                UpdateNativeTextureDimensions();
-
                 EnsureSBMaterial();
 
                 // DOD 管线: 扁平化所有 SB 数据到 NativeArray
@@ -390,23 +455,17 @@ namespace OsuVR.Storyboard
                     textureIndexMap,
                     textureDimensions
                 );
-                // 复用已展开循环的时间轴。只在加载时计算一次，不在判定帧遍历精灵。
-                for (int i = 0; i < _flatTimeline.SpriteCount; i++)
-                {
-                    var sprite = _flatTimeline.Sprites[i];
-                    // 静态纹理缺失或动画没有一帧能解码时，没有可供观看的尾奏。
-                    if (
-                        sprite.TexWidth > 0
-                        && sprite.TexHeight > 0
-                        && sprite.EndTime > LatestEventTimeMs
-                        && !double.IsInfinity(sprite.EndTime)
-                    )
-                        LatestEventTimeMs = sprite.EndTime;
-                }
+                var lifetime = SBVisualLifetime.Analyze(storyboard, _flatTimeline, textureStream);
+                LatestEventTimeMs = lifetime.LastVisibleMs;
+                DeclaredEventTimeMs = lifetime.DeclaredEndMs;
+                canStopRendering = lifetime.CanStopRendering;
+                _flatTimeline.InitializeFrameIndex(lifetime.EndTimes);
+                textureStream?.InitializeForPlayback(_flatTimeline, lifetime.EndTimes);
+                UpdateNativeTextureDimensions();
                 triggerRuntime = new SBTriggerRuntime(storyboard);
                 SBDebugLog.Mem($"DOD 扁平化完成: {_flatTimeline.SpriteCount} sprites");
 
-                EnsureInstanceCapacity(_flatTimeline.SpriteCount);
+                EnsureInstanceCapacity(_flatTimeline.PeakSpriteCount);
 
                 isRendering = true;
 
@@ -424,6 +483,11 @@ namespace OsuVR.Storyboard
                 SBDebugLog.Log(
                     $"[SBRenderer] 加载完成: {storyboard.TotalElementCount} 元素, {storyboardTextures.Count} 纹理"
                 );
+            }
+            catch
+            {
+                UnloadStoryboard();
+                throw;
             }
             finally
             {
@@ -470,13 +534,10 @@ namespace OsuVR.Storyboard
         {
             isRendering = false;
             LatestEventTimeMs = 0d;
+            DeclaredEventTimeMs = 0d;
+            canStopRendering = false;
 
-            // 确保 Job 完成
-            if (_jobScheduled)
-            {
-                _jobHandle.Complete();
-                _jobScheduled = false;
-            }
+            DiscardFrame();
 
             // 释放 DOD 扁平化数据
             if (_flatTimeline.Sprites.IsCreated)
@@ -487,13 +548,26 @@ namespace OsuVR.Storyboard
             pendingTriggers.Clear();
             _jobActiveCount = 0;
             drawCommands?.Clear();
+            drawProperties?.Clear();
             ClearRenderTexture();
+            if (instanceCapacity > InitialInstanceCapacity)
+                ReleaseInstanceBuffers();
 
+            textureStream?.Dispose();
+            textureStream = null;
+            textureBatches.Dispose();
             foreach (var texture in storyboardTextures)
-                if (texture != null)
+                if (texture != null && !ReferenceEquals(texture, borrowedBackground))
                     ReleaseObject(texture);
             storyboardTextures.Clear();
+            borrowedBackground = null;
+            opaque = null;
+            textureDimensions = null;
             textureIndexMap?.Clear();
+            if (_jobTextureDimensions.IsCreated)
+                _jobTextureDimensions.Dispose();
+            if (_jobOpaque.IsCreated)
+                _jobOpaque.Dispose();
 
             if (storyboardMaterial != null)
             {
@@ -536,12 +610,11 @@ namespace OsuVR.Storyboard
 
         public void ResetForRetry()
         {
-            if (_jobScheduled)
-            {
-                _jobHandle.Complete();
-                _jobScheduled = false;
-            }
-
+            DiscardFrame();
+            if (ShouldPresent())
+                textureStream?.Seek(0d);
+            else
+                textureStream?.Suspend();
             pendingTriggers.Clear();
             SBTriggerRuntime.ClearHistory(ref _flatTimeline);
             _jobActiveCount = 0;
@@ -576,13 +649,18 @@ namespace OsuVR.Storyboard
         {
             if (!isRendering)
                 return;
+            DiscardFrame();
+            if (ShouldPresent())
+                textureStream?.Seek(musicTimeMs);
+            else
+                textureStream?.Suspend();
             _lastMusicTimeMs = -1;
             _musicFrozenTimer = 0f;
             _videoSeekPending = true;
             if (hasVideo && videoPlayer != null && videoPlayer.isPrepared)
                 SyncVideoTime(musicTimeMs);
             ProcessPendingTriggers();
-            if (renderCamera != null)
+            if (renderCamera != null && ShouldPresent())
                 ScheduleStoryboardFrame(musicTimeMs);
         }
 
@@ -596,11 +674,7 @@ namespace OsuVR.Storyboard
         {
             if (pendingTriggers.Count == 0 || triggerRuntime == null)
                 return;
-            if (_jobScheduled)
-            {
-                _jobHandle.Complete();
-                _jobScheduled = false;
-            }
+            DiscardFrame();
 
             for (int i = 0; i < pendingTriggers.Count; i++)
             {
@@ -679,137 +753,231 @@ namespace OsuVR.Storyboard
 
         public void SetUnderlay(Texture texture, bool encoded)
         {
+            if (texture != underlayTexture || encoded != underlayEncoded)
+                presentedTime = double.NaN;
             underlayTexture = texture;
             underlayEncoded = encoded;
+        }
+
+        internal void DetachBackground(Texture2D background)
+        {
+            if (ReferenceEquals(borrowedBackground, background))
+                UnloadStoryboard();
+            else if (ReferenceEquals(underlayTexture, background))
+                SetUnderlay(null, false);
         }
 
         public RenderTexture GetRenderTexture() => renderTexture;
 
         public RenderTexture GetVideoRenderTexture() => videoRT;
 
-        // =========================================================
-        //  Update: 引擎推进 + 精灵收集 + Schedule Job
-        //  (约束 1: 拉开调度间距, Update 极早阶段 Schedule)
-        // =========================================================
+        void CompleteJobs()
+        {
+            if (!_jobScheduled)
+                return;
+            _jobHandle.Complete();
+            _jobScheduled = false;
+        }
+
+        void DiscardFrame()
+        {
+            CompleteJobs();
+            framePending = false;
+            presentedTime = double.NaN;
+        }
+
+        static bool ShouldPresent()
+        {
+            var settings = SettingsManager.Instance?.Settings;
+            return settings == null
+                || (
+                    settings.enableStoryboard
+                    && settings.enableStoryboardPlayback
+                    && settings.storyboardScreenAlpha > 0f
+                );
+        }
 
         void Update()
         {
+            // 只有 Fail 图层时没有精灵，仍需合成底图及视频失败后的回退画面。
             if (!isRendering)
                 return;
-            if (_flatTimeline.SpriteCount == 0 && !hasVideo)
-                return;
-
             double musicTime = GetCurrentMusicTime();
+            // 暂停、隐藏时仍处理触发与视频时钟，恢复显示时不能丢失历史或沿用旧画面。
             ProcessPendingTriggers();
-
-            // 1. 视频: 时间同步 (VideoPlayer 直接解码到 videoRT)
             if (hasVideo && videoPlayer != null && videoPlayer.isPrepared)
                 SyncVideoTime(musicTime);
-
-            // 2. 以下需要 renderCamera (SB 渲染)
-            if (renderCamera == null)
+            if (renderCamera == null || storyboardMaterial == null)
                 return;
+            if (!ShouldPresent())
+            {
+                DiscardFrame();
+                textureStream?.Suspend();
+                return;
+            }
 
+            if (framePending && musicTime == frameTime)
+                return;
+            if (
+                !framePending
+                && !hasVideo
+                && !(underlayTexture is RenderTexture)
+                && renderTexture.IsCreated()
+                && (rasterSurface == null || rasterSurface.IsCreated())
+                && (
+                    musicTime == presentedTime
+                    || (
+                        canStopRendering
+                        && musicTime >= LatestEventTimeMs
+                        && presentedTime >= LatestEventTimeMs
+                    )
+                )
+            )
+            {
+                if (canStopRendering && musicTime >= LatestEventTimeMs)
+                    textureStream?.Trim(musicTime);
+                return;
+            }
             ScheduleStoryboardFrame(musicTime);
         }
 
         void ScheduleStoryboardFrame(double musicTime)
         {
-            if (
-                _flatTimeline.SpriteCount > 0
-                && storyboardMaterial != null
-                && storyboardTextures.Count > 0
-            )
+            CompleteJobs();
+            if (storyboardMaterial == null || renderTexture == null)
+                return;
+            framePending = false;
+            try
             {
-                if (_jobScheduled)
-                {
-                    _jobHandle.Complete();
-                    _jobScheduled = false;
-                }
-                _jobActiveCount = _flatTimeline.SpriteCount;
-
-                // Job 1: 时间轴求值 (Burst 并行, 零主线程求值)
-                var evalJob = new SBEvaluateTimelineJob
-                {
-                    Sprites = _flatTimeline.Sprites,
-                    Commands = _flatTimeline.Commands,
-                    Loops = _flatTimeline.Loops,
-                    FrameMap = _flatTimeline.FrameMap,
-                    TriggerCommands = _flatTimeline.TriggerCommands,
-                    Output = _jobInputs,
-                    CurrentTime = musicTime,
-                    SpriteCount = _jobActiveCount,
-                    XOffset = _sbXOffset,
-                };
-                var evalHandle = evalJob.Schedule(_jobActiveCount, 64);
-
-                // Job 2: 矩阵计算 (依赖 Job 1 完成)
-                var buildJob = new BuildInstanceJob
-                {
-                    Inputs = _jobInputs,
-                    OriginOffsets = _jobOriginOffsets,
-                    TextureDimensions = _jobTextureDimensions,
-                    Output = _jobOutput,
-                    CanvasW = CanvasWidth,
-                    CanvasH = CanvasHeight,
-                    IsolatedY = 0f,
-                    InputCount = _jobActiveCount,
-                };
-                _jobHandle = buildJob.Schedule(_jobActiveCount, 256, evalHandle);
-                _jobScheduled = true;
+                PrepareFrame(musicTime);
+                framePending = true;
+            }
+            catch
+            {
+                DiscardFrame();
+                throw;
             }
         }
 
+        void PrepareFrame(double musicTime)
+        {
+            frameTime = musicTime;
+            _jobActiveCount = 0;
+            // 没有可提交精灵也必须在下一次合成时清空旧画面并保留底图。
+            if (
+                storyboardTextures.Count == 0
+                || (
+                    canStopRendering
+                    && musicTime >= LatestEventTimeMs
+                    && DeclaredEventTimeMs > LatestEventTimeMs
+                )
+            )
+            {
+                textureStream?.Trim(musicTime);
+                return;
+            }
+            textureStream?.Advance(musicTime);
+            _jobActiveCount = _flatTimeline.PrepareFrame(musicTime);
+            if (_jobActiveCount == 0)
+                return;
+            EnsureInstanceCapacity(_jobActiveCount);
+            if (textureStream != null && textureStream.Revision != opacityRevision)
+                UpdateOpacity();
+
+            _jobHandle = _flatTimeline.ScheduleEvaluation(
+                musicTime,
+                _sbXOffset,
+                _jobInputs,
+                _jobActiveCount
+            );
+            _jobScheduled = true;
+            var buildJob = new BuildInstanceJob
+            {
+                Inputs = _jobInputs,
+                OriginOffsets = _jobOriginOffsets,
+                TextureDimensions = _jobTextureDimensions,
+                Output = _jobOutput,
+                CanvasW = CanvasWidth,
+                CanvasH = CanvasHeight,
+                HalfWidth = VisibleHalfWidth,
+                IsolatedY = 0f,
+                InputCount = _jobActiveCount,
+            };
+            _jobHandle = buildJob.Schedule(_jobActiveCount, 256, _jobHandle);
+            if (_jobActiveCount > 128)
+                _jobHandle = PrepareDraws().Schedule(_jobHandle);
+        }
+
+        PrepareDrawsJob PrepareDraws() =>
+            new PrepareDrawsJob
+            {
+                Instances = _jobOutput,
+                Count = _jobActiveCount,
+                Opaque = _jobOpaque,
+                Ranges = drawRanges,
+                Summary = drawSummary,
+                HalfWidth = VisibleHalfWidth,
+            };
+
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-        // 确定性帧捕获复用正式的求值器与 GPU 提交流程。
+        // 捕获始终按请求的精确时刻重新求值，独立于用户的幕布显隐和暂停缓存。
         public void RenderAtTime(double milliseconds)
         {
             if (!isRendering)
                 return;
             ProcessPendingTriggers();
             ScheduleStoryboardFrame(milliseconds);
-            if (_jobScheduled)
-            {
-                _jobHandle.Complete();
-                _jobScheduled = false;
-            }
-            RenderInstances();
+            FinishFrame();
         }
 #endif
 
-        // =========================================================
-        //  LateUpdate: Complete Job → SetData → GPU 提交
-        //  (约束 1: LateUpdate 极末尾 Complete)
-        // =========================================================
-
         void LateUpdate()
         {
-            if (!isRendering)
+            if (!isRendering || !framePending)
                 return;
-            if (_jobScheduled)
+            if (!ShouldPresent())
             {
-                _jobHandle.Complete();
-                _jobScheduled = false;
+                DiscardFrame();
+                textureStream?.Suspend();
+                return;
             }
+            FinishFrame();
+        }
+
+        void FinishFrame()
+        {
+            CompleteJobs();
+            if (!framePending)
+                return;
+            framePending = false;
+            if (_jobActiveCount <= 128)
+                PrepareDraws().Execute();
             RenderInstances();
+            presentedTime = frameTime;
         }
 
         void RenderInstances()
         {
             if (renderTexture == null || storyboardMaterial == null)
                 return;
+            if (!renderTexture.IsCreated())
+                renderTexture.Create();
+            if (rasterSurface != null && !rasterSurface.IsCreated())
+                rasterSurface.Create();
+            var summary = drawSummary[0];
             drawCommands.Clear();
             drawCommands.SetRenderTarget(rasterSurface != null ? rasterSurface : renderTexture);
             drawCommands.SetViewport(new Rect(0, 0, renderTexture.width, renderTexture.height));
             drawCommands.ClearRenderTarget(false, true, Color.black);
-            if (_jobActiveCount > 0)
-                instanceBuffer.SetData(_jobOutput, 0, 0, _jobActiveCount);
+            if (summary.x > 0)
+                instanceBuffer.SetData(_jobOutput, 0, 0, summary.x);
             storyboardMaterial.SetBuffer("_InstanceData", instanceBuffer);
             // 在顶点变换前抵消隔离用的平移, 避免过大的世界坐标
             // 在半像素边界处被取整。
             var view = renderCamera.worldToCameraMatrix * Matrix4x4.Translate(IsolatedPosition);
             var vp = GL.GetGPUProjectionMatrix(renderCamera.projectionMatrix, false) * view;
-            if (underlayTexture != null)
+            // 普通谱的左右遮罩外仍显示底图，只有宽屏才允许整层略去。
+            if (underlayTexture != null && (!isWidescreen || summary.z == 0))
             {
                 drawProperties.Clear();
                 drawProperties.SetTexture(MainTexId, underlayTexture);
@@ -830,48 +998,34 @@ namespace OsuVR.Storyboard
                     new Rect((renderTexture.width - width) * 0.5f, 0, width, renderTexture.height)
                 );
             }
-            int first = 0,
-                texture = -1,
-                blend = -1;
-            for (int i = 0; i <= _jobActiveCount; i++)
+            for (int i = 0; i < summary.y; i++)
             {
-                int next = -1,
-                    nextBlend = -1;
-                if (i < _jobActiveCount && _jobOutput[i].color.w > 0)
-                {
-                    next = (int)_jobOutput[i].params0.x;
-                    nextBlend = _jobOutput[i].params0.y > 0.5f ? 1 : 0;
-                }
-                if (next == texture && nextBlend == blend)
+                var range = drawRanges[i];
+                int key = range.z;
+                Texture source;
+                if (key < 0)
+                    source = textureBatches.Page(key);
+                else
+                    source =
+                        textureStream != null ? textureStream.Get(key) : storyboardTextures[key];
+                if (source == null)
                     continue;
-                if (texture >= 0 && texture < storyboardTextures.Count)
-                {
-                    drawProperties.Clear();
-                    var source = storyboardTextures[texture];
-                    drawProperties.SetTexture(MainTexId, source);
-                    drawProperties.SetVector(
-                        "_MainTex_TexelSize",
-                        new Vector4(
-                            1f / source.width,
-                            1f / source.height,
-                            source.width,
-                            source.height
-                        )
-                    );
-                    drawProperties.SetInt(InstanceOffsetId, first);
-                    drawProperties.SetMatrix("_StoryboardVP", vp);
-                    drawCommands.DrawMeshInstancedProcedural(
-                        quadMesh,
-                        0,
-                        storyboardMaterial,
-                        blend,
-                        i - first,
-                        drawProperties
-                    );
-                }
-                first = i;
-                texture = next;
-                blend = nextBlend;
+                drawProperties.Clear();
+                drawProperties.SetTexture(key < 0 ? TextureArrayId : MainTexId, source);
+                drawProperties.SetVector(
+                    TexelSizeId,
+                    new Vector4(1f / source.width, 1f / source.height, source.width, source.height)
+                );
+                drawProperties.SetInt(InstanceOffsetId, range.x);
+                drawProperties.SetMatrix(ViewProjectionId, vp);
+                drawCommands.DrawMeshInstancedProcedural(
+                    quadMesh,
+                    0,
+                    storyboardMaterial,
+                    key < 0 ? range.w + 3 : range.w,
+                    range.y,
+                    drawProperties
+                );
             }
             if (!isWidescreen)
                 drawCommands.DisableScissorRect();
@@ -911,37 +1065,81 @@ namespace OsuVR.Storyboard
 
         void EnsureInstanceCapacity(int required)
         {
+            required = Mathf.Max(InitialInstanceCapacity, required);
             if (required <= instanceCapacity)
                 return;
-            if (_jobScheduled)
+            CompleteJobs();
+            // 所有新缓冲都就绪后再替换。扩容失败不影响后续曲目的原有容量。
+            int capacity = Mathf.NextPowerOfTwo(required);
+            NativeArray<int4> ranges = default;
+            NativeArray<SpriteInputData> inputs = default;
+            NativeArray<SpriteInstanceData> output = default;
+            ComputeBuffer buffer;
+            try
             {
-                _jobHandle.Complete();
-                _jobScheduled = false;
+                ranges = new NativeArray<int4>(capacity, Allocator.Persistent);
+                inputs = new NativeArray<SpriteInputData>(capacity, Allocator.Persistent);
+                output = new NativeArray<SpriteInstanceData>(capacity, Allocator.Persistent);
+                buffer = new ComputeBuffer(capacity, InstanceDataStride);
             }
+            catch
+            {
+                if (ranges.IsCreated)
+                    ranges.Dispose();
+                if (inputs.IsCreated)
+                    inputs.Dispose();
+                if (output.IsCreated)
+                    output.Dispose();
+                throw;
+            }
+            ReleaseInstanceBuffers();
+            instanceCapacity = capacity;
+            drawRanges = ranges;
+            _jobInputs = inputs;
+            _jobOutput = output;
+            instanceBuffer = buffer;
+        }
 
-            instanceCapacity = Mathf.NextPowerOfTwo(required);
+        void ReleaseInstanceBuffers()
+        {
+            if (drawRanges.IsCreated)
+                drawRanges.Dispose();
             if (_jobInputs.IsCreated)
                 _jobInputs.Dispose();
             if (_jobOutput.IsCreated)
                 _jobOutput.Dispose();
-            _jobInputs = new NativeArray<SpriteInputData>(instanceCapacity, Allocator.Persistent);
-            _jobOutput = new NativeArray<SpriteInstanceData>(
-                instanceCapacity,
-                Allocator.Persistent
-            );
-            if (instanceBuffer != null)
-                instanceBuffer.Release();
-            instanceBuffer = new ComputeBuffer(instanceCapacity, InstanceDataStride);
+            instanceBuffer?.Release();
+            instanceBuffer = null;
+            instanceCapacity = 0;
+        }
+
+        void UpdateOpacity()
+        {
+            for (int i = 0; i < opaque.Length; i++)
+                _jobOpaque[i] = opaque[i] ? (byte)1 : (byte)0;
+            opacityRevision = textureStream?.Revision ?? 0;
         }
 
         void UpdateNativeTextureDimensions()
         {
-            if (_jobTextureDimensions.IsCreated)
-                _jobTextureDimensions.Dispose();
-            int count = textureDimensions == null ? 0 : textureDimensions.Length;
-            _jobTextureDimensions = new NativeArray<int2>(count, Allocator.Persistent);
+            int count = textureDimensions.Length;
+            _jobTextureDimensions = new NativeArray<int4>(count, Allocator.Persistent);
+            _jobOpaque = new NativeArray<byte>(count, Allocator.Persistent);
             for (int i = 0; i < count; i++)
-                _jobTextureDimensions[i] = new int2(textureDimensions[i].x, textureDimensions[i].y);
+                _jobTextureDimensions[i] = new int4(
+                    textureDimensions[i].x,
+                    textureDimensions[i].y,
+                    i,
+                    0
+                );
+            UpdateOpacity();
+            if (textureStream == null)
+                textureBatches.Group(
+                    _flatTimeline,
+                    storyboardTextures,
+                    storyboardMaterial,
+                    _jobTextureDimensions
+                );
         }
 
         // =========================================================
@@ -1158,28 +1356,17 @@ namespace OsuVR.Storyboard
                 }
             }
 
-            var dimensions = new List<Vector2Int>(paths.Count);
-            int skipped = 0;
-            for (int i = 0; i < paths.Count; i++)
-            {
-                string fullPath = ResolveStoryboardAssetPath(beatmapFolder, paths[i]);
-                Texture2D texture = fullPath == null ? null : LoadTexture(fullPath);
-                if (texture == null)
-                {
-                    skipped++;
-                    Debug.LogWarning($"[SBRenderer] SB 纹理缺失或无法解码: {paths[i]}");
-                    continue;
-                }
-
-                int index = storyboardTextures.Count;
-                storyboardTextures.Add(texture);
-                textureIndexMap[NormalizeStoryboardPath(paths[i])] = index;
-                dimensions.Add(new Vector2Int(texture.width, texture.height));
-            }
-
-            textureDimensions = dimensions.ToArray();
-            Debug.Log(
-                $"[SBRenderer] SB 纹理加载统计: {storyboardTextures.Count}/{paths.Count} 成功, {skipped} 跳过"
+            var screen = HolographicScreenManager.Instance;
+            borrowedBackground = screen?.LoadedBackground;
+            textureStream = SBTextureStream.Load(
+                paths,
+                beatmapFolder,
+                storyboardTextures,
+                textureIndexMap,
+                out textureDimensions,
+                out opaque,
+                screen?.LoadedBackgroundPath,
+                borrowedBackground
             );
         }
 
@@ -1190,138 +1377,12 @@ namespace OsuVR.Storyboard
             return path.Replace('\\', '/').Trim().Trim('"').ToLowerInvariant();
         }
 
-        internal static string ResolveStoryboardAssetPath(string beatmapFolder, string relativePath)
-        {
-            if (string.IsNullOrEmpty(beatmapFolder) || string.IsNullOrEmpty(relativePath))
-                return null;
-            string normalized = relativePath.Replace('\\', '/').Trim().Trim('"');
-            if (!System.IO.Path.HasExtension(normalized))
-            {
-                foreach (string extension in new[] { ".png", ".jpg", ".jpeg" })
-                {
-                    string candidate = ResolveStoryboardAssetPath(
-                        beatmapFolder,
-                        normalized + extension
-                    );
-                    if (candidate != null)
-                        return candidate;
-                }
-                return null;
-            }
-            string exact = System.IO.Path.Combine(beatmapFolder, normalized);
-            if (System.IO.File.Exists(exact))
-                return exact;
+        internal static string ResolveStoryboardAssetPath(
+            string beatmapFolder,
+            string relativePath
+        ) => BeatmapAssetPath.ResolveMediaFile(beatmapFolder, relativePath);
 
-            string current = beatmapFolder;
-            string[] parts = normalized.Split('/');
-            for (int i = 0; i < parts.Length; i++)
-            {
-                string part = parts[i];
-                if (string.IsNullOrEmpty(part) || part == ".")
-                    continue;
-                bool isFile = i == parts.Length - 1;
-                if (isFile)
-                {
-                    if (!System.IO.Directory.Exists(current))
-                        return null;
-                    foreach (string file in System.IO.Directory.GetFiles(current))
-                        if (
-                            string.Equals(
-                                System.IO.Path.GetFileName(file),
-                                part,
-                                System.StringComparison.OrdinalIgnoreCase
-                            )
-                        )
-                            return file;
-                    return null;
-                }
-
-                string exactDirectory = System.IO.Path.Combine(current, part);
-                if (System.IO.Directory.Exists(exactDirectory))
-                {
-                    current = exactDirectory;
-                    continue;
-                }
-                if (!System.IO.Directory.Exists(current))
-                    return null;
-                string matched = null;
-                foreach (string directory in System.IO.Directory.GetDirectories(current))
-                    if (
-                        string.Equals(
-                            System.IO.Path.GetFileName(directory),
-                            part,
-                            System.StringComparison.OrdinalIgnoreCase
-                        )
-                    )
-                    {
-                        matched = directory;
-                        break;
-                    }
-                if (matched == null)
-                    return null;
-                current = matched;
-            }
-            return null;
-        }
-
-        internal static Texture2D LoadTexture(string path)
-        {
-            Texture2D texture = null;
-            try
-            {
-                if (!System.IO.File.Exists(path))
-                    return null;
-                // 保留源图的尺寸与像素。旧的数组打包会把每张图
-                // 缩放到最大的 SB 纹理尺寸, 这会改变精灵的内容。
-                var image = StbImageSharp.ImageResult.FromMemory(
-                    System.IO.File.ReadAllBytes(path),
-                    StbImageSharp.ColorComponents.RedGreenBlueAlpha
-                );
-                if (
-                    image.Width > SystemInfo.maxTextureSize
-                    || image.Height > SystemInfo.maxTextureSize
-                )
-                    throw new System.NotSupportedException(
-                        "image exceeds device texture-size limit"
-                    );
-                // STB 返回的像素行自上而下排列, 而 Unity 的原始纹理由底部行开始存储。
-                int stride = checked(image.Width * 4);
-                var row = new byte[stride];
-                for (int y = 0; y < image.Height / 2; y++)
-                {
-                    int opposite = image.Height - 1 - y;
-                    System.Buffer.BlockCopy(image.Data, y * stride, row, 0, stride);
-                    System.Buffer.BlockCopy(
-                        image.Data,
-                        opposite * stride,
-                        image.Data,
-                        y * stride,
-                        stride
-                    );
-                    System.Buffer.BlockCopy(row, 0, image.Data, opposite * stride, stride);
-                }
-                texture = new Texture2D(
-                    image.Width,
-                    image.Height,
-                    TextureFormat.RGBA32,
-                    true,
-                    true
-                );
-                texture.SetPixelData(image.Data, 0);
-                texture.Apply(true, true);
-                texture.filterMode = FilterMode.Trilinear;
-                texture.anisoLevel = 1;
-                texture.wrapMode = TextureWrapMode.Clamp;
-                return texture;
-            }
-            catch (System.Exception e)
-            {
-                if (texture != null)
-                    ReleaseObject(texture);
-                Debug.LogWarning($"[SBRenderer] 纹理加载异常: {path}, {e.Message}");
-                return null;
-            }
-        }
+        internal static Texture2D LoadTexture(string path) => SBTextureStream.LoadTexture(path);
 
         // =========================================================
         //  共享资源创建
@@ -1457,7 +1518,7 @@ namespace OsuVR.Storyboard
         //  清理
         // =========================================================
 
-        static void ReleaseObject(UnityEngine.Object value)
+        internal static void ReleaseObject(UnityEngine.Object value)
         {
             if (value == null)
                 return;
@@ -1473,7 +1534,6 @@ namespace OsuVR.Storyboard
 
             DisposeJobSystem();
 
-            instanceBuffer?.Release();
             drawCommands?.Release();
 
             if (renderTexture != null)

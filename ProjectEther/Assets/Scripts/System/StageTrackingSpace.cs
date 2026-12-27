@@ -18,22 +18,32 @@ namespace OsuVR
         static Pose reference;
         static TrackingOriginModeFlags referenceMode;
 
+        // 原点通知可能发生在切场前，新的姿态样本却由下一个 Rig 接收。
+        static bool originChanged;
+        static double previousTime;
+        static Pose previousPose;
+
         Transform offset;
-        Transform head;
         Vector3 eye;
+        readonly List<XRInputSubsystem> inputs = new List<XRInputSubsystem>();
         XRInputSubsystem source;
+        double nextSourceCheck;
         bool waiting;
-        bool originChanged;
-        double previousTime;
-        Pose previousPose;
+
+        // 无头显的编辑器直接使用场景相机。
+        internal bool AwaitingPose =>
+            waiting && (source != null || InputSystem.GetDevice<XRHMD>() != null);
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetSession() => referenceDevice = null;
+        static void ResetSession()
+        {
+            referenceDevice = null;
+            originChanged = false;
+        }
 
         void Awake()
         {
             var rig = GetComponent<XROrigin>();
-            head = rig.Camera.transform;
             offset = rig.CameraFloorOffsetObject.transform;
             eye = offset.localPosition;
             // Core Utils 在 Device 模式下会在每个新 Rig 的 Start 请求系统重置。
@@ -43,7 +53,34 @@ namespace OsuVR
 
         void OnEnable()
         {
-            var inputs = new List<XRInputSubsystem>();
+            RefreshSource();
+            InputSystem.onDeviceChange += OnDeviceChange;
+            if (referenceDevice != null && referenceDevice.added)
+                ApplyReference();
+            else
+                ResetSession();
+
+            // 复用参考的 Rig 也要等一次输入更新，不能把预制体的初始相机位置当作眼位。
+            WaitForTracking();
+        }
+
+        // 部分设备先创建 Rig，运行时稍后才启动或在唤醒时替换。即使已经读到头姿也要补订阅。
+        void Update()
+        {
+            if (Time.realtimeSinceStartupAsDouble >= nextSourceCheck)
+                RefreshSource();
+        }
+
+        void RefreshSource()
+        {
+            nextSourceCheck = Time.realtimeSinceStartupAsDouble + 0.5;
+            if (source != null && source.running)
+                return;
+
+            if (source != null)
+                source.trackingOriginUpdated -= OnOriginChanged;
+            source = null;
+            inputs.Clear();
             SubsystemManager.GetInstances(inputs);
             foreach (var input in inputs)
             {
@@ -51,16 +88,10 @@ namespace OsuVR
                     continue;
                 source = input;
                 source.trackingOriginUpdated += OnOriginChanged;
+                // 重新核对原点模式，沿用同一设备、同一模式已有的站位。
+                WaitForTracking();
                 break;
             }
-            InputSystem.onDeviceChange += OnDeviceChange;
-            if (referenceDevice != null && referenceDevice.added)
-            {
-                ApplyReference();
-                if (source == null || source.GetTrackingOriginMode() == referenceMode)
-                    return;
-            }
-            WaitForTracking();
         }
 
         void OnDisable()
@@ -68,15 +99,20 @@ namespace OsuVR
             if (source != null)
                 source.trackingOriginUpdated -= OnOriginChanged;
             source = null;
+            inputs.Clear();
             InputSystem.onDeviceChange -= OnDeviceChange;
             StopWaiting();
         }
 
         void OnDeviceChange(UnityEngine.InputSystem.InputDevice device, InputDeviceChange change)
         {
-            if (device == referenceDevice && change == InputDeviceChange.Removed)
+            if (
+                device == referenceDevice
+                && change is InputDeviceChange.Removed or InputDeviceChange.Disconnected
+            )
             {
-                referenceDevice = null;
+                ResetSession();
+                nextSourceCheck = 0;
                 WaitForTracking();
             }
         }
@@ -87,7 +123,10 @@ namespace OsuVR
                 return;
             // 通知可能早于新的头显样本。同一空间的重复通知不能吃掉正常的探身。
             previousTime = referenceDevice.lastUpdateTime;
-            previousPose = new Pose(head.localPosition, head.localRotation);
+            previousPose = new Pose(
+                referenceDevice.centerEyePosition.ReadValue(),
+                referenceDevice.centerEyeRotation.ReadValue()
+            );
             originChanged = true;
             WaitForTracking();
         }
@@ -103,7 +142,7 @@ namespace OsuVR
         void StopWaiting()
         {
             InputSystem.onAfterUpdate -= ReadPose;
-            waiting = originChanged = false;
+            waiting = false;
         }
 
         void ReadPose()
@@ -113,7 +152,7 @@ namespace OsuVR
                 hmd == null
                 || !hmd.isTracked.isPressed
                 || ((InputTrackingState)hmd.trackingState.ReadValue() & FullPose) != FullPose
-                || (originChanged && hmd.lastUpdateTime <= previousTime)
+                || (originChanged && hmd == referenceDevice && hmd.lastUpdateTime <= previousTime)
             )
                 return;
 
@@ -129,22 +168,25 @@ namespace OsuVR
                 return;
 
             var mode = source?.GetTrackingOriginMode() ?? TrackingOriginModeFlags.Unknown;
-            if (
-                originChanged
-                && mode == referenceMode
-                && Vector3.Distance(previousPose.position, position) < .05f
-                && Quaternion.Angle(previousPose.rotation, rotation) < 5f
-            )
-            {
-                StopWaiting();
+            bool reuse = hmd == referenceDevice && (source == null || mode == referenceMode);
+            bool keepReference =
+                reuse
+                && (
+                    !originChanged
+                    || (
+                        Vector3.Distance(previousPose.position, position) < .05f
+                        && Quaternion.Angle(previousPose.rotation, rotation) < 5f
+                    )
+                );
+            originChanged = false;
+            StopWaiting();
+            if (keepReference)
                 return;
-            }
 
             referenceDevice = hmd;
             referenceMode = mode;
             reference = new Pose(position, Quaternion.Inverse(Quaternion.LookRotation(forward)));
             ApplyReference();
-            StopWaiting();
         }
 
         void ApplyReference()

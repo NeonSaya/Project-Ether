@@ -158,6 +158,7 @@ namespace OsuVR
                     );
                     searchKeyboard = keys.gameObject.AddComponent<SongSearchKeyboard>();
                     searchKeyboard.Build(panel, field, font, "ui_playlist_search");
+                    searchKeyboard.SetResultCount(countLabel.text);
                     SongSelectionStyle.Place(keys, 24, 290, 702, 278);
                     searchKeyboard.VisibilityChanged += LayoutBrowser;
                 }
@@ -259,6 +260,7 @@ namespace OsuVR
                 matches.Count,
                 Store.Lists.Count
             );
+            searchKeyboard?.SetResultCount(countLabel.text);
             noMatches.text = Text("ui_playlist_no_match");
             noMatches.gameObject.SetActive(matches.Count == 0);
             Scroll.content.sizeDelta = new Vector2(678, Mathf.Max(0, matches.Count * Stride - 9));

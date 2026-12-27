@@ -58,6 +58,11 @@ namespace OsuVR.Storyboard
             var filtered = new List<string>(lines.Count);
             foreach (var rawLine in lines)
             {
+                if (!inVariables && IsPropertyLine(rawLine))
+                {
+                    filtered.Add(rawLine);
+                    continue;
+                }
                 if (string.IsNullOrWhiteSpace(rawLine))
                     continue;
                 string trimmed = rawLine.Trim();
@@ -103,11 +108,9 @@ namespace OsuVR.Storyboard
             if (variables.Count == 0)
                 return filtered;
 
-            var result = new List<string>(filtered.Count);
-            foreach (var line in filtered)
-                result.Add(SubstituteVariables(line, variables));
-
-            return result;
+            for (int i = 0; i < filtered.Count; i++)
+                filtered[i] = SubstituteVariables(filtered[i], variables);
+            return filtered;
         }
 
         /// <summary>
@@ -161,6 +164,20 @@ namespace OsuVR.Storyboard
             return level;
         }
 
+        // 只快速识别标准缩进的属性命令。变量、循环、触发、旧式对象和特殊前缀走原分支。
+        static bool IsPropertyLine(string line)
+        {
+            if (string.IsNullOrEmpty(line) || (line[0] != ' ' && line[0] != '_'))
+                return false;
+            int i = GetIndentLevel(line);
+            if (i + 1 >= line.Length)
+                return false;
+            char type = line[i];
+            if (type == 'M' && (line[i + 1] == 'X' || line[i + 1] == 'Y'))
+                return i + 2 < line.Length && line[i + 2] == ',';
+            return line[i + 1] == ',' && type is 'F' or 'M' or 'S' or 'V' or 'R' or 'C' or 'P';
+        }
+
         /// <summary>
         /// 内部解析核心 (变量替换已完成)
         /// </summary>
@@ -179,6 +196,12 @@ namespace OsuVR.Storyboard
 
                 try
                 {
+                    if (IsPropertyLine(rawLine))
+                    {
+                        if (currentElement != null)
+                            AddProperty(rawLine.AsSpan().Trim().TrimStart('_'), rawLine);
+                        continue;
+                    }
                     // 判断是主对象行还是命令行
                     // 主对象行: 不以空格开头 (Sprite, Animation)
                     // 命令行: 以空格或下划线开头, 或者是 L,/T, 开头的循环/触发器
@@ -240,19 +263,7 @@ namespace OsuVR.Storyboard
                         }
                         else
                         {
-                            // 普通命令：按缩进层级决定归属（osu! 规范：1 级缩进=sprite 直接命令，2 级=Loop 内层）。
-                            // 原实现 currentLoop 不随缩进闭合：Loop 块之后的直接命令会被错误吞进 Loop 内部，
-                            // 导致 LoopDuration 被拉长、直接命令从直接窗口消失（t=5500 输出 2.0 而非 0.5 的根因之一）
-                            if (GetIndentLevel(rawLine) < 2)
-                            {
-                                currentLoop = null;
-                                currentTrigger = null;
-                            }
-                            var target =
-                                currentTrigger != null
-                                    ? (object)currentTrigger
-                                    : (currentLoop != null ? (object)currentLoop : currentElement);
-                            ParseCommand(line, target, commandSequence++);
+                            AddProperty(line.AsSpan(), rawLine);
                         }
                     }
                 }
@@ -260,6 +271,21 @@ namespace OsuVR.Storyboard
                 {
                     Debug.LogWarning($"[SBParser] 解析行失败: {rawLine}\n{e.Message}");
                 }
+            }
+
+            void AddProperty(ReadOnlySpan<char> line, string rawLine)
+            {
+                // 缩进回到一级时关闭循环或触发块，确保后续命令回到精灵自身。
+                if (GetIndentLevel(rawLine) < 2)
+                {
+                    currentLoop = null;
+                    currentTrigger = null;
+                }
+                object target =
+                    currentTrigger != null
+                        ? (object)currentTrigger
+                        : (currentLoop != null ? (object)currentLoop : currentElement);
+                ParseCommand(line, target, commandSequence++);
             }
 
             SBDebugLog.Mem(
@@ -281,7 +307,7 @@ namespace OsuVR.Storyboard
 
             try
             {
-                var lines = new List<string>(File.ReadAllLines(osbPath));
+                var lines = new List<string>(File.ReadLines(osbPath));
                 Debug.Log(
                     $"[SBParser] 读取 .osb 文件: {Path.GetFileName(osbPath)}, {lines.Count} 行"
                 );
@@ -385,54 +411,87 @@ namespace OsuVR.Storyboard
         //  命令解析
         // =====================================================
 
-        static void ParseCommand(string line, object target, int sequence)
+        // 最长的 C 命令使用前十列。只保存列尾位置，空列、引号和多余列沿用 SplitCsv 的规则。
+        readonly ref struct CommandFields
         {
-            var parts = SplitCsv(line);
+            readonly ReadOnlySpan<char> line;
+            readonly ReadOnlySpan<int> ends;
+            public int Count => ends.Length;
+            public ReadOnlySpan<char> this[int index]
+            {
+                get
+                {
+                    int start = index == 0 ? 0 : ends[index - 1] + 1;
+                    return line.Slice(start, ends[index] - start);
+                }
+            }
+
+            public CommandFields(ReadOnlySpan<char> line, Span<int> buffer)
+            {
+                this.line = line;
+                int count = 0;
+                bool quoted = false;
+                for (int i = 0; i < line.Length && count < buffer.Length; i++)
+                {
+                    if (line[i] == '"')
+                        quoted = !quoted;
+                    else if (line[i] == ',' && !quoted)
+                        buffer[count++] = i;
+                }
+                if (count < buffer.Length)
+                    buffer[count++] = line.Length;
+                ends = buffer.Slice(0, count);
+            }
+        }
+
+        static void ParseCommand(ReadOnlySpan<char> line, object target, int sequence)
+        {
+            var parts = new CommandFields(line, stackalloc int[10]);
             if (parts.Count < 4)
                 return;
 
             // osu! 格式: Type,Easing,StartTime,EndTime,Values...
             //             [0]    [1]      [2]       [3]     [4+]
-            string typeStr = parts[0].Trim();
+            var type = parts[0].Trim();
 
-            // Easing 缓动 (parts[1])
+            // Easing 可以是数值 0–35 或名称。
             SBEasing easing = SBEasing.Linear;
-            if (parts.Count > 1)
+            var easingField = parts[1].Trim();
+            if (int.TryParse(easingField, out int easingInt))
             {
-                // Easing 可以是数字 (0-34) 或名称
-                if (int.TryParse(parts[1].Trim(), out int easingInt))
-                {
-                    if (easingInt >= 0 && easingInt <= 35) // 35 = OutPow10（SBEasing/Job 均支持）
-                        easing = (SBEasing)easingInt;
-                }
-                else
-                {
-                    Enum.TryParse(parts[1].Trim(), true, out easing);
-                }
+                if (easingInt >= 0 && easingInt <= 35)
+                    easing = (SBEasing)easingInt;
             }
+            else
+                Enum.TryParse(easingField.ToString(), true, out easing);
 
             // StartTime 开始时间 (parts[2]), EndTime 结束时间 (parts[3])
-            double startTime = parts.Count > 2 ? ParseDouble(parts[2]) : 0;
-            double endTime =
-                parts.Count > 3 && !string.IsNullOrWhiteSpace(parts[3])
-                    ? ParseDouble(parts[3])
-                    : startTime;
+            double startTime = ParseDouble(parts[2]);
+            double endTime = parts[3].Trim().IsEmpty ? startTime : ParseDouble(parts[3]);
 
             // 确保 endTime >= startTime
             if (endTime < startTime)
                 endTime = startTime;
 
-            switch (typeStr)
+            // MX、MY 是仅有的双字母命令，不能把单独的 X 或 Y 当成移动。
+            if (type.Length == 2 && type[0] == 'M' && (type[1] == 'X' || type[1] == 'Y'))
             {
-                case "F":
+                float from = parts.Count > 4 ? ParseFloat(parts[4]) : 0f;
+                float to = parts.Count > 5 ? ParseFloat(parts[5]) : from;
+                if (type[1] == 'X')
+                    AddMoveXCommand(target, sequence, easing, startTime, endTime, from, to);
+                else
+                    AddMoveYCommand(target, sequence, easing, startTime, endTime, from, to);
+                return;
+            }
+            if (type.Length != 1)
+                return;
+            switch (type[0])
+            {
+                case 'F':
                     // F,easing,startTime,endTime,startOpacity[,endOpacity]（依次为: 缓动,开始时间,结束时间,起始不透明度[,结束不透明度]）
                     // F,easing,startTime,,opacity (空 endTime = 立即设置)
                     {
-                        // 检测空 endTime (如 "F,0,15501,,0.6")
-                        bool emptyEnd = parts.Count > 3 && string.IsNullOrWhiteSpace(parts[3]);
-                        if (emptyEnd)
-                            endTime = startTime;
-
                         float fadeStart = parts.Count > 4 ? ParseFloat(parts[4]) : 1f;
                         float fadeEnd = parts.Count > 5 ? ParseFloat(parts[5]) : fadeStart;
                         AddFadeCommand(
@@ -447,7 +506,7 @@ namespace OsuVR.Storyboard
                     }
                     break;
 
-                case "M":
+                case 'M':
                     // M,easing,startTime,endTime,startX,startY[,endX,endY]（依次为: 缓动,开始时间,结束时间,起始X,起始Y[,结束X,结束Y]）
                     if (parts.Count < 6)
                         break; // 至少需要 startX,startY
@@ -464,37 +523,7 @@ namespace OsuVR.Storyboard
                     );
                     break;
 
-                case "MX":
-                    // MX,easing,startTime,endTime,startX[,endX]（依次为: 缓动,开始时间,结束时间,起始X[,结束X]）
-                    AddMoveXCommand(
-                        target,
-                        sequence,
-                        easing,
-                        startTime,
-                        endTime,
-                        parts.Count > 4 ? ParseFloat(parts[4]) : 0f,
-                        parts.Count > 5
-                            ? ParseFloat(parts[5])
-                            : (parts.Count > 4 ? ParseFloat(parts[4]) : 0f)
-                    );
-                    break;
-
-                case "MY":
-                    // MY,easing,startTime,endTime,startY[,endY]（依次为: 缓动,开始时间,结束时间,起始Y[,结束Y]）
-                    AddMoveYCommand(
-                        target,
-                        sequence,
-                        easing,
-                        startTime,
-                        endTime,
-                        parts.Count > 4 ? ParseFloat(parts[4]) : 0f,
-                        parts.Count > 5
-                            ? ParseFloat(parts[5])
-                            : (parts.Count > 4 ? ParseFloat(parts[4]) : 0f)
-                    );
-                    break;
-
-                case "S":
+                case 'S':
                     // S,easing,startTime,endTime,startScale[,endScale]（依次为: 缓动,开始时间,结束时间,起始缩放[,结束缩放]）
                     AddScaleCommand(
                         target,
@@ -509,7 +538,7 @@ namespace OsuVR.Storyboard
                     );
                     break;
 
-                case "V":
+                case 'V':
                     // V,easing,startTime,endTime,startScaleX,startScaleY,endScaleX,endScaleY（依次为: 缓动,开始时间,结束时间,起始缩放X,起始缩放Y,结束缩放X,结束缩放Y）
                     if (parts.Count < 6)
                         break;
@@ -526,7 +555,7 @@ namespace OsuVR.Storyboard
                     );
                     break;
 
-                case "R":
+                case 'R':
                     // R,easing,startTime,endTime,startRotation[,endRotation]（依次为: 缓动,开始时间,结束时间,起始旋转[,结束旋转]）
                     AddRotateCommand(
                         target,
@@ -541,7 +570,7 @@ namespace OsuVR.Storyboard
                     );
                     break;
 
-                case "C":
+                case 'C':
                     if (parts.Count < 7)
                         break;
                     var startColor = new Color(
@@ -567,9 +596,9 @@ namespace OsuVR.Storyboard
                     );
                     break;
 
-                case "P":
+                case 'P':
                     // P,easing,startTime,endTime,parameter（依次为: 缓动,开始时间,结束时间,参数名）
-                    string param = parts.Count > 4 ? parts[4].Trim() : "";
+                    string param = parts.Count > 4 ? parts[4].Trim().ToString() : "";
                     AddParameterCommand(target, sequence, easing, startTime, endTime, param);
                     break;
             }
@@ -810,7 +839,7 @@ namespace OsuVR.Storyboard
             return result;
         }
 
-        static float ParseFloat(string s)
+        static float ParseFloat(ReadOnlySpan<char> s)
         {
             if (
                 float.TryParse(
@@ -824,7 +853,7 @@ namespace OsuVR.Storyboard
             return 0f;
         }
 
-        static double ParseDouble(string s)
+        static double ParseDouble(ReadOnlySpan<char> s)
         {
             if (
                 double.TryParse(

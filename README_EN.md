@@ -3,7 +3,7 @@
 ![Unity](https://img.shields.io/badge/Made%20with-Unity%202022.3%20LTS-black?style=flat&logo=unity)
 ![C#](https://img.shields.io/badge/Language-C%23-blue)
 ![Platform](https://img.shields.io/badge/Platform-PC%20VR%20%2F%20Standalone%20VR%20(OpenXR)-green)
-![Status](https://img.shields.io/badge/Status-v0.8.2-brightgreen)
+![Status](https://img.shields.io/badge/Status-v0.8.3-brightgreen)
 
 [中文](README.md) | **English**
 
@@ -15,7 +15,9 @@
 
 We wanted to bring the feel of hitting notes in Beat Saber together with the stage lighting of an MMD show in VRChat. Even on a map without a video or Storyboard, the lights move with the music.
 
-> 🟢 **Current Status: v0.8.2**
+> 🟢 **Current Status: v0.8.3**
+>
+> With shared 6DoF tracking, the stage stays in place from song selection through results. Hard Rock (HR) now flips the entire slider path with the map. Image-heavy Storyboards load frames as you play. We also fixed a bug that could leave you waiting minutes for results after a song ended.
 
 > Play circles, sliders and spinners on a single map, or add your favourite difficulties to a playlist and let AutoPlay run through it. Brightness and opacity settings apply to the combined background, video and Storyboard.
 >
@@ -45,10 +47,10 @@ We wanted to bring the feel of hitting notes in Beat Saber together with the sta
 ## ✨ Features
 
 * **Beatmaps and timing**: `OsuParser` reads `.osu` files directly in C#. Judgements take `osu! Lazer` as a reference. Slider ticks, repeats and spinner speed contribute to the score. Hover hits can register up to 13 ms early.
-* **Storyboards**: Ether supports Sprite, Animation, Loop and Trigger in standalone `.osb` files and Storyboards embedded in `.osu` files. The timeline draws on osu!lazer and storybrew. GPU instancing draws sprites without adding a scene object for each one.
+* **Storyboards** — Ether supports Sprite, Animation, Loop and Trigger in standalone `.osb` files and Storyboards embedded in `.osu` files. The timeline draws on osu!lazer and storybrew. On maps with many sprites, Ether evaluates only active sprites and uses GPU instancing to draw them in their original layer order. For maps with large texture sets, it loads and releases full-resolution images and animation frames as the song plays.
 * **Parallel processing**: `IJobParallelFor` and `[BurstCompile]` batch Storyboard matrix calculations and particle colour updates. The main thread still calculates note positions at spawn time. The cost varies by map and device.
-* **Compositing**: The Storyboard (SB) Background layer can replace the beatmap background. Brightness and opacity apply after the background, video and SB are combined.
-* **VR interaction**: Controller haptics (`HapticProfile`) respond to map volume and judgement results. Panels can curve with `CurvedUIEffect` depending on distance and viewing angle. `HUDFollower` smooths panel movement as you look around.
+* **Compositing** — The Storyboard (SB) Background layer can replace the beatmap background. Brightness and opacity apply to the combined background, video and SB. Turn off “Background Screen” or set “Screen Opacity” to zero to pause SB rendering. When you bring the screen back, the visuals pick up at the current point in the song.
+* **VR interaction** — All six scenes share a 6DoF origin through `StageTrackingSpace`. Controller haptics (`HapticProfile`) respond to map volume and judgements. Some panels use `CurvedUIEffect` to adjust their curvature, and `HUDFollower` lets the score display turn smoothly with your head.
 * **Mods and languages**: Ether supports AutoPlay, HR and FL. `LocalizationManager` handles the multilingual interface. Hit sounds and haptics use `TimingPoint × SampleVolume × Settings`.
 * **Stage lighting**: `AudioLink` and `Lasp` supply spectrum and song data. A 128-point spectrum runs along the floor rails and twin overhead arcs. Eleven layers of particles respond to the beat and Kiai sections. Each play starts with a fresh palette for the stars and lights. Hits light up the corresponding side. `CodeOnlyVFX` provides fallback effects on lower-end devices.
 * **Platforms and quality**: PC VR uses Windows OpenXR. Standalone Pico and Quest builds use Android, Vulkan, IL2CPP and ARM64. Dummy materials keep the required custom shaders in the build. Both platforms have four quality presets. Standalone frame rates are uncapped and depend on the hardware and workload. On standalone headsets, realtime spotlights start at Medium, with Effekseer sparks and embers on High and Ultra.
@@ -64,23 +66,24 @@ The main scenes, assets and scripts live under `ProjectEther/Assets/`. For the c
 ```text
 Assets/
 ├── Scenes/         # Core game scenes (MainMenuScene, SongSelectScene, GameScene, ResultScene)
-├── Prefabs/        # Prefab assets (various interactive UI panels, flying note entities, judgement effect spheres, etc.)
+├── Prefab/         # XR Origin (XR Rig), circles, sliders, spinners and slider nodes
+├── Prefabs/        # UI prefabs, Mod buttons and song list items
 ├── Shader/         # Custom URP shaders (SBInstanced GPU instancing, HolographicScreen, SBOverlay, FlashlightMask, etc.)
 ├── Materials/      # Static material library (glowing objects, skybox, base UI backgrounds)
 ├── Texture/        # 2D image assets and Sprite atlases
 ├── Effekseer/      # Third-party open-source particle effect resource library
-├── Songs/          # Test beatmap directory
-└── Scripts/        # The heart and brain of the game (all namespaces under OsuVR)
-    ├── Core/           # Gameplay loop control (RhythmGameManager + Burst Jobs scheduling, NoteController/SliderController/SpinnerController, CoordinateMapper, NotePoolManager)
+├── Resources/      # Menu assets, fonts and third-party licences loaded at runtime
+├── Editor/         # Shader stripping tools (ShaderStrippingProtector, ShaderStripGuard)
+└── Scripts/        # Main runtime scripts
+    ├── Core/           # Game loop (RhythmGameManager), note controllers and pooling. See Judgement/JudgementConfig.cs for timing windows
     ├── Data/           # Pure data model layer (OsuParser text parsing, Beatmap / HitObject entity classes, BeatmapImporter .osz import)
-    ├── Storyboard/     # Storyboard full-command engine (parsing, evaluation, GPU instanced rendering, three-layer compositing)
+    ├── Storyboard/     # Parsing, timeline, textures and drawing (StoryboardParser, Engine/, SBTextureStream, StoryboardRenderer)
     ├── Interaction/    # Player physical interaction layer (RayController ray logic, HapticManager haptic dispatch, AudioManager sound management, AutoPlayManager AI auto-play)
-    ├── System/         # Global infrastructure (SettingsManager settings + PlayerPrefs persistence, LocalizationManager localization, ModEffectsApplier mod effects)
-    ├── UI/             # UI interaction layer (SimpleMainMenu, SimpleSongSelection, VRSettingsMenu, PauseMenu)
+    ├── System/         # StageTrackingSpace, SettingsManager, LocalizationManager and ModEffectsApplier
+    ├── UI/             # SimpleMainMenu, SimpleSongSelection, SimpleVRSettingsMenu, Pages/ and VRPauseMenu
     ├── Visuals/        # Visual magicians (CodeOnlyVFX pure code hit effects, JudgementVisualizer, EtherealEnvironment 128-point spectrum, CodeDrivenAmbientParticles Burst particles)
     ├── Context/        # Cross-scene data courier (GameContext safely passes song selection data to gameplay scene, ResultData for results)
-    ├── Rulesets/       # Impartial judge (ScoreManager handles timing windows, accuracy and Combo calculations)
-    └── Editor/         # Editor extension tools (ShaderStrippingProtector Dummy material anti-culling, ShaderStripGuard shader forced inclusion)
+    └── Rulesets/       # ScoreManager tracks score, accuracy and combo
 ```
 
 ---
@@ -97,12 +100,13 @@ Before contributing, check the [contribution guide](CONTRIBUTING_EN.md) for the 
 * **Judgement**: Each object controller submits judgements based on ray position and timing. `ScoreManager` tracks score and combo. `JudgementVisualizer` draws the judgement text and effects at the hit location.
 
 ### 2. I Want to Change Something — Which File Should I Open?
-* **Adding a Mod (for example, Hidden)**:
+* **Adding a Mod** — Use the existing Hidden Mod as a reference.
    1. Add an entry to the `ModType` enum in `System/ModSystem.cs`.
    2. Check the button logic in `UI/ModSelectionUI.cs` and add the control to the selection screen.
    3. Implement the effect in `System/ModEffectsApplier.cs` and apply it when the note spawns, for example by fading out its MeshRenderer.
 * **Checking judgements and scoring**: `Core/Judgement/JudgementConfig.cs` defines timing windows based on OD. `Rulesets/ScoreManager.cs` handles score tiers and combo multipliers. Each object controller decides when to submit a judgement.
 * **Changing hit feedback**: Start with the text and mesh effects in `Visuals/JudgementVisualizer.cs`. When adjusting particles, check frame times and make sure notes stay visible in the centre.
+
 ### 3. Project Development Iron Rules (Untouchable Red Lines)
 
 1. **Keep scene references out of data models.** Don’t add `GameObject` or `Transform` references to models such as `Beatmap` and `HitObject` in `Data/`.
@@ -136,16 +140,16 @@ Once installed, go straight to step 3, “Prepare Beatmap Resources”. The othe
 2. **Open the project in Unity Hub**: Click `Add` and select the `Project-Ether/ProjectEther` subdirectory. On first launch, wait for Unity to download the URP and XR packages and compile shaders.
 3. **Prepare Beatmap Resources**:
 
-    > Use the Songs folder or import option in the game settings. `Assets/Songs` is part of the Unity project. You don’t need it to play a release build.
+    > Your library lives in the `Songs` folder in your user data directory. Open it or import maps from the game settings. `Assets/Songs` is an optional local test folder and isn’t included in a clone.
 
     * Choose an osu! Standard map. You can download an `.osz` file from the `osu!` website or copy an extracted beatmap folder from your existing `Songs` directory.
-    * **Standalone**: Choose “Import” in settings and select one or more `.osz` files in the system file picker.
+    * **Standalone**: Choose “Import Beatmap” in settings and select one or more `.osz` files in the system file picker.
     * **PC**: Open the Songs folder from settings and copy in the `.osz` file or the entire beatmap folder. For manual copies, the paths are:
      - **PC**: `C:/Users/<YourUsername>/AppData/LocalLow/Nyaon/ProjectEther/Songs/`
      - **Android**: `Internal Storage/Android/data/com.Nyaon.ProjectEther/files/Songs/`
     * Restart the game after copying an `.osz` file manually. Ether scans and extracts the archive at startup and lists available Standard difficulties on the song selection screen.
 
-    > **Tip**: There’s no need to repack an extracted map. Keep the `.osu` file, audio, background and other assets in their original folder structure.
+    > **Import tips** — When copying an extracted map, keep the `.osu` files, audio and images in their original folders. If you move the map folder out of `Songs`, you can import the original `.osz` again. If a new archive has the same name as an existing folder but different contents, Ether keeps both. Rename the new archive and import it again.
 
 4. **Launch from the editor**: Double-click `Assets/Scenes/MainMenuScene.unity` in the Project panel. Wake your headset or set up the simulator, then press **Play (▶)** in Unity. Select `Play` in the main menu to find the map you imported.
 
@@ -157,15 +161,17 @@ Android builds are configured for custom signing. The keystore file and its pass
 
 Start at the main menu. In the editor, run `MainMenuScene` first so the game can initialise settings and the song library.
 
+**Positioning the stage** — When you start the game, look straight ahead where you want the stage to appear. Once tracking is ready, you can lean in to read a title or step to one side. To change direction, use your headset’s recenter control.
+
 1. `MainMenuScene` (Main Interface): Adjust language, screen brightness, and most importantly, fine-tune audio latency based on your VR streaming situation.
-2. `SongSelectScene` (Song Selection) — The library lists osu! Standard difficulties. Search, filter by Storyboard or Video, browse Favorites or Recent, or build custom playlists and pick a random song to preview. Choose a difficulty, then turn on AutoPlay to watch a demonstration or select other Mods and play it yourself. Playlists also offer Next Song.
+2. `SongSelectScene` (Song selection) — Search osu! Standard difficulties, filter by Storyboard or Video, browse Favorites or Recent, build playlists or preview a random song. Pick a difficulty, then turn on AutoPlay to watch or choose your Mods and play. BPM and duration reflect the selected speed. Both turn red for DT and green for HT.
 3. `GameScene` (Gameplay Core): Need a break? Press `X` on the left controller or `A` on the right to open the pause panel. Press again to resume after a three-second countdown. You can also use `Menu` or `Options` where supported, or `Esc` on the keyboard. When Storyboard events or beatmap sounds still play out after the last note, a “Skip Outro” prompt appears at the bottom right. Selecting it goes straight to the results screen while the music keeps playing.
 4. `ResultScene` (Results Lobby) — Check your grade, score, accuracy, max combo and judgement counts. Retry the beatmap or return to song selection. Playlists add “Next Song” to keep going, and AutoPlay counts down five seconds before continuing unless you cancel it.
 
 **Playing a map**: Use the trigger to select menu items. During a song, aim with your rays to hit notes. You don’t need to press a button for each hit.
 
 * **Circle**: Aim either ray at the note as the approach circle shrinks to meet its edge.
-* **Slider**: Aim at the head, then follow the slider ball all the way to the end, reversing direction at each repeat.
+* **Slider** — Aim at the head, follow the slider ball and reverse direction at each repeat. A perfect slider requires the head, every tick and repeat, and the tail.
 * **Spinner**: Move the ray in circles around the centre, as if you were stirring a cup of coffee. Keep it inside the spinner.
 
 ---
@@ -185,7 +191,7 @@ A: Streaming and audio output can introduce latency when using Quest Link, Air L
 A: Yes. Use `XR Device Simulator` with a keyboard and mouse. In your PR, describe what you simulated and what still needs testing on a headset. You can also help with translations and documentation.
 
 **Q5: Which devices does the standalone headset version support?**
-A: Since v0.7.1 there is a Standalone VR (Android) build, targeting six mainstream headsets: Pico Neo 3 / Pico 4 / Pico 4 Ultra / Meta Quest 2 / Quest 3 / Quest 3S. Android video playback verified working; input and frame times continue to receive device-by-device checks, and controller profiles on the Android OpenXR path are slated for a future update. Quality presets are split into four tiers per platform, standalone headsets run unlocked, and the default on first launch is medium quality, switchable in settings.
+A: Standalone Android builds have been available since v0.7.1. Target headsets include Pico Neo 3, Pico 4, Pico 4 Ultra, Quest 2, Quest 3 and Quest 3S. Players have reported that gameplay and Storyboards work on Pico Neo 3, Pico 4 Ultra and Quest 3. Those reports didn’t specify a game version. We’re still checking controller input, video decoding and performance during long sessions on each device. Standalone frame rates are uncapped. The game starts on Medium, with four quality presets available in Settings.
 
 **Q6: Why doesn't the Storyboard effect look exactly the same as in osu!?**
 A: Ether’s Storyboard engine draws on osu!lazer and storybrew. Differences in floating-point precision, blending and texture sampling between Unity and osu! can affect the result. If an animation looks off or plays at the wrong time, include a timestamp and tell us whether you compared it with osu!stable or osu!lazer so we can reproduce it.
@@ -211,7 +217,7 @@ Whether you play each note or turn on AutoPlay, the stage should feel like it be
 
 ### Phase 3: Classic osu! Features in VR
 - [x] **Storyboard and video** — Read `.osb` files and animations embedded in `.osu` files. Adjust brightness and opacity after combining the background, video and Storyboard.
-- [x] **Skippable outros** — Results wait for the last playable Storyboard event. A video alone won’t delay results. Select “Skip Outro” to see your score while the music keeps playing.
+- [x] **Skippable outros** — Storyboard visuals and timed sounds can play past the last note. Once the music and timed sounds end, animations that have fully faded out and won’t reappear no longer delay results or the next song. A video alone won’t delay results. Select “Skip Outro” to see your score while the music keeps playing.
 - [x] **Beatmap sounds** — Play timed Storyboard `Sample` events and custom hit sounds for individual objects. Missing hit sound files fall back to the skin’s sounds.
 - [x] **Local audio compatibility** — Support `+` in paths and keep empty WAV samples silent. If an MP3’s Xing header reports zero frames, verify the audio frames and correct only a temporary copy.
 
