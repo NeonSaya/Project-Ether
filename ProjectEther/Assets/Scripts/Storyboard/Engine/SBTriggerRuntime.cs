@@ -78,8 +78,41 @@ namespace OsuVR.Storyboard.Engine
         static SampleSet Bank(string name) =>
             Enum.TryParse(name, true, out SampleSet bank) ? bank : SampleSet.None;
 
+        static void ReplaceBuffer(
+            ref SBFlatTimelineData timeline,
+            NativeArray<SBTriggeredCommand> source,
+            int count,
+            int capacity
+        )
+        {
+            NativeArray<SBTriggeredCommand> replacement;
+            try
+            {
+                replacement = new NativeArray<SBTriggeredCommand>(capacity, Allocator.Persistent);
+            }
+            catch (OutOfMemoryException) when (capacity < timeline.TriggerCommands.Length)
+            {
+                // 缩容仅回收闲置空间。有效历史已提交，内存不足时保留原缓冲继续播放。
+                return;
+            }
+            try
+            {
+                if (count > 0)
+                    NativeArray<SBTriggeredCommand>.Copy(source, replacement, count);
+                if (timeline.TriggerCommands.IsCreated)
+                    timeline.TriggerCommands.Dispose();
+                timeline.TriggerCommands = replacement;
+            }
+            catch
+            {
+                replacement.Dispose();
+                throw;
+            }
+        }
+
         public static void ClearHistory(ref SBFlatTimelineData timeline)
         {
+            timeline.FrameIndex?.Reset();
             if (timeline.Sprites.IsCreated)
             {
                 for (int i = 0; i < timeline.SpriteCount; i++)
@@ -90,14 +123,10 @@ namespace OsuVR.Storyboard.Engine
                 }
             }
             timeline.TriggerCommandCount = 0;
+            timeline.InvalidatedTriggers = 0;
+            timeline.TracksTriggerBounds = false;
             if (timeline.TriggerCommands.IsCreated && timeline.TriggerCommands.Length > 256)
-            {
-                timeline.TriggerCommands.Dispose();
-                timeline.TriggerCommands = new NativeArray<SBTriggeredCommand>(
-                    0,
-                    Allocator.Persistent
-                );
-            }
+                ReplaceBuffer(ref timeline, default, 0, 0);
         }
 
         // 仅已撤销命令不会复活；未来触发仍可能让较早的有效命令重新胜出。
@@ -107,18 +136,24 @@ namespace OsuVR.Storyboard.Engine
             if (count < 128)
                 return;
 
-            int invalid = 0;
-            for (int i = 0; i < count; i++)
-                if (timeline.TriggerCommands[i].Command.Target == -1)
-                    invalid++;
+            // 正常追加已记录撤销数。外部直接提供的历史仍需现场逐项核对。
+            int invalid = timeline.InvalidatedTriggers;
+            if (!timeline.TracksTriggerBounds)
+            {
+                invalid = 0;
+                for (int i = 0; i < count; i++)
+                    if (timeline.TriggerCommands[i].Command.Target == -1)
+                        invalid++;
+            }
             if (invalid < 64 || invalid * 4 < count)
                 return;
 
             int retained = count - invalid;
             var remap = new NativeArray<int>(count, Allocator.Temp);
-            var compacted = new NativeArray<SBTriggeredCommand>(retained, Allocator.Temp);
+            NativeArray<SBTriggeredCommand> compacted = default;
             try
             {
+                compacted = new NativeArray<SBTriggeredCommand>(retained, Allocator.Temp);
                 for (int i = 0; i < count; i++)
                     remap[i] = -1;
                 int write = 0;
@@ -150,29 +185,30 @@ namespace OsuVR.Storyboard.Engine
                     timeline.Sprites[i] = sprite;
                 }
 
-                int capacity = timeline.TriggerCommands.Length;
-                if (capacity > 256 && retained * 4 < capacity)
-                {
-                    var smaller = new NativeArray<SBTriggeredCommand>(
-                        Mathf.NextPowerOfTwo(Math.Max(32, retained * 2)),
-                        Allocator.Persistent
-                    );
-                    if (retained > 0)
-                        NativeArray<SBTriggeredCommand>.Copy(compacted, smaller, retained);
-                    timeline.TriggerCommands.Dispose();
-                    timeline.TriggerCommands = smaller;
-                }
-                else if (retained > 0)
+                // 先让原缓冲与新链头一致，再尝试缩容。即使分配失败，现有历史仍然可用。
+                if (retained > 0)
                     NativeArray<SBTriggeredCommand>.Copy(
                         compacted,
                         timeline.TriggerCommands,
                         retained
                     );
                 timeline.TriggerCommandCount = retained;
+                timeline.InvalidatedTriggers = 0;
+                int capacity = timeline.TriggerCommands.Length;
+                if (capacity > 256 && retained * 4 < capacity)
+                {
+                    ReplaceBuffer(
+                        ref timeline,
+                        timeline.TriggerCommands,
+                        retained,
+                        Mathf.NextPowerOfTwo(Math.Max(32, retained * 2))
+                    );
+                }
             }
             finally
             {
-                compacted.Dispose();
+                if (compacted.IsCreated)
+                    compacted.Dispose();
                 remap.Dispose();
             }
         }
@@ -283,32 +319,38 @@ namespace OsuVR.Storyboard.Engine
                 || definition.Commands.Length == 0
             )
                 return;
-            int required = timeline.TriggerCommandCount + definition.Commands.Length;
+            int required = checked(timeline.TriggerCommandCount + definition.Commands.Length);
             if (required > timeline.TriggerCommands.Length)
             {
-                var larger = new NativeArray<SBTriggeredCommand>(
-                    Mathf.NextPowerOfTwo(Math.Max(32, required)),
-                    Allocator.Persistent
+                ReplaceBuffer(
+                    ref timeline,
+                    timeline.TriggerCommands,
+                    timeline.TriggerCommandCount,
+                    Mathf.NextPowerOfTwo(Math.Max(32, required))
                 );
-                if (timeline.TriggerCommandCount > 0)
-                    NativeArray<SBTriggeredCommand>.Copy(
-                        timeline.TriggerCommands,
-                        larger,
-                        timeline.TriggerCommandCount
-                    );
-                timeline.TriggerCommands.Dispose();
-                timeline.TriggerCommands = larger;
             }
             var sprite = timeline.Sprites[definition.Sprite];
+            if (timeline.TriggerCommandCount == 0)
+            {
+                timeline.TracksTriggerBounds = timeline.TriggerChangeBounds != null;
+                timeline.InvalidatedTriggers = 0;
+            }
+            // 每条链独立跟踪上界。首次触发和重试后的空链没有历史，不能沿用旧值或默认零。
+            double lastChange =
+                timeline.TracksTriggerBounds && sprite.TriggerHead >= 0
+                    ? timeline.TriggerChangeBounds[definition.Sprite]
+                    : double.NegativeInfinity;
             foreach (var template in definition.Commands)
             {
                 var command = template;
                 command.StartTime += time;
                 command.EndTime += time;
-                // 新触发会取消同一属性上排队中的未来变更。
-                // 取消较旧的 P 重置，可以让重新触发的脉冲继续生效。
+                // 只有排队中的未来变更能被撤销。上界包含全部起点与 P 的重置时刻。
+                // 撤销后保留较大的上界，只会多检查，不会遗漏逆向或延迟触发。
+                bool parameter = command.Target >= 7 && command.Target <= 9;
+                bool inOrder = timeline.TracksTriggerBounds && command.StartTime >= lastChange;
                 for (
-                    int previous = sprite.TriggerHead;
+                    int previous = inOrder ? -1 : sprite.TriggerHead;
                     previous >= 0;
                     previous = timeline.TriggerCommands[previous].Next
                 )
@@ -318,11 +360,7 @@ namespace OsuVR.Storyboard.Engine
                         continue;
                     if (older.Command.StartTime > command.StartTime)
                         older.Command.Target = -1;
-                    else if (
-                        command.Target >= 7
-                        && command.Target <= 9
-                        && older.Command.EndTime > command.StartTime
-                    )
+                    else if (parameter && older.Command.EndTime > command.StartTime)
                     {
                         if (older.Command.StartTime > time)
                             older.Command.Target = -1;
@@ -332,8 +370,16 @@ namespace OsuVR.Storyboard.Engine
                             older.Command.BoolEnd = older.Command.BoolStart;
                         }
                     }
+                    else
+                        continue;
+                    if (older.Command.Target == -1)
+                        timeline.InvalidatedTriggers++;
                     timeline.TriggerCommands[previous] = older;
                 }
+                double latest = parameter
+                    ? Math.Max(command.StartTime, command.EndTime)
+                    : command.StartTime;
+                lastChange = Math.Max(lastChange, latest);
                 int index = timeline.TriggerCommandCount++;
                 timeline.TriggerCommands[index] = new SBTriggeredCommand
                 {
@@ -342,6 +388,8 @@ namespace OsuVR.Storyboard.Engine
                 };
                 sprite.TriggerHead = index;
             }
+            if (timeline.TracksTriggerBounds)
+                timeline.TriggerChangeBounds[definition.Sprite] = lastChange;
             // 与 lazer 一致，触发器只添加 transform；它们不会产生 HP 状态，也
             // 不会替换声明的 sprite 生命周期。GroupNumber 由解析器保留。
             timeline.Sprites[definition.Sprite] = sprite;

@@ -18,6 +18,8 @@ Shader "OsuVR/SBInstanced"
             float4x4 _StoryboardVP;
             TEXTURE2D(_MainTex);
             SAMPLER(sampler_MainTex);
+            TEXTURE2D_ARRAY(_SBTextureArray);
+            SAMPLER(sampler_SBTextureArray);
             float4 _MainTex_TexelSize;
             struct Attributes
             {
@@ -30,7 +32,7 @@ Shader "OsuVR/SBInstanced"
                 float4 positionCS : SV_POSITION;
                 float2 uv : TEXCOORD0;
                 float4 color : COLOR;
-                nointerpolation float additive : TEXCOORD1;
+                nointerpolation float slice : TEXCOORD1;
             };
             Varyings vert(Attributes input)
             {
@@ -39,17 +41,23 @@ Shader "OsuVR/SBInstanced"
                 o.positionCS = mul(_StoryboardVP, mul(sprite.objectToWorld, input.positionOS));
                 o.uv = input.uv;
                 o.color = sprite.color;
-                o.additive = sprite.params0.y;
+                o.slice = sprite.params0.z;
                 return o;
+            }
+            float SpriteLod(float2 uv)
+            {
+                // 框架的 UNORM 采样: 编码后的 RGB, LOD 偏置 -0.9, 最大 LOD 3。
+                float2 dx = ddx(uv) * _MainTex_TexelSize.zw;
+                float2 dy = ddy(uv) * _MainTex_TexelSize.zw;
+                return clamp(0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8)) - 0.9, 0.0, 3.0);
             }
             float4 frag(Varyings input) : SV_Target
             {
-                // 框架的 UNORM 采样: 编码后的 RGB, LOD 偏置 -0.9, 最大 LOD 3。
-                float2 dx = ddx(input.uv) * _MainTex_TexelSize.zw;
-                float2 dy = ddy(input.uv) * _MainTex_TexelSize.zw;
-                float lod = clamp(0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8)) - 0.9, 0.0, 3.0);
-                float4 c = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, input.uv, lod) * input.color;
-                return c;
+                return SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, input.uv, SpriteLod(input.uv)) * input.color;
+            }
+            float4 fragArray(Varyings input) : SV_Target
+            {
+                return SAMPLE_TEXTURE2D_ARRAY_LOD(_SBTextureArray, sampler_SBTextureArray, input.uv, input.slice, SpriteLod(input.uv)) * input.color;
             }
             float _UnderlayEncoded;
             Varyings vertBackground(Attributes input)
@@ -58,7 +66,7 @@ Shader "OsuVR/SBInstanced"
                 o.positionCS = float4(input.positionOS.xy * 2.0, 0, 1);
                 o.uv = input.uv;
                 o.color = 1;
-                o.additive = 0;
+                o.slice = 0;
                 return o;
             }
             float4 fragBackground(Varyings input) : SV_Target
@@ -111,6 +119,37 @@ Shader "OsuVR/SBInstanced"
             #pragma vertex vertBackground
             #pragma fragment fragBackground
             #pragma target 4.5
+            ENDHLSL
+        }
+        // 保留原来的三个通道及索引。仅同尺寸、同采样参数的小图使用数组。
+        Pass
+        {
+            Name "SB_AlphaArray"
+            Cull Off
+            ZWrite Off
+            ZTest Always
+            Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha
+            HLSLPROGRAM
+            #pragma vertex vert
+            #pragma fragment fragArray
+            #pragma target 4.5
+            #pragma require 2darray
+            #pragma multi_compile_instancing
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "SB_AdditiveArray"
+            Cull Off
+            ZWrite Off
+            ZTest Always
+            Blend SrcAlpha One, Zero One
+            HLSLPROGRAM
+            #pragma vertex vert
+            #pragma fragment fragArray
+            #pragma target 4.5
+            #pragma require 2darray
+            #pragma multi_compile_instancing
             ENDHLSL
         }
     }

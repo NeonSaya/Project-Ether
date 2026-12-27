@@ -1,13 +1,15 @@
 using System.Collections.Generic;
 using OsuVR.Storyboard.Data;
 using Unity.Collections;
+using Unity.Jobs;
+using Unity.Mathematics;
 using UnityEngine;
 
 namespace OsuVR.Storyboard.Engine
 {
     /// <summary>
     /// 加载时一次性转换: SBElement 树 → NativeArray 扁平数据
-    /// 复用 SBCommandGroupBuilder 进行命令展开 (M→X+Y, S→SX+SY, V→SX+SY)
+    /// 复用 SBCommandGroupBuilder 进行命令展开 (M、V 分为双轴，S 保留等比缩放)
     /// 输出的 NativeArray 使用 Allocator.Persistent, 运行时只读, 由 StoryboardRenderer 管理生命周期
     /// </summary>
     public struct SBFlatTimelineData : System.IDisposable
@@ -21,9 +23,64 @@ namespace OsuVR.Storyboard.Engine
         public NativeArray<SBTriggeredCommand> TriggerCommands;
         public int TriggerCommandCount;
         public int SpriteCount;
+        internal bool TracksTriggerBounds;
+        internal double[] TriggerChangeBounds;
+        internal int InvalidatedTriggers;
+        internal SBFrameIndex FrameIndex;
+        bool useIndex;
+
+        internal void InitializeFrameIndex(double[] endTimes)
+        {
+            if (endTimes != null && endTimes.Length != SpriteCount)
+                throw new System.ArgumentException(
+                    "精灵结束时间表与原始时间轴长度不同。",
+                    nameof(endTimes)
+                );
+            FrameIndex?.Dispose();
+            FrameIndex = null;
+            useIndex = false;
+            FrameIndex = SBFrameIndex.Create(this, endTimes);
+        }
+
+        internal int PeakSpriteCount => FrameIndex?.PeakCount ?? SpriteCount;
+
+        internal int PrepareFrame(double time)
+        {
+            useIndex = FrameIndex != null && math.isfinite(time);
+            return useIndex ? FrameIndex.Prepare(time) : SpriteCount;
+        }
+
+        internal int SourceSpriteIndex(int index) =>
+            useIndex ? FrameIndex.SourceIndex(index) : index;
+
+        internal JobHandle ScheduleEvaluation(
+            double time,
+            float xOffset,
+            NativeArray<SpriteInputData> output,
+            int count
+        )
+        {
+            var job = new SBEvaluateTimelineJob
+            {
+                Sprites = Sprites,
+                Commands = Commands,
+                Loops = Loops,
+                FrameMap = FrameMap,
+                TriggerCommands = TriggerCommands,
+                Output = output,
+                CurrentTime = time,
+                SpriteCount = SpriteCount,
+                XOffset = xOffset,
+            };
+            return useIndex ? FrameIndex.Schedule(job, count) : job.Schedule(count, 64);
+        }
 
         public void Dispose()
         {
+            FrameIndex?.Dispose();
+            FrameIndex = null;
+            useIndex = false;
+            TriggerChangeBounds = null;
             if (Sprites.IsCreated)
                 Sprites.Dispose();
             if (Commands.IsCreated)
@@ -51,96 +108,94 @@ namespace OsuVR.Storyboard.Engine
             Vector2Int[] textureDimensions
         )
         {
-            var flatSprites = new List<SBSpriteFlatData>();
-            var flatCommands = new List<SBCommandFlatData>();
-            var flatLoops = new List<SBLoopFlatData>();
-            var frameMap = new List<int>();
-
-            int totalElements = storyboard.TotalElementCount;
-            if (totalElements == 0)
+            // 先精确统计实际参与渲染的图层，直接写最终数组，避免大型命令表的多次整份复制。
+            int sprites = 0,
+                commands = 0,
+                loops = 0,
+                frames = 0;
+            bool hasTriggers = false;
+            checked
             {
-                return new SBFlatTimelineData
+                foreach (var element in storyboard.GetAllElementsInRenderOrder())
                 {
-                    Sprites = new NativeArray<SBSpriteFlatData>(0, Allocator.Persistent),
-                    Commands = new NativeArray<SBCommandFlatData>(0, Allocator.Persistent),
-                    Loops = new NativeArray<SBLoopFlatData>(0, Allocator.Persistent),
-                    FrameMap = new NativeArray<int>(0, Allocator.Persistent),
-                    TriggerCommands = new NativeArray<SBTriggeredCommand>(0, Allocator.Persistent),
-                    SpriteCount = 0,
-                };
-            }
-
-            // 按层遍历所有元素 (Background → Overlay)
-            for (int layer = 0; layer < 5; layer++)
-            {
-                if (layer == (int)SBLayer.Fail && !storyboard.IsFailState)
-                    continue;
-                if (layer == (int)SBLayer.Pass && storyboard.IsFailState)
-                    continue;
-                var elements = storyboard.Layers[layer];
-                if (elements == null)
-                    continue;
-
-                for (int ei = 0; ei < elements.Count; ei++)
-                {
-                    var element = elements[ei];
-                    FlattenElement(
-                        element,
-                        textureIndexMap,
-                        textureDimensions,
-                        flatSprites,
-                        flatCommands,
-                        flatLoops,
-                        frameMap
-                    );
+                    sprites++;
+                    hasTriggers |= element.Triggers.Count != 0;
+                    commands += SBCommandGroupBuilder.CountDirect(element);
+                    loops += element.Loops.Count;
+                    foreach (var loop in element.Loops)
+                        commands += SBCommandGroupBuilder.CountDirect(loop);
+                    if (element is SBStoryboardAnimation animation && animation.FrameCount > 0)
+                        frames += animation.FrameCount;
                 }
             }
 
-            SBDebugLog.Log(
-                $"[Flattener] {flatSprites.Count} sprites, {flatCommands.Count} commands, {flatLoops.Count} loops, {frameMap.Count} anim frames"
-            );
-
-            // 转为 NativeArray
-            var result = new SBFlatTimelineData
+            var writer = new TimelineWriter();
+            bool completed = false;
+            try
             {
-                TriggerCommands = new NativeArray<SBTriggeredCommand>(0, Allocator.Persistent),
-                SpriteCount = flatSprites.Count,
-                Sprites = new NativeArray<SBSpriteFlatData>(
-                    flatSprites.Count,
+                if (hasTriggers)
+                    writer.Data.TriggerChangeBounds = new double[sprites];
+                writer.Data.Sprites = new NativeArray<SBSpriteFlatData>(
+                    sprites,
                     Allocator.Persistent
-                ),
-                Commands = new NativeArray<SBCommandFlatData>(
-                    flatCommands.Count,
+                );
+                writer.Data.Commands = new NativeArray<SBCommandFlatData>(
+                    commands,
                     Allocator.Persistent
-                ),
-                Loops = new NativeArray<SBLoopFlatData>(flatLoops.Count, Allocator.Persistent),
-                FrameMap = new NativeArray<int>(frameMap.Count, Allocator.Persistent),
-            };
+                );
+                writer.Data.Loops = new NativeArray<SBLoopFlatData>(loops, Allocator.Persistent);
+                writer.Data.FrameMap = new NativeArray<int>(frames, Allocator.Persistent);
+                writer.Data.TriggerCommands = new NativeArray<SBTriggeredCommand>(
+                    0,
+                    Allocator.Persistent
+                );
 
-            if (flatSprites.Count > 0)
-                NativeArray<SBSpriteFlatData>.Copy(flatSprites.ToArray(), result.Sprites);
-            if (flatCommands.Count > 0)
-                NativeArray<SBCommandFlatData>.Copy(flatCommands.ToArray(), result.Commands);
-            if (flatLoops.Count > 0)
-                NativeArray<SBLoopFlatData>.Copy(flatLoops.ToArray(), result.Loops);
-            if (frameMap.Count > 0)
-                NativeArray<int>.Copy(frameMap.ToArray(), result.FrameMap);
+                foreach (var element in storyboard.GetAllElementsInRenderOrder())
+                    FlattenElement(element, textureIndexMap, textureDimensions, ref writer);
+                if (
+                    writer.Data.SpriteCount != sprites
+                    || writer.CommandCount != commands
+                    || writer.LoopCount != loops
+                    || writer.FrameCount != frames
+                )
+                    throw new System.InvalidOperationException("时间轴预分配数量与实际命令不符。");
+                SBDebugLog.Log(
+                    $"[Flattener] {sprites} sprites, {commands} commands, {loops} loops, {frames} anim frames"
+                );
+                completed = true;
+                return writer.Data;
+            }
+            finally
+            {
+                if (!completed)
+                    writer.Data.Dispose();
+            }
+        }
 
-            return result;
+        struct TimelineWriter
+        {
+            public SBFlatTimelineData Data;
+            public int CommandCount;
+            public int LoopCount;
+            public int FrameCount;
         }
 
         static void RemoveAbortedParameterWindows(SBCommandGroup group)
         {
-            var parameters = new List<(SBBoolCommand command, double offset)>();
+            List<(SBBoolCommand command, double offset)> parameters = null;
             foreach (var command in group.Commands)
             {
                 if (command is SBBoolCommand parameter)
-                    parameters.Add((parameter, 0));
+                    (parameters ??= new List<(SBBoolCommand, double)>()).Add((parameter, 0));
                 if (command is SBLoopCommand loop)
                     foreach (var inner in loop.InnerGroup.Commands)
                         if (inner is SBBoolCommand p)
-                            parameters.Add((p, loop.StartTime));
+                            (parameters ??= new List<(SBBoolCommand, double)>()).Add(
+                                (p, loop.StartTime)
+                            );
             }
+            if (parameters == null || parameters.Count < 2)
+                return;
             parameters.Sort(
                 (a, b) =>
                 {
@@ -153,31 +208,36 @@ namespace OsuVR.Storyboard.Engine
                     return order != 0 ? order : a.command.Sequence.CompareTo(b.command.Sequence);
                 }
             );
-            // Framework 的 AddTransform 会移除同一属性上尚未生效的 transform。
-            // 在前一个 P 窗口内加入新 P 的起点，会移除它排队中的重置；
-            // 中止该序列同样会移除它尚未应用的循环起点。
-            // 保持源时间不变，因为 sprite 的生命周期仍由声明决定。
-            for (int i = 0; i < parameters.Count; i++)
-            for (int j = 0; j < i; j++)
+            // 同属性新窗口会撤销与之重叠的前一窗口。更早窗口要么已结束，要么已被撤销。
+            // 仍按声明的时间决定精灵寿命，零时长参数也能撤销先前排队的重置。
+            for (
+                int target = (int)SBCommandTarget.BlendingMode;
+                target <= (int)SBCommandTarget.FlipV;
+                target++
+            )
             {
-                var earlier = parameters[j];
-                var later = parameters[i];
-                if (
-                    earlier.command.Target != later.command.Target
-                    || earlier.command.Suppressed
-                    || earlier.command.ResetSuppressed
-                    || earlier.command.StartTime == earlier.command.EndTime
-                )
-                    continue;
-                if (
-                    earlier.command.EndTime + earlier.offset
-                    <= later.command.StartTime + later.offset
-                )
-                    continue;
-                if (earlier.command.StartTime + earlier.offset > 0)
-                    earlier.command.Suppressed = true;
-                else
-                    earlier.command.ResetSuppressed = true;
+                (SBBoolCommand command, double offset) previous = default;
+                foreach (var current in parameters)
+                {
+                    if ((int)current.command.Target != target)
+                        continue;
+                    var prior = previous.command;
+                    if (
+                        prior != null
+                        && prior.StartTime != prior.EndTime
+                        && !(
+                            prior.EndTime + previous.offset
+                            <= current.command.StartTime + current.offset
+                        )
+                    )
+                    {
+                        if (prior.StartTime + previous.offset > 0)
+                            prior.Suppressed = true;
+                        else
+                            prior.ResetSuppressed = true;
+                    }
+                    previous = current;
+                }
             }
         }
 
@@ -185,53 +245,25 @@ namespace OsuVR.Storyboard.Engine
             SBElement element,
             Dictionary<string, int> textureIndexMap,
             Vector2Int[] textureDimensions,
-            List<SBSpriteFlatData> outSprites,
-            List<SBCommandFlatData> outCommands,
-            List<SBLoopFlatData> outLoops,
-            List<int> frameMap
+            ref TimelineWriter writer
         )
         {
-            // 1. 使用现有 SBCommandGroupBuilder 展开命令 (M→X+Y, S→SX+SY, etc.)
             var group = SBCommandGroupBuilder.Build(element);
             RemoveAbortedParameterWindows(group);
 
-            int loopOffset = outLoops.Count;
+            int loopOffset = writer.LoopCount;
+            foreach (var command in group.Commands)
+                if (command is SBLoopCommand loop)
+                    FlattenLoopInner(loop, ref writer);
 
-            // 2. 分离直接命令和 Loop 命令
-            var directCmds = new List<SBSpriteCommand>();
-            for (int i = 0; i < group.Commands.Count; i++)
-            {
-                var cmd = group.Commands[i];
-                if (cmd is SBLoopCommand loopCmd)
-                {
-                    // 扁平化 Loop 内层命令
-                    FlattenLoopInner(loopCmd, outCommands, outLoops);
-                }
-                else
-                {
-                    directCmds.Add(cmd);
-                }
-            }
+            // 命令组已排好序，循环体写完后再记录直接命令的起点。
+            int cmdOffset = writer.CommandCount;
+            foreach (var command in group.Commands)
+                if (command is not SBLoopCommand)
+                    writer.Data.Commands[writer.CommandCount++] = ConvertCommand(command);
+            int cmdCount = writer.CommandCount - cmdOffset;
+            int loopCount = writer.LoopCount - loopOffset;
 
-            // [修复] cmdOffset 必须在 FlattenLoopInner 追加内层命令之后再采样，
-            // 否则 sprite 的直接命令窗口会混入 Loop 内层命令，Job 在 Loop 开始前就按绝对时间求值它们
-            int cmdOffset = outCommands.Count;
-
-            // 3. 直接命令按 StartTime 排序后写入 flat array
-            directCmds.Sort(
-                (a, b) =>
-                {
-                    return CompareCommands(a, b);
-                }
-            );
-
-            for (int i = 0; i < directCmds.Count; i++)
-                outCommands.Add(ConvertCommand(directCmds[i]));
-
-            int cmdCount = outCommands.Count - cmdOffset;
-            int loopCount = outLoops.Count - loopOffset;
-
-            // 4. 纹理索引
             int texIndex = -1;
             int texWidth = 0,
                 texHeight = 0;
@@ -248,7 +280,7 @@ namespace OsuVR.Storyboard.Engine
                 animFrameCount = anim.FrameCount;
                 animFrameDelay = anim.FrameDelay;
                 animLoopType = (int)anim.LoopType;
-                animFrameMapOffset = frameMap.Count;
+                animFrameMapOffset = writer.FrameCount;
 
                 bool dimsResolved = false;
                 for (int f = 0; f < anim.FrameCount; f++)
@@ -272,7 +304,7 @@ namespace OsuVR.Storyboard.Engine
                             dimsResolved = true;
                         }
                     }
-                    frameMap.Add(slice);
+                    writer.Data.FrameMap[writer.FrameCount++] = slice;
                 }
                 // 动画 sprite 的 TexIndex 由 Burst Job 经 FrameMap 动态解析
                 texIndex = -1;
@@ -291,7 +323,7 @@ namespace OsuVR.Storyboard.Engine
                 }
             }
 
-            // 5. 构建 SpriteFlatData
+            // 计算声明寿命，保留循环内的首次偏移。
             double startTime = double.MaxValue;
             foreach (var command in group.Commands)
             {
@@ -349,65 +381,45 @@ namespace OsuVR.Storyboard.Engine
                 AnimFrameMapOffset = animFrameMapOffset,
             };
 
-            // 应用初始值 (从最早的直接命令中提取)
-            var initialCommands = new List<SBSpriteCommand>(directCmds);
-            foreach (var command in group.Commands)
-                if (command is SBLoopCommand loop)
-                    foreach (var inner in loop.InnerGroup.Commands)
-                        initialCommands.Add(inner.CreateOffsetCommand(loop.StartTime));
-            initialCommands.Sort(CompareCommands);
+            // 无循环时可直接读有序命令。存在循环时才需要合并首轮相对命令并重新排序。
+            var initialCommands = group.Commands;
+            if (loopCount > 0)
+            {
+                initialCommands = new List<SBSpriteCommand>(cmdCount);
+                foreach (var command in group.Commands)
+                    if (command is not SBLoopCommand)
+                        initialCommands.Add(command);
+                foreach (var command in group.Commands)
+                    if (command is SBLoopCommand loop)
+                        foreach (var inner in loop.InnerGroup.Commands)
+                            initialCommands.Add(inner.CreateOffsetCommand(loop.StartTime));
+                initialCommands.Sort(CompareCommands);
+            }
             ApplyInitialValues(initialCommands, ref sprite);
-
-            outSprites.Add(sprite);
+            writer.Data.Sprites[writer.Data.SpriteCount++] = sprite;
         }
 
-        static void FlattenLoopInner(
-            SBLoopCommand loopCmd,
-            List<SBCommandFlatData> outCommands,
-            List<SBLoopFlatData> outLoops
-        )
+        static void FlattenLoopInner(SBLoopCommand loop, ref TimelineWriter writer)
         {
-            int innerOffset = outCommands.Count;
-
-            // 展开内层命令
-            var innerCmds = new List<SBSpriteCommand>();
-            for (int i = 0; i < loopCmd.InnerGroup.Commands.Count; i++)
+            int offset = writer.CommandCount;
+            foreach (var command in loop.InnerGroup.Commands)
             {
-                var cmd = loopCmd.InnerGroup.Commands[i];
-                if (cmd is SBLoopCommand)
+                if (command is SBLoopCommand)
                 {
-                    // 嵌套 Loop: 直接展平内层命令 (osu! 实践中极少出现)
-                    // 简化处理: 忽略嵌套 Loop, 仅取直接命令
                     SBDebugLog.Log("[Flattener] 警告: 嵌套 Loop 被展平");
                     continue;
                 }
-                innerCmds.Add(cmd);
+                writer.Data.Commands[writer.CommandCount++] = ConvertCommand(command);
             }
 
-            innerCmds.Sort(
-                (a, b) =>
-                {
-                    return CompareCommands(a, b);
-                }
-            );
-
-            for (int i = 0; i < innerCmds.Count; i++)
-                outCommands.Add(ConvertCommand(innerCmds[i]));
-
-            int innerCount = outCommands.Count - innerOffset;
-
-            double loopDuration = loopCmd.LoopDuration;
-
-            outLoops.Add(
-                new SBLoopFlatData
-                {
-                    StartTime = loopCmd.StartTime,
-                    LoopDuration = loopDuration,
-                    LoopCount = loopCmd.LoopCount,
-                    InnerCmdOffset = innerOffset,
-                    InnerCmdCount = innerCount,
-                }
-            );
+            writer.Data.Loops[writer.LoopCount++] = new SBLoopFlatData
+            {
+                StartTime = loop.StartTime,
+                LoopDuration = loop.LoopDuration,
+                LoopCount = loop.LoopCount,
+                InnerCmdOffset = offset,
+                InnerCmdCount = writer.CommandCount - offset,
+            };
         }
 
         static int CompareCommands(SBSpriteCommand a, SBSpriteCommand b)
@@ -464,16 +476,16 @@ namespace OsuVR.Storyboard.Engine
         /// </summary>
         static void ApplyInitialValues(List<SBSpriteCommand> cmds, ref SBSpriteFlatData sprite)
         {
-            var found = new HashSet<int>();
+            int found = 0;
             for (int i = 0; i < cmds.Count; i++)
             {
                 var cmd = cmds[i];
                 if (cmd is SBBoolCommand suppressed && suppressed.Suppressed)
                     continue;
-                int target = (int)cmd.Target;
-                if (found.Contains(target))
+                int target = 1 << (int)cmd.Target;
+                if ((found & target) != 0)
                     continue;
-                found.Add(target);
+                found |= target;
 
                 switch (cmd)
                 {
