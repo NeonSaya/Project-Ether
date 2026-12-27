@@ -726,8 +726,7 @@ namespace OsuVR
             // 播放特效
             if (CodeOnlyVFX.Instance != null)
             {
-                double acc01 = 1.0 - (System.Math.Abs(accuracy) / EffectiveHitWindow);
-                int score = RhythmGameManager.CalculateScoreFromAccuracy(acc01);
+                int score = JudgementConfig.ScoreFromHitOffset(accuracy, EffectiveHitWindow);
                 CodeOnlyVFX.Instance.PlayHit(
                     transform.position,
                     transform.rotation,

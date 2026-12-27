@@ -140,11 +140,11 @@ public class FilePickerActivity extends UnityPlayerActivity
                 String name = queryDisplayName(app, uri);
                 if (name == null || name.isEmpty())
                     name = "imported.osz";
-                if (!name.endsWith(".osz"))
-                    name = name + ".osz";
+                if (name.regionMatches(true, name.length() - 4, ".osz", 0, 4))
+                    name = name.substring(0, name.length() - 4);
+                name = name + ".osz";
                 name = sanitizeFileName(name);
 
-                File dest = new File(songsDir, name);
                 in = app.getContentResolver().openInputStream(uri);
                 if (in == null)
                     throw new IOException("Content provider returned no stream");
@@ -167,9 +167,7 @@ public class FilePickerActivity extends UnityPlayerActivity
                 out = null;
                 if (total == 0)
                     throw new IOException("Content provider returned an empty file");
-                // 同目录发布完整文件，读取失败时不碰已有的归档。
-                if (!temporary.renameTo(dest))
-                    throw new IOException("Cannot publish copied archive");
+                name = publishArchive(temporary, songsDir, name);
                 temporary = null;
                 Log.i(TAG, "copied " + name + " (" + total + " bytes)");
 
@@ -257,6 +255,22 @@ public class FilePickerActivity extends UnityPlayerActivity
                 cursor.close();
         }
         return null;
+    }
+
+    // 同批、跨批的重名文件都不能覆盖尚未处理的归档，回执使用最终实际文件名。
+    private static synchronized String publishArchive(File temporary, File folder, String name)
+        throws IOException
+    {
+        String stem = name.substring(0, name.length() - 4);
+        File dest = new File(folder, name);
+        for (int index = 2; dest.exists(); index++)
+            dest = new File(folder, stem + " (" + index + ").osz");
+
+        if (android.os.Build.VERSION.SDK_INT >= 26)
+            java.nio.file.Files.move(temporary.toPath(), dest.toPath());
+        else if (!temporary.renameTo(dest))
+            throw new IOException("Cannot publish copied archive");
+        return dest.getName();
     }
 
     private static String sanitizeFileName(String name)

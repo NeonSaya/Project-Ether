@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using OsuVR.Storyboard.Data;
 using UnityEngine;
-using UnityEngine.Networking;
 
 namespace OsuVR
 {
@@ -189,6 +188,8 @@ namespace OsuVR
         {
             UnloadBeatmapSamples();
             FileSamples = BeatmapSamplePlayer.Create(this, events, objects);
+            if (FileSamples != null)
+                _loadFilesCoroutine = StartCoroutine(FileSamples.Load(mapFolderPath));
             _loadSamplesCoroutine = StartCoroutine(LoadSamplesRoutine(mapFolderPath));
         }
 
@@ -209,51 +210,82 @@ namespace OsuVR
                 StopCoroutine(_loadSamplesCoroutine);
                 _loadSamplesCoroutine = null;
             }
+            if (_loadFilesCoroutine != null)
+            {
+                StopCoroutine(_loadFilesCoroutine);
+                _loadFilesCoroutine = null;
+            }
+            skinRequest?.Dispose();
+            skinRequest = null;
+            loadingSkin = false;
             FileSamples?.Clear();
             FileSamples = null;
         }
 
         private Coroutine _loadSamplesCoroutine;
+        private Coroutine _loadFilesCoroutine;
+        private BeatmapAudioRequest skinRequest;
+        private bool loadingSkin;
+        internal bool LoadingBeatmapSamples => loadingSkin || FileSamples?.IsLoading == true;
 
         private IEnumerator LoadSamplesRoutine(string folder)
         {
-            if (FileSamples != null)
-                yield return FileSamples.Load(folder);
-            // Android 文件系统大小写敏感：".WAV" 用 "*.wav" 模式匹配不到，改为全量枚举+忽略大小写过滤
-            string[] files = Directory.GetFiles(folder);
-            foreach (var filePath in files)
+            loadingSkin = true;
+            try
             {
-                if (!filePath.EndsWith(".wav", System.StringComparison.OrdinalIgnoreCase))
-                    continue;
-                string fileName = Path.GetFileNameWithoutExtension(filePath).ToLower();
-
-                if (!fileName.Contains("hit") && !fileName.Contains("slider"))
-                    continue;
-
-                string url = BeatmapAssetPath.AudioUri(filePath);
-                using (
-                    UnityWebRequest www = UnityWebRequestMultimedia.GetAudioClip(url, AudioType.WAV)
-                )
+                string[] files;
+                try
                 {
-                    yield return www.SendWebRequest();
-                    if (www.result == UnityWebRequest.Result.Success)
-                    {
-                        AudioClip clip = DownloadHandlerAudioClip.GetContent(www);
-                        if (clip == null)
-                            continue;
-                        if (clip.samples <= 0)
-                        {
-                            // 允许谱师用空 WAV 静音。保留音效键来阻止默认皮肤回填，零采样不能交给 FMOD 播放。
-                            beatmapSkinCache[fileName] = null;
-                            Destroy(clip);
-                            continue;
-                        }
-                        clip.name = fileName;
-                        beatmapSkinCache[fileName] = clip;
-                    }
+                    files = Directory.GetFiles(folder);
                 }
+                catch (System.Exception e)
+                    when (e is IOException || e is System.UnauthorizedAccessException)
+                {
+                    Debug.LogWarning($"[Audio] 无法读取谱面音效目录，使用默认音效: {e.Message}");
+                    yield break;
+                }
+
+                foreach (var filePath in files)
+                {
+                    if (!filePath.EndsWith(".wav", System.StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    string fileName = Path.GetFileNameWithoutExtension(filePath).ToLowerInvariant();
+                    // 文件名样本已由 FileSamples 单独加载，这里只等待皮肤键可能使用的 WAV。
+                    if (
+                        !fileName.StartsWith("normal-", System.StringComparison.Ordinal)
+                        && !fileName.StartsWith("soft-", System.StringComparison.Ordinal)
+                        && !fileName.StartsWith("drum-", System.StringComparison.Ordinal)
+                    )
+                        continue;
+                    if (!fileName.Contains("-hit") && !fileName.Contains("-slider"))
+                        continue;
+
+                    AudioClip clip;
+                    using (skinRequest = new BeatmapAudioRequest(filePath, AudioType.WAV, 10))
+                    {
+                        while (!skinRequest.TryFinish(out clip))
+                            yield return null;
+                        // 空 WAV 是明确的静音键，其他加载失败仍走默认音效。
+                        if (clip == null && !skinRequest.DecodedEmpty)
+                            continue;
+                    }
+
+                    if (clip != null)
+                        clip.name = fileName;
+                    if (
+                        beatmapSkinCache.TryGetValue(fileName, out var previous)
+                        && previous != null
+                    )
+                        Destroy(previous);
+                    beatmapSkinCache[fileName] = clip;
+                }
+                Debug.Log($"[Audio] 加载了 {beatmapSkinCache.Count} 个自定义音效");
             }
-            Debug.Log($"[Audio] 加载了 {beatmapSkinCache.Count} 个自定义音效");
+            finally
+            {
+                skinRequest = null;
+                loadingSkin = false;
+            }
         }
 
         // =========================================================
@@ -363,7 +395,7 @@ namespace OsuVR
                     float vol = file.Volume > 0 ? file.Volume / 100f : volume;
                     var set = ConvertBankToSampleSet(file.Bank);
                     if (!TryPlayFile(file.Filename, set, vol, x))
-                        PlaySpecificSample(set, HitSoundType.Normal, 0, vol, x);
+                        PlaySpecificSample(set, HitSoundType.Normal, file.CustomSampleBank, vol, x);
                 }
                 else if (sample is BankHitSampleInfo bankSample)
                 {
@@ -573,9 +605,9 @@ namespace OsuVR
             var h = (set, type, index, isSlide, isTick);
             if (!_searchKeyCache.TryGetValue(h, out string key))
             {
-                string prefix = set.ToString().ToLower();
+                string prefix = set.ToString().ToLowerInvariant();
                 string middle = "hit";
-                string suffix = type.ToString().ToLower();
+                string suffix = type.ToString().ToLowerInvariant();
 
                 if (isSlide)
                 {
