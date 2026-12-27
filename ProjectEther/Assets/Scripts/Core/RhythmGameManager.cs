@@ -355,8 +355,7 @@ namespace OsuVR
                     || (settings.enableStoryboard && settings.enableStoryboardPlayback)
                 )
                 {
-                    double lastEvent = StoryboardRenderer.Instance?.LatestEventTimeMs ?? 0d;
-                    outroEndMs = System.Math.Max(outroEndMs, lastEvent);
+                    outroEndMs = System.Math.Max(outroEndMs, GetStoryboardOutroEndMs());
                     outroEndMs = System.Math.Max(outroEndMs, fileSamples?.LastEventMs ?? 0d);
                 }
 
@@ -367,6 +366,30 @@ namespace OsuVR
 
             if (currentMusicTimeMs >= outroEndMs + ResultsDelayMs)
                 ShowResults();
+        }
+
+        private double GetStoryboardOutroEndMs()
+        {
+            var renderer = StoryboardRenderer.Instance;
+            if (renderer == null)
+                return 0d;
+
+            double visibleEnd = renderer.LatestEventTimeMs;
+            double declaredEnd = renderer.DeclaredEventTimeMs;
+            if (declaredEnd <= visibleEnd)
+                return visibleEnd;
+
+            // 只有已证明永久透明的尾段才缩短等待。保留原有音乐尾声，不把普通谱或视频延长到歌曲结束。
+            var clip = musicSource != null ? musicSource.clip : musicClip;
+            if (clip == null || clip.frequency <= 0 || clip.samples <= 0)
+                return visibleEnd;
+
+            // 与 UpdateCurrentTime 使用同一谱面时钟。音频样本已经在原曲时间轴上，无需再换算倍速。
+            double audioEnd =
+                clip.samples * 1000d / clip.frequency
+                - universalOffsetMs
+                - INHERENT_AUDIO_LATENCY_MS;
+            return System.Math.Max(visibleEnd, System.Math.Min(declaredEnd, audioEnd));
         }
 
         public bool TryGetOutroSkipTarget(out double targetTimeMs)

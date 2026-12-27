@@ -5,6 +5,24 @@ using Unity.Mathematics;
 
 namespace OsuVR.Storyboard.Engine
 {
+    // 索引只加在渲染器调度的任务上，保留原扁平数据和直接调度的 Job 接口。
+    [BurstCompile]
+    internal struct SBIndexedEvaluateJob : IJobParallelFor
+    {
+        public SBEvaluateTimelineJob Evaluator;
+
+        [ReadOnly]
+        public NativeArray<int> SourceIds;
+
+        [ReadOnly]
+        public NativeArray<int> Lookup;
+
+        public void Execute(int i)
+        {
+            Evaluator.Evaluate(i, SourceIds.Length > 0 ? SourceIds[i] : i, Lookup);
+        }
+    }
+
     /// <summary>对每个相互独立的 lazer 属性，求值最后开始的那个 transform。</summary>
     [BurstCompile]
     public struct SBEvaluateTimelineJob : IJobParallelFor
@@ -141,14 +159,16 @@ namespace OsuVR.Storyboard.Engine
             }
         }
 
-        public void Execute(int i)
+        public void Execute(int i) => Evaluate(i, i, default);
+
+        internal void Evaluate(int i, int spriteId, NativeArray<int> lookup)
         {
-            if (i >= SpriteCount)
+            if (spriteId >= SpriteCount)
             {
                 Output[i] = default;
                 return;
             }
-            var sprite = Sprites[i];
+            var sprite = Sprites[spriteId];
             if (CurrentTime < sprite.StartTime || CurrentTime >= sprite.EndTime)
             {
                 Output[i] = default;
@@ -179,8 +199,12 @@ namespace OsuVR.Storyboard.Engine
             var selected = new CandidateSet();
             for (int t = 0; t < selected.Length; t++)
                 selected[t] = new Candidate { Index = -1 };
-            for (int c = sprite.CmdOffset; c < sprite.CmdOffset + sprite.CmdCount; c++)
-                Select(ref selected, c, 0);
+            int header = lookup.IsCreated && lookup.Length > 0 ? lookup[spriteId] : 0;
+            if (header != 0)
+                SelectDirect(ref selected, lookup, header);
+            else
+                for (int c = sprite.CmdOffset; c < sprite.CmdOffset + sprite.CmdCount; c++)
+                    Select(ref selected, c, 0);
             for (int l = sprite.LoopOffset; l < sprite.LoopOffset + sprite.LoopCount; l++)
             {
                 var loop = Loops[l];
@@ -238,6 +262,32 @@ namespace OsuVR.Storyboard.Engine
                 state.TexIndex = (uint)index < (uint)FrameMap.Length ? FrameMap[index] : -1;
             }
             Output[i] = state;
+        }
+
+        void SelectDirect(ref CandidateSet selected, NativeArray<int> lookup, int header)
+        {
+            int first = header + SBFrameIndex.HeaderLength;
+            for (int t = 0; t < SBFrameIndex.Other; t++)
+            {
+                int end = lookup[header + t];
+                int low = first,
+                    high = end;
+                // 保留同起点时按结束时间和原序最后胜出的变换，结束后仍可控制当前值。
+                while (low < high)
+                {
+                    int middle = low + ((high - low) >> 1);
+                    if (Commands[lookup[middle]].StartTime > CurrentTime)
+                        high = middle;
+                    else
+                        low = middle + 1;
+                }
+                if (low > first)
+                    Select(ref selected, lookup[low - 1], 0);
+                first = end;
+            }
+            int remaining = lookup[header + SBFrameIndex.Other];
+            for (int p = first; p < remaining; p++)
+                Select(ref selected, lookup[p], 0);
         }
 
         void Select(

@@ -21,8 +21,16 @@ namespace OsuVR
             string name = reference.Trim().Trim('"').Replace('\\', '/');
             if (string.IsNullOrWhiteSpace(name))
                 return null;
-            if (Path.HasExtension(name))
-                return ResolveFile(folder, name);
+            try
+            {
+                if (Path.HasExtension(name))
+                    return ResolveFile(folder, name);
+            }
+            catch (ArgumentException)
+            {
+                // 部分 Mono 后端会在检查扩展名时提前拒绝非法路径。只略过这一份素材。
+                return null;
+            }
 
             foreach (string extension in ImageExtensions)
             {
