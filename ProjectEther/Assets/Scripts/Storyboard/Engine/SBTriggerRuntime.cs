@@ -214,6 +214,11 @@ namespace OsuVR.Storyboard.Engine
             }
         }
 
+        static SampleSet SampleSetFor(SampleBank bank) =>
+            bank == SampleBank.Soft ? SampleSet.Soft
+            : bank == SampleBank.Drum ? SampleSet.Drum
+            : SampleSet.Normal;
+
         public void FireHitSamples(
             ref SBFlatTimelineData timeline,
             double time,
@@ -229,12 +234,22 @@ namespace OsuVR.Storyboard.Engine
                     matches = true;
                 foreach (var sample in samples)
                 {
+                    // 文件只替代基础音，仍需匹配音色库和完整编号。附加音条件由独立的节点音效满足。
+                    if (sample is FileHitSampleInfo file)
+                    {
+                        if (
+                            (d.NormalBank != 0 && SampleSetFor(file.Bank) != d.NormalBank)
+                            || (
+                                d.CustomIndex.HasValue
+                                && d.CustomIndex.Value != file.CustomSampleBank
+                            )
+                        )
+                            matches = false;
+                        continue;
+                    }
                     if (!(sample is BankHitSampleInfo bank))
                         continue;
-                    SampleSet sampleSet =
-                        bank.Bank == SampleBank.Soft ? SampleSet.Soft
-                        : bank.Bank == SampleBank.Drum ? SampleSet.Drum
-                        : SampleSet.Normal;
+                    SampleSet sampleSet = SampleSetFor(bank.Bank);
                     if (bank.Name == BankHitSampleInfo.HIT_NORMAL)
                     {
                         if (d.NormalBank != 0 && sampleSet != d.NormalBank)

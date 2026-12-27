@@ -29,6 +29,7 @@ namespace OsuVR
         private Button cancelButton;
         private RectTransform timer;
         private int shownSeconds = -1;
+        private bool useDefaultDifficulty;
 
         internal static ResultScreenView Build(ResultScreenController owner)
         {
@@ -234,7 +235,8 @@ namespace OsuVR
             }
             bool original = SettingsManager.Instance?.Settings?.displayOriginalLanguage ?? false;
             nextTitle.text = map.GetDisplayTitle(original);
-            nextDifficulty.text = string.IsNullOrWhiteSpace(map.Version)
+            useDefaultDifficulty = string.IsNullOrWhiteSpace(map.Version);
+            nextDifficulty.text = useDefaultDifficulty
                 ? LocalizationManager.GetText("ui_normal")
                 : map.Version;
             nextPanel.gameObject.SetActive(true);
@@ -258,6 +260,8 @@ namespace OsuVR
             timer.localScale = new Vector3(remaining / duration, 1f, 1f);
             if (!force && shownSeconds == seconds)
                 return;
+            if (force && useDefaultDifficulty)
+                nextDifficulty.text = LocalizationManager.GetText("ui_normal");
             shownSeconds = seconds;
             bool auto = seconds > 0;
             cancelButton.gameObject.SetActive(auto);

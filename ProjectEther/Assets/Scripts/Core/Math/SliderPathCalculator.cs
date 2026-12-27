@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using UnityEngine;
 
 namespace OsuVR
@@ -16,28 +17,51 @@ namespace OsuVR
         public const float CIRCULAR_ARC_TOLERANCE = 0.1f;
         private const float EPSILON = 0.0001f; // 用于浮点数比较的精度
 
+        // 限制单条曲线的临时展开量。超出时交由加载入口报告，不能截断后继续判定。
+        internal const int MaxGeneratedPoints = 131_072;
+        private const long MaxBezierAverages = 2_097_152;
+
+        private static void CheckPointCount(long count)
+        {
+            if (count > MaxGeneratedPoints)
+                throw new InvalidDataException($"滑条展开点数超过 {MaxGeneratedPoints}。");
+        }
+
         /// <summary>
         /// 创建贝塞尔曲线的分段线性逼近
         /// 通过自适应重复细分控制点，直到它们的逼近误差低于给定阈值
         /// </summary>
         /// <param name="controlPoints">曲线的控制点</param>
         /// <returns>表示结果分段线性逼近的点</returns>
-        public static List<Vector2> ApproximatedBezier(List<Vector2> controlPoints)
+        public static List<Vector2> ApproximatedBezier(List<Vector2> controlPoints) =>
+            BuildBezier(controlPoints, null);
+
+        private static List<Vector2> BuildBezier(List<Vector2> controlPoints, SliderBudget budget)
         {
+            CheckPointCount(controlPoints.Count);
             var output = new List<Vector2>(controlPoints.Count);
             if (controlPoints.Count == 0)
                 return output;
 
             // 旧格式用连续重合的控制点标记转角。末点不能另起一段。
             int first = 0;
+            long remaining = MaxBezierAverages;
             for (int i = 1; i < controlPoints.Count - 1; i++)
             {
                 if (!controlPoints[i].Equals(controlPoints[i - 1]))
                     continue;
-                AppendBezier(controlPoints, first, i - first, output);
+                AppendBezier(controlPoints, first, i - first, output, ref remaining, budget);
                 first = i;
             }
-            AppendBezier(controlPoints, first, controlPoints.Count - first, output);
+            AppendBezier(
+                controlPoints,
+                first,
+                controlPoints.Count - first,
+                output,
+                ref remaining,
+                budget
+            );
+            CheckPointCount(output.Count + 1);
             output.Add(controlPoints[^1]);
             return output;
         }
@@ -47,17 +71,27 @@ namespace OsuVR
             List<Vector2> controlPoints,
             int first,
             int length,
-            List<Vector2> output
+            List<Vector2> output,
+            ref long remaining,
+            SliderBudget budget
         )
         {
             if (length < 2)
                 return;
             if (length == 2)
             {
+                CheckPointCount(output.Count + 1);
                 output.Add(controlPoints[first]);
                 return;
             }
             int count = length - 1;
+
+            // 每次弹栈都要做一次完整细分，平坦分支内的近似也不例外。
+            long cost = (long)length * count / 2;
+            if (cost > remaining)
+                throw new InvalidDataException(
+                    $"贝塞尔单段有 {length} 个控制点，超出剩余细分预算（每条最多 {MaxBezierAverages} 次向量平均）。"
+                );
 
             // "toFlatten" 包含所有尚未足够近似的曲线
             // 我们使用栈来模拟递归，而没有栈溢出的风险
@@ -72,10 +106,24 @@ namespace OsuVR
 
             while (toFlatten.Count > 0)
             {
+                remaining -= cost;
+                if (remaining < 0)
+                    throw new InvalidDataException(
+                        $"贝塞尔细分超过 {MaxBezierAverages} 次向量平均。"
+                    );
+                if (budget != null)
+                {
+                    budget.BezierAverages += cost;
+                    if (budget.BezierAverages > SliderBudget.MaxMapBezierAverages)
+                        throw new InvalidDataException(
+                            $"全谱贝塞尔细分超过 {SliderBudget.MaxMapBezierAverages} 次向量平均。"
+                        );
+                }
                 Vector2[] parent = toFlatten.Pop();
 
                 if (BezierIsFlatEnough(parent))
                 {
+                    CheckPointCount(output.Count + count);
                     // 如果当前操作的控制点足够"平坦"，我们使用
                     // De Casteljau 算法的扩展来获得由我们的控制点表示的贝塞尔曲线的分段线性逼近
                     BezierApproximate(
@@ -118,6 +166,7 @@ namespace OsuVR
         /// <returns>表示结果分段线性逼近的点</returns>
         public static List<Vector2> ApproximatedCatmull(List<Vector2> controlPoints)
         {
+            CheckPointCount((long)(controlPoints.Count - 1) * CATMULL_DETAIL * 2);
             List<Vector2> result = new List<Vector2>();
 
             for (int i = 0; i < controlPoints.Count - 1; i++)
@@ -142,12 +191,18 @@ namespace OsuVR
         /// </summary>
         /// <param name="controlPoints">控制点（应为3个点）</param>
         /// <returns>表示结果分段线性逼近的点</returns>
-        public static List<Vector2> ApproximatedCircularArc(List<Vector2> controlPoints)
+        public static List<Vector2> ApproximatedCircularArc(List<Vector2> controlPoints) =>
+            BuildCircularArc(controlPoints, null);
+
+        private static List<Vector2> BuildCircularArc(
+            List<Vector2> controlPoints,
+            SliderBudget budget
+        )
         {
             if (controlPoints.Count != 3)
             {
                 // 如果不是3个点，退回到贝塞尔曲线逼近
-                return ApproximatedBezier(controlPoints);
+                return BuildBezier(controlPoints, budget);
             }
 
             Vector2 a = controlPoints[0];
@@ -158,7 +213,7 @@ namespace OsuVR
             float cross = (b.y - a.y) * (c.x - a.x) - (b.x - a.x) * (c.y - a.y);
             if (Mathf.Abs(cross) < EPSILON)
             {
-                return ApproximatedBezier(controlPoints);
+                return BuildBezier(controlPoints, budget);
             }
 
             // 参见：https://en.wikipedia.org/wiki/Circumscribed_circle#Cartesian_coordinates_2
@@ -208,13 +263,14 @@ namespace OsuVR
             }
             else
             {
-                amountPoints = Mathf.Max(
-                    2,
-                    (int)
-                        Math.Ceiling(
-                            thetaRange / (2 * Math.Acos(1 - CIRCULAR_ARC_TOLERANCE / radius))
-                        )
+                double required = Math.Ceiling(
+                    thetaRange / (2 * Math.Acos(1 - CIRCULAR_ARC_TOLERANCE / radius))
                 );
+                if (!double.IsFinite(required) || required > MaxGeneratedPoints)
+                    throw new InvalidDataException(
+                        $"圆弧采样点数无效或超过 {MaxGeneratedPoints}。"
+                    );
+                amountPoints = Mathf.Max(2, (int)required);
             }
 
             List<Vector2> output = new List<Vector2>();
@@ -237,6 +293,7 @@ namespace OsuVR
         /// <param name="controlPoints">控制点</param>
         public static List<Vector2> ApproximatedLinear(List<Vector2> controlPoints)
         {
+            CheckPointCount(controlPoints.Count);
             // 线性曲线：直接返回输入点
             return new List<Vector2>(controlPoints);
         }
@@ -250,6 +307,12 @@ namespace OsuVR
         public static List<Vector2> CalculatePoints(
             CurveType curveType,
             List<Vector2> controlPoints
+        ) => BuildPoints(curveType, controlPoints, null);
+
+        private static List<Vector2> BuildPoints(
+            CurveType curveType,
+            List<Vector2> controlPoints,
+            SliderBudget budget
         )
         {
             switch (curveType)
@@ -258,13 +321,13 @@ namespace OsuVR
                     return ApproximatedLinear(controlPoints);
 
                 case CurveType.Bezier:
-                    return ApproximatedBezier(controlPoints);
+                    return BuildBezier(controlPoints, budget);
 
                 case CurveType.Catmull:
                     return ApproximatedCatmull(controlPoints);
 
                 case CurveType.Perfect:
-                    return ApproximatedCircularArc(controlPoints);
+                    return BuildCircularArc(controlPoints, budget);
 
                 default:
                     Debug.LogWarning($"未知的曲线类型: {curveType}，使用线性逼近");
@@ -273,9 +336,13 @@ namespace OsuVR
         }
 
         /// <summary>所有分段拼好后再处理整条滑条的声明长度，保留中间的精确转角。</summary>
-        internal static List<Vector2> CalculateRelativePath(SliderObject slider, double length)
+        internal static List<Vector2> CalculateRelativePath(
+            SliderObject slider,
+            double length,
+            SliderBudget budget = null
+        )
         {
-            var points = CalculatePoints(slider.CurveType, slider.ControlPoints);
+            var points = BuildPoints(slider.CurveType, slider.ControlPoints, budget);
             if (points.Count < 2 || !(length > 0) || !double.IsFinite(length))
                 return points;
 
@@ -484,6 +551,8 @@ namespace OsuVR
 
             // 计算总长度
             float totalLength = CalculatePathLength(points);
+            if (!float.IsFinite(totalLength) || totalLength <= 0)
+                return points[0];
             float targetLength = totalLength * progress;
 
             // 找到目标点所在的线段
@@ -491,6 +560,8 @@ namespace OsuVR
             for (int i = 0; i < points.Count - 1; i++)
             {
                 float segmentLength = Vector2.Distance(points[i], points[i + 1]);
+                if (segmentLength <= 0)
+                    continue;
 
                 if (accumulatedLength + segmentLength >= targetLength)
                 {

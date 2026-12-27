@@ -350,6 +350,33 @@ namespace OsuVR
                     }
                 },
                 {
+                    "ui_import_name_conflict",
+                    new[]
+                    {
+                        "A different folder has the same name. The archive was kept. Rename it to import.",
+                        "同名文件夹已存在，已保留压缩包。请改名后再导入。",
+                        "同名のフォルダーがあります。保存されたアーカイブの名前を変えて再度インポートしてください。",
+                    }
+                },
+                {
+                    "ui_import_no_standard",
+                    new[]
+                    {
+                        "No readable osu! Standard difficulty. The archive was kept.",
+                        "未找到可读取的 osu! 标准模式难度，已保留压缩包。",
+                        "読み込める osu! Standard の譜面がありません。アーカイブは保存されています。",
+                    }
+                },
+                {
+                    "ui_import_multiple_folders",
+                    new[]
+                    {
+                        "Beatmaps are in different folders. Import each folder separately.",
+                        "谱面分散在多个文件夹中，请分别打包导入。",
+                        "譜面が複数のフォルダーにあります。別々にインポートしてください。",
+                    }
+                },
+                {
                     "ui_import_duplicate",
                     new[]
                     {
@@ -441,6 +468,24 @@ namespace OsuVR
                 { "ui_unknown_mapper", new[] { "Unknown", "未知", "不明" } },
                 { "ui_mapped_by", new[] { "Mapped by {0}", "谱师: {0}", "マッパー: {0}" } },
                 { "ui_mods_demo", new[] { "{0}  ·  Demo", "{0}  ·  演示", "{0}  ·  デモ" } },
+                {
+                    "ui_slider_invalid",
+                    new[]
+                    {
+                        "A slider is invalid or too complex to load. Returning to song selection",
+                        "滑条数据异常或过于复杂，正在返回选歌",
+                        "スライダーのデータが不正または複雑すぎるため、曲選択に戻ります",
+                    }
+                },
+                {
+                    "ui_audio_timeout",
+                    new[]
+                    {
+                        "Audio loading timed out. Returning to song selection",
+                        "音频加载超时，正在返回选歌",
+                        "音声の読み込みがタイムアウトしました。曲選択に戻ります",
+                    }
+                },
                 {
                     "ui_beatmap_load_failed",
                     new[]

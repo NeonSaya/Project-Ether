@@ -8,11 +8,26 @@ using UnityEngine.Scripting;
 
 namespace OsuVR
 {
+    // 每次完整解析独享预算。多段和多条贝塞尔曲线均需计入实际细分量。
+    internal sealed class SliderBudget
+    {
+        public int Points;
+        public int Spans;
+        public int Nodes;
+        public const long MaxMapBezierAverages = 67_108_864;
+        public long BezierAverages;
+    }
+
     /// <summary>
     /// osu!谱面解析器（完整版，支持滑条和转盘）
     /// </summary>
     public static class OsuParser
     {
+        // 单条路径的每个点会生成两层网格。整谱还要常驻相对坐标、控制点和判定节点。
+        private const int MaxPathPoints = 16_384;
+        private const int MaxMapPoints = 4_194_304;
+        private const int MaxMapNodes = 262_144;
+
         // 正则表达式用于分割属性
         private static readonly char[] CommaSeparator = { ',' };
         private static readonly char[] PipeSeparator = { '|' };
@@ -48,6 +63,7 @@ namespace OsuVR
         {
             var beatmap = new Beatmap();
             var section = Section.None;
+            var budget = new SliderBudget();
             bool hasExplicitApproachRate = false;
 
             if (!File.Exists(path))
@@ -126,12 +142,12 @@ namespace OsuVR
                             ParseColors(trim, beatmap.ComboColors);
                             break;
                         case Section.HitObjects:
-                            // 复用你原有的 HitObject 解析逻辑！
-                            ParseHitObject(trim, beatmap);
+                            // 全谱解析时等所有时点与难度参数到齐，再展开一次节点。
+                            ParseHitObjectLine(trim, beatmap, budget);
                             break;
                     }
                 }
-                catch (Exception e)
+                catch (Exception e) when (e is not InvalidDataException)
                 {
                     Debug.LogWarning($"解析行失败 [{section}]: {trim}\n错误: {e.Message}");
                 }
@@ -145,8 +161,7 @@ namespace OsuVR
                     10f
                 );
 
-            // 后处理：在所有数据解析完毕后，重新校准滑条时间
-            // 这样可以防止 TimingPoints 在 HitObjects 后面导致计算错误
+            // 即使时点或难度分节排在物件之后，尾节点与判定也使用同一份最终时长。
             foreach (var hitObject in beatmap.HitObjects)
             {
                 if (beatmap.ComboColors.Count == 0)
@@ -157,23 +172,14 @@ namespace OsuVR
                     beatmap.ComboColors.Add(new Color(1f, 0.8f, 0.2f)); // 黄
                 }
 
-                // 重新计算滑条时间
                 if (hitObject is SliderObject slider)
                 {
-                    var timingPoint = beatmap.GetTimingPointAt(slider.StartTime);
-                    var diffPoint = beatmap.GetDifficultyPointAt(slider.StartTime);
-
-                    double beatLength = timingPoint.MsPerBeat;
-                    double speedMultiplier = diffPoint.SpeedMultiplier;
-                    double globalMultiplier = beatmap.Difficulty.SliderMultiplier;
-
-                    double pxPerBeat = globalMultiplier * 100.0 * speedMultiplier;
-                    if (pxPerBeat < 0.001)
-                        pxPerBeat = 100.0; // 防呆
-
-                    slider.Duration =
-                        (slider.PixelLength * slider.RepeatCount) / pxPerBeat * beatLength;
-                    slider.EndTime = slider.StartTime + slider.Duration;
+                    SetSliderTiming(beatmap, slider);
+                    budget.Nodes += slider.NestedHitObjects.Count;
+                    if (budget.Nodes > MaxMapNodes)
+                        throw new InvalidDataException(
+                            $"滑条 {slider.StartTime}ms 处，全谱节点总数超过 {MaxMapNodes}。"
+                        );
                 }
             }
             ApplyControlPointSettings(beatmap);
@@ -245,11 +251,15 @@ namespace OsuVR
         /// <summary>
         /// 解析击打对象行（融合版：位运算入口 + 原版滑条逻辑）
         /// </summary>
-        public static void ParseHitObject(string line, Beatmap beatmap)
+        public static void ParseHitObject(string line, Beatmap beatmap) =>
+            ParseHitObjectLine(line, beatmap, null);
+
+        private static void ParseHitObjectLine(string line, Beatmap beatmap, SliderBudget budget)
         {
             try
             {
-                string[] parts = line.Split(CommaSeparator, StringSplitOptions.RemoveEmptyEntries);
+                // 空的 edgeSounds 和 edgeSets 同样占列，末列文件名可含逗号。
+                string[] parts = line.Split(CommaSeparator, 11, StringSplitOptions.None);
                 if (parts.Length < 4)
                     return;
 
@@ -261,7 +271,8 @@ namespace OsuVR
 
                 // 2. 使用位运算解析类型
                 int rawType = int.Parse(parts[3], Inv);
-                int hitSoundInt = parts.Length > 4 ? int.Parse(parts[4], Inv) : 0;
+                int hitSoundInt =
+                    parts.Length > 4 && parts[4].Length > 0 ? int.Parse(parts[4], Inv) : 0;
 
                 // 3. 连击逻辑
                 int comboOffset = (rawType >> 4) & 7;
@@ -289,7 +300,8 @@ namespace OsuVR
                         beatmap,
                         isNewCombo,
                         comboOffset,
-                        hitSoundInt
+                        hitSoundInt,
+                        budget
                     );
                 }
                 else if ((rawType & 8) != 0) // Spinner (转盘)
@@ -297,15 +309,32 @@ namespace OsuVR
                     CreateSpinner(parts, time, beatmap, isNewCombo, hitSoundInt);
                 }
             }
-            catch (Exception e)
+            catch (Exception e) when (e is not InvalidDataException)
             {
                 Debug.LogError($"解析 HitObject 失败: {line}\n{e.Message}");
             }
         }
 
-        // =========================================================
-        // 🔥 核心修复：完全还原的 CreateSlider 方法
-        // =========================================================
+        private static void SetSliderTiming(Beatmap beatmap, SliderObject slider)
+        {
+            double time = slider.StartTime;
+            double beatLength = beatmap.GetTimingPointAt(time).MsPerBeat;
+            double speed = beatmap.GetDifficultyPointAt(time).SpeedMultiplier;
+            double multiplier = beatmap.Difficulty.SliderMultiplier;
+            double pxPerBeat = multiplier * 100.0 * speed;
+            if (
+                !(beatLength > 0)
+                || !(multiplier > 0)
+                || !(speed > 0)
+                || !double.IsFinite(pxPerBeat)
+                || pxPerBeat <= 0
+            )
+                throw new InvalidDataException($"滑条 {time}ms 的拍长、倍率或速度无效。");
+
+            slider.Duration = slider.PixelLength * slider.SpanCount / pxPerBeat * beatLength;
+            slider.CalculateNestedHitObjects(beatmap.Difficulty.SliderTickRate, beatLength);
+        }
+
         /// <summary>
         /// 创建滑条
         /// </summary>
@@ -316,160 +345,119 @@ namespace OsuVR
             Beatmap beatmap,
             bool isNewCombo,
             int comboOffset,
-            int hitSoundInt
+            int hitSoundInt,
+            SliderBudget budget
         )
         {
             try
             {
-                // 检查是否有足够的滑条参数
                 if (parts.Length < 8)
+                    throw new InvalidDataException("缺少曲线、跨度或长度。");
+
+                int repeatCount = int.Parse(parts[6], Inv);
+                double pixelLength = double.Parse(parts[7], Inv);
+                if (
+                    !double.IsFinite(time)
+                    || !float.IsFinite(startPosition.sqrMagnitude)
+                    || !double.IsFinite(pixelLength)
+                    || pixelLength <= 0
+                )
+                    throw new InvalidDataException("起点、时刻或长度无效。");
+                if (repeatCount < 1 || repeatCount > SliderObject.MaxNestedObjects)
+                    throw new InvalidDataException($"跨度超出 1–{SliderObject.MaxNestedObjects}。");
+
+                // 在拆分各点、展开音效和分配细分缓冲区前先检查输入规模。
+                string[] curveParts = parts[5]
+                    .Split(
+                        PipeSeparator,
+                        SliderPathCalculator.MaxGeneratedPoints + 1,
+                        StringSplitOptions.RemoveEmptyEntries
+                    );
+                if (
+                    curveParts.Length < 2
+                    || curveParts.Length > SliderPathCalculator.MaxGeneratedPoints
+                )
+                    throw new InvalidDataException(
+                        $"控制点数超出 2–{SliderPathCalculator.MaxGeneratedPoints}。"
+                    );
+                if (budget != null)
                 {
-                    Debug.LogError($"滑条格式错误: 参数不足 ({parts.Length}/8)");
-                    return;
+                    budget.Spans += repeatCount;
+                    budget.Points += curveParts.Length;
+                    if (budget.Spans > MaxMapNodes || budget.Points > MaxMapPoints)
+                        throw new InvalidDataException(
+                            $"全谱跨度超过 {MaxMapNodes} 或路径与控制点超过 {MaxMapPoints}。"
+                        );
                 }
 
-                // 第5个参数是滑条曲线信息，格式如: "B|150:250|200:300"
-                string curveData = parts[5];
-
-                // 使用管道符分割曲线数据
-                string[] curveParts = curveData.Split(
-                    PipeSeparator,
-                    StringSplitOptions.RemoveEmptyEntries
-                );
-
-                if (curveParts.Length < 2)
-                {
-                    Debug.LogError($"滑条曲线格式错误: {curveData}");
-                    return;
-                }
-
-                // 第一个部分是曲线类型（单个字符）
-                string curveTypeStr = curveParts[0];
-                CurveType curveType = ParseCurveType(curveTypeStr);
-
-                // 解析控制点（从第二个部分开始）
-                List<Vector2> controlPoints = new List<Vector2>();
-
-                // 第一个控制点是起点 (0, 0) - 相对于滑条起点
-                controlPoints.Add(Vector2.zero);
-
-                // 解析后续控制点
+                var controlPoints = new List<Vector2>(curveParts.Length) { Vector2.zero };
                 for (int i = 1; i < curveParts.Length; i++)
                 {
-                    string pointStr = curveParts[i];
-                    string[] coords = pointStr.Split(ColonSeparator);
-
+                    string[] coords = curveParts[i].Split(ColonSeparator);
                     if (coords.Length < 2)
-                    {
-                        Debug.LogWarning($"控制点格式错误: {pointStr}");
-                        continue;
-                    }
-
-                    // 解析坐标
-                    float pointX = float.Parse(coords[0], Inv);
-                    float pointY = float.Parse(coords[1], Inv);
-
-                    // 控制点是相对于滑条起点的
-                    Vector2 controlPoint = new Vector2(pointX, pointY) - startPosition;
-                    controlPoints.Add(controlPoint);
+                        throw new InvalidDataException($"第 {i} 个控制点缺少坐标。");
+                    Vector2 relative =
+                        new Vector2(float.Parse(coords[0], Inv), float.Parse(coords[1], Inv))
+                        - startPosition;
+                    if (!float.IsFinite(relative.sqrMagnitude))
+                        throw new InvalidDataException($"第 {i} 个控制点无效。");
+                    controlPoints.Add(relative);
                 }
 
-                // 解析重复次数（第6个参数）
-                int repeatCount = parts.Length > 6 ? int.Parse(parts[6], Inv) : 1;
-
-                // 解析滑条长度（第7个参数）
-                double pixelLength =
-                    parts.Length > 7 ? Math.Max(0.0, double.Parse(parts[7], Inv)) : 0.0;
-
-                // 判断是否真正开始新连击
                 bool actuallyNewCombo =
                     beatmap.HitObjects.Count == 0
-                    || (
-                        beatmap.HitObjects.Count > 0
-                        && beatmap.HitObjects[beatmap.HitObjects.Count - 1] is SpinnerObject
-                    )
+                    || beatmap.HitObjects[^1] is SpinnerObject
                     || isNewCombo;
-
-                // 创建滑条对象
-                SliderObject slider = new SliderObject(
-                    startTime: time,
-                    position: startPosition,
-                    curveType: curveType,
-                    controlPoints: controlPoints,
-                    repeatCount: repeatCount,
-                    pixelLength: pixelLength,
-                    isNewCombo: actuallyNewCombo,
-                    comboOffset: comboOffset
-                );
-
-                slider.HitSound = (HitSoundType)hitSoundInt;
-
-                // 更新连击信息
-                if (beatmap.HitObjects.Count > 0)
-                {
-                    slider.UpdateComboInformation(beatmap.HitObjects[beatmap.HitObjects.Count - 1]);
-                }
-
-                // 解析滑条节点音效
-                if (
-                    (parts.Length > 8 && !string.IsNullOrEmpty(parts[8]))
-                    || (
-                        parts.Length > 9
-                        && System.Array.Exists(
-                            parts[9].Split(PipeChar),
-                            set => set.Split(':').Length > 4
-                        )
-                    )
+                var slider = new SliderObject(
+                    time,
+                    startPosition,
+                    ParseCurveType(curveParts[0]),
+                    controlPoints,
+                    repeatCount,
+                    pixelLength,
+                    actuallyNewCombo,
+                    comboOffset
                 )
                 {
-                    ParseSliderNodeSamples(slider, parts);
+                    HitSound = (HitSoundType)hitSoundInt,
+                    // 未提供对象级附加音色时，由各边自己的基础音色决定。
+                    AdditionSet = SampleSet.None,
+                };
+
+                if (beatmap.HitObjects.Count > 0)
+                    slider.UpdateComboInformation(beatmap.HitObjects[^1]);
+
+                CalculateSliderPath(slider, budget);
+                if (budget != null)
+                {
+                    budget.Points += slider.PathPoints.Count;
+                    if (budget.Points > MaxMapPoints)
+                        throw new InvalidDataException($"全谱路径与控制点超过 {MaxMapPoints}。");
+                }
+                else
+                {
+                    // 独立解析一行的调用者要求立即获得完整的滑条。
+                    SetSliderTiming(beatmap, slider);
                 }
 
-                // --- 🔥 核心修复：计算滑条持续时间 (Timing Calculation) 🔥 ---
+                if (parts.Length > 10)
+                    ParseExtras(slider, parts[10]);
+                // 单行解析也要把省略的音量交还给时点，与整谱的默认值一致。
+                if (slider.SampleVolume <= 0.01f)
+                    slider.SampleVolume = 100f;
+                if (
+                    (parts.Length > 8 && parts[8].Length > 0)
+                    || (parts.Length > 9 && parts[9].Length > 0)
+                )
+                    ParseSliderNodeSamples(slider, parts);
 
-                // 1. 获取当前的 BPM 信息 (红线)
-                var timingPoint = beatmap.GetTimingPointAt(time);
-
-                // 2. 获取当前的速度倍率 (绿线)
-                var diffPoint = beatmap.GetDifficultyPointAt(time);
-
-                // 3. 计算每拍滑行的像素距离 (osu! 标准速度公式)
-                // 速度 = 全局倍率 * 100 * 局部倍率
-                double pxPerBeat =
-                    beatmap.Difficulty.SliderMultiplier * 100.0 * diffPoint.SpeedMultiplier;
-
-                // 防止除以零保护
-                if (pxPerBeat < 0.001)
-                    pxPerBeat = 0.001;
-
-                // 4. 计算总拍数 = (长度 * 折返次数) / 每拍距离
-                double totalBeats = (pixelLength * repeatCount) / pxPerBeat;
-
-                // 5. 持续时间 = 拍数 * 每拍毫秒数
-                slider.Duration = totalBeats * timingPoint.MsPerBeat;
-                slider.EndTime = time + slider.Duration;
-
-                // --- 修复结束 ---
-
-                // 计算滑条路径点 (裁剪路径)
-                CalculateSliderPath(slider);
-
-                //计算滑条打点
-                slider.CalculateNestedHitObjects(
-                    beatmap.Difficulty.SliderTickRate,
-                    timingPoint.MsPerBeat
-                );
-
-                // 将滑条添加到谱面
                 beatmap.HitObjects.Add(slider);
             }
-            catch (FormatException e)
-            {
-                Debug.LogError($"解析滑条时格式错误: {e.Message}");
-            }
             catch (Exception e)
+                when (e is InvalidDataException or FormatException or OverflowException)
             {
-                Debug.LogError($"创建滑条时发生错误: {e.Message}");
+                // 不能只跳过这条滑条，否则玩家会在没有提示的情况下游玩残缺谱面。
+                throw new InvalidDataException($"滑条 {time}ms 无法载入：{e.Message}", e);
             }
         }
 
@@ -585,12 +573,18 @@ namespace OsuVR
             }
         }
 
-        private static void CalculateSliderPath(SliderObject slider)
+        private static void CalculateSliderPath(SliderObject slider, SliderBudget budget)
         {
             slider.PathPoints = SliderPathCalculator.CalculateRelativePath(
                 slider,
-                slider.PixelLength
+                slider.PixelLength,
+                budget
             );
+            if (slider.PathPoints.Count < 2 || slider.PathPoints.Count > MaxPathPoints)
+                throw new InvalidDataException($"裁剪后路径点数超出 2–{MaxPathPoints}。");
+            foreach (var point in slider.PathPoints)
+                if (!float.IsFinite(point.sqrMagnitude))
+                    throw new InvalidDataException("滑条路径包含无效坐标。");
         }
 
         /// <summary>
@@ -617,7 +611,7 @@ namespace OsuVR
             // 兜底逻辑
             if (obj.SampleSet == SampleSet.None)
                 obj.SampleSet = SampleSet.Normal;
-            if (obj.AdditionSet == SampleSet.None)
+            if (obj.AdditionSet == SampleSet.None && obj is not SliderObject)
                 obj.AdditionSet = SampleSet.Normal;
         }
 
@@ -916,26 +910,7 @@ namespace OsuVR
                     obj.SampleVolume = 100f;
                 }
 
-                // 4. 特殊处理：滑条的节点音量 (Slider Nodes)
-                if (obj is SliderObject slider)
-                {
-                    // 滑条的节点通常在 ParseSliderNodeSamples 中解析
-                    // 如果那里也没解析出音量（也是0），设为 100 表示 100% 倍率
-                    if (slider.NodeSamples != null)
-                    {
-                        foreach (var nodeSampleList in slider.NodeSamples)
-                        {
-                            foreach (var sample in nodeSampleList)
-                            {
-                                var bankSample = sample as BankHitSampleInfo;
-                                if (bankSample != null && bankSample.Volume <= 0.01f)
-                                {
-                                    bankSample.Volume = 100;
-                                }
-                            }
-                        }
-                    }
-                }
+                // 节点音量为零表示继承。播放端会在此时使用时点音量与物件音量的乘积。
             }
         }
 
@@ -974,7 +949,9 @@ namespace OsuVR
             {
                 double lastHitObjectTime =
                     beatmap.HitObjects.Count > 0
-                        ? beatmap.HitObjects.Max(h => h.EndTime)
+                        ? beatmap.HitObjects.Max(h =>
+                            h is SliderObject slider ? slider.EndTime : h.EndTime
+                        )
                         : double.MaxValue;
                 beatmap.ControlPoints.KiaiPeriods.Add(
                     new KiaiPeriod(kiaiStartTime.Value, lastHitObjectTime)
@@ -1041,97 +1018,45 @@ namespace OsuVR
         /// </summary>
         private static void ParseSliderNodeSamples(SliderObject slider, string[] parts)
         {
-            try
+            // 空项保留原索引。节点提供的有效值优先，其余继承滑条末列。
+            var types = parts[8].Split(PipeChar);
+            var sets = parts.Length > 9 ? parts[9].Split(PipeChar) : Array.Empty<string>();
+            for (int i = 0; i <= slider.SpanCount; i++)
             {
-                // 滑条节点数 = 重复次数 + 1 (Head + Repeats + Tail)
-                // 注意：osu! 格式中节点数 = RepeatCount + 1
-                int nodeCount = slider.RepeatCount + 1;
+                int soundType =
+                    i < types.Length
+                    && int.TryParse(types[i], NumberStyles.Integer, Inv, out int sound)
+                        ? sound
+                        : (int)slider.HitSound;
+                var values =
+                    i < sets.Length ? sets[i].Split(ColonSeparator, 5) : Array.Empty<string>();
+                int Read(int index) =>
+                    index < values.Length
+                    && int.TryParse(values[index], NumberStyles.Integer, Inv, out int number)
+                        ? number
+                        : 0;
 
-                // 解析第8个参数: 节点音效类型
-                string[] nodeSoundTypes = null;
-                if (parts.Length > 8 && !string.IsNullOrEmpty(parts[8]))
+                var normal = ParseSampleBank(Read(0));
+                if (normal == SampleBank.None)
+                    normal = ParseSampleBank((int)slider.SampleSet);
+                var addition = ParseSampleBank(Read(1));
+                if (addition == SampleBank.None)
+                    addition =
+                        slider.AdditionSet == SampleSet.None
+                            ? normal
+                            : ParseSampleBank((int)slider.AdditionSet);
+                int customIndex = Read(2);
+                string filename =
+                    values.Length > 4 ? values[4].Trim().Trim('"').Replace('\\', '/') : null;
+                var bank = new SampleBankInfo
                 {
-                    nodeSoundTypes = parts[8].Split(PipeChar);
-                }
-
-                // 解析第9个参数: 节点音效库
-                string[] nodeSampleSets = null;
-                if (parts.Length > 9 && !string.IsNullOrEmpty(parts[9]))
-                {
-                    // 空项仍占一个节点位置，不能把后续文件音效提前。
-                    nodeSampleSets = parts[9].Split(PipeChar);
-                }
-
-                // 为每个节点创建音效列表
-                for (int i = 0; i < nodeCount; i++)
-                {
-                    // 获取音效类型
-                    int soundType = nodeSoundTypes == null ? (int)slider.HitSound : 0;
-                    if (nodeSoundTypes != null && i < nodeSoundTypes.Length)
-                    {
-                        int.TryParse(
-                            nodeSoundTypes[i].Trim(),
-                            NumberStyles.Integer,
-                            Inv,
-                            out soundType
-                        );
-                    }
-
-                    // 获取音效库信息
-                    SampleBankInfo bankInfo = new SampleBankInfo();
-                    if (nodeSampleSets != null && i < nodeSampleSets.Length)
-                    {
-                        // 格式: normalBank:addBank:customIndex:volume:filename
-                        string[] bankParts = nodeSampleSets[i].Split(':');
-                        if (
-                            bankParts.Length >= 1
-                            && int.TryParse(
-                                bankParts[0],
-                                NumberStyles.Integer,
-                                Inv,
-                                out int normalBank
-                            )
-                        )
-                            bankInfo.Normal = ParseSampleBank(normalBank);
-                        if (
-                            bankParts.Length >= 2
-                            && int.TryParse(
-                                bankParts[1],
-                                NumberStyles.Integer,
-                                Inv,
-                                out int addBank
-                            )
-                        )
-                            bankInfo.Add = ParseSampleBank(addBank);
-                        if (
-                            bankParts.Length >= 3
-                            && int.TryParse(
-                                bankParts[2],
-                                NumberStyles.Integer,
-                                Inv,
-                                out int customIndex
-                            )
-                        )
-                            bankInfo.CustomSampleBank = customIndex;
-                        if (
-                            bankParts.Length >= 4
-                            && int.TryParse(bankParts[3], NumberStyles.Integer, Inv, out int volume)
-                        )
-                            bankInfo.Volume = volume;
-                        if (bankParts.Length > 4)
-                            bankInfo.Filename = bankParts[4].Trim().Trim('"').Replace('\\', '/');
-                    }
-
-                    // 根据音效类型和音效库创建音效列表
-                    List<HitSampleInfo> nodeSamples = ConvertSoundType(soundType, bankInfo);
-                    slider.NodeSamples.Add(nodeSamples);
-                }
-
-                Debug.Log($"[OsuParser] 滑条节点音效解析完成: {nodeCount} 个节点");
-            }
-            catch (Exception e)
-            {
-                Debug.LogWarning($"解析滑条节点音效时发生错误: {e.Message}");
+                    Normal = normal,
+                    Add = addition,
+                    CustomSampleBank = customIndex > 0 ? customIndex : slider.CustomIndex,
+                    Volume = Read(3),
+                    Filename = string.IsNullOrEmpty(filename) ? slider.AudioFilename : filename,
+                };
+                slider.NodeSamples.Add(ConvertSoundType(soundType, bank));
             }
         }
 
@@ -1149,6 +1074,7 @@ namespace OsuVR
                     new FileHitSampleInfo
                     {
                         Filename = bankInfo.Filename,
+                        CustomSampleBank = bankInfo.CustomSampleBank,
                         Volume = bankInfo.Volume,
                         Bank = bankInfo.Normal,
                     }
@@ -1253,6 +1179,7 @@ namespace OsuVR
     public class FileHitSampleInfo : HitSampleInfo
     {
         public string Filename { get; set; }
+        public int CustomSampleBank { get; set; }
         public new int Volume { get; set; }
     }
 }

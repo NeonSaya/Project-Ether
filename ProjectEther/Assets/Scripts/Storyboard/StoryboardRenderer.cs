@@ -1190,79 +1190,10 @@ namespace OsuVR.Storyboard
             return path.Replace('\\', '/').Trim().Trim('"').ToLowerInvariant();
         }
 
-        internal static string ResolveStoryboardAssetPath(string beatmapFolder, string relativePath)
-        {
-            if (string.IsNullOrEmpty(beatmapFolder) || string.IsNullOrEmpty(relativePath))
-                return null;
-            string normalized = relativePath.Replace('\\', '/').Trim().Trim('"');
-            if (!System.IO.Path.HasExtension(normalized))
-            {
-                foreach (string extension in new[] { ".png", ".jpg", ".jpeg" })
-                {
-                    string candidate = ResolveStoryboardAssetPath(
-                        beatmapFolder,
-                        normalized + extension
-                    );
-                    if (candidate != null)
-                        return candidate;
-                }
-                return null;
-            }
-            string exact = System.IO.Path.Combine(beatmapFolder, normalized);
-            if (System.IO.File.Exists(exact))
-                return exact;
-
-            string current = beatmapFolder;
-            string[] parts = normalized.Split('/');
-            for (int i = 0; i < parts.Length; i++)
-            {
-                string part = parts[i];
-                if (string.IsNullOrEmpty(part) || part == ".")
-                    continue;
-                bool isFile = i == parts.Length - 1;
-                if (isFile)
-                {
-                    if (!System.IO.Directory.Exists(current))
-                        return null;
-                    foreach (string file in System.IO.Directory.GetFiles(current))
-                        if (
-                            string.Equals(
-                                System.IO.Path.GetFileName(file),
-                                part,
-                                System.StringComparison.OrdinalIgnoreCase
-                            )
-                        )
-                            return file;
-                    return null;
-                }
-
-                string exactDirectory = System.IO.Path.Combine(current, part);
-                if (System.IO.Directory.Exists(exactDirectory))
-                {
-                    current = exactDirectory;
-                    continue;
-                }
-                if (!System.IO.Directory.Exists(current))
-                    return null;
-                string matched = null;
-                foreach (string directory in System.IO.Directory.GetDirectories(current))
-                    if (
-                        string.Equals(
-                            System.IO.Path.GetFileName(directory),
-                            part,
-                            System.StringComparison.OrdinalIgnoreCase
-                        )
-                    )
-                    {
-                        matched = directory;
-                        break;
-                    }
-                if (matched == null)
-                    return null;
-                current = matched;
-            }
-            return null;
-        }
+        internal static string ResolveStoryboardAssetPath(
+            string beatmapFolder,
+            string relativePath
+        ) => BeatmapAssetPath.ResolveMediaFile(beatmapFolder, relativePath);
 
         internal static Texture2D LoadTexture(string path)
         {

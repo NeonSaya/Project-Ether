@@ -8,7 +8,7 @@ namespace OsuVR
     /// 判定窗口 OD 绑定公式：W(OD) = 350 - 12.5 × OD（OD Clamp 0~10）
     /// 基准 OD8 = 250ms（与历史固定窗口一致）
     /// 护栏：OD10 = 225ms（收紧但不过难）、OD0 = 350ms（放宽但不过易）
-    /// 同时用作「悬停命中注册窗口」（晚击上限）与「计分宽度」（|timeDiff| → accuracy01 的分母）。
+    /// 同时用作悬停命中的晚击上限和误差计分宽度。
     /// 提前窗固定 -13ms（AutoPlay -16ms）不随 OD 变化；速度 Mod（DT/HT）不影响判定窗口。
     /// </summary>
     public static class JudgementConfig
@@ -32,12 +32,23 @@ namespace OsuVR
         }
 
         /// <summary>
-        /// accuracy01 (1.0=完美重合, 0.0=判定边缘) → 分数档位。
-        /// 以 OD8 基准窗口 250ms 为例：
-        /// ≥0.8 (误差 ≤ 50ms) → 300
-        /// ≥0.6 (误差 ≤ 100ms) → 100
-        /// ≥0.01 (误差 ≤ 247.5ms) → 50
-        /// 否则 → 0 (Miss)。实际毫秒档位随 OD 缩放（见 GetWindowMs）。
+        /// 圆圈与滑条头先由输入端限制提前量，计分时保留判定窗口的闭区间。
+        /// OD8 时误差不超过 50、100、250 毫秒分别对应 300、100、50 分。
+        /// </summary>
+        public static int ScoreFromHitOffset(double offsetMs, double windowMs)
+        {
+            double error = System.Math.Abs(offsetMs);
+            if (!double.IsFinite(windowMs) || windowMs <= 0 || !(error <= windowMs))
+                return 0;
+            if (error <= windowMs * 0.2)
+                return 300;
+            if (error <= windowMs * 0.4)
+                return 100;
+            return 50;
+        }
+
+        /// <summary>
+        /// 滑条完成度与转盘结果按百分比分档，零完成度仍为 Miss。
         /// </summary>
         public static int ScoreFromAccuracy(double accuracy01)
         {

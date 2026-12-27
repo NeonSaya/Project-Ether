@@ -11,6 +11,28 @@ namespace OsuVR
         internal static string AudioUri(string path) =>
             new Uri(Path.GetFullPath(path)).AbsoluteUri.Replace("+", "%2B");
 
+        private static readonly string[] ImageExtensions = { ".png", ".jpg", ".jpeg" };
+
+        // 选歌背景、视频和故事板使用相同的目录边界与大小写回退。无扩展名的图片按原顺序查找。
+        internal static string ResolveMediaFile(string folder, string reference)
+        {
+            if (string.IsNullOrWhiteSpace(reference))
+                return null;
+            string name = reference.Trim().Trim('"').Replace('\\', '/');
+            if (string.IsNullOrWhiteSpace(name))
+                return null;
+            if (Path.HasExtension(name))
+                return ResolveFile(folder, name);
+
+            foreach (string extension in ImageExtensions)
+            {
+                string path = ResolveFile(folder, name + extension);
+                if (path != null)
+                    return path;
+            }
+            return null;
+        }
+
         internal static string ResolveFile(string folder, string reference)
         {
             foreach (string candidate in EnumerateCandidates(folder, reference))
@@ -45,7 +67,7 @@ namespace OsuVR
                 string relative = reference.Trim().Trim('"').Replace('\\', '/');
                 if (string.IsNullOrWhiteSpace(relative) || Path.IsPathRooted(relative))
                     return null;
-                // 精确查找与大小写回退共用带分隔符的目录边界，禁止跨谱包取音频。
+                // 精确查找与大小写回退共用带分隔符的目录边界，禁止跨谱包取文件。
                 root = Path.GetFullPath(folder).TrimEnd('/', '\\') + Path.DirectorySeparatorChar;
                 var exact = Path.GetFullPath(Path.Combine(root, relative));
                 return exact.StartsWith(root, StringComparison.Ordinal) ? exact : null;

@@ -25,7 +25,9 @@ namespace OsuVR
 
         Transform offset;
         Vector3 eye;
+        readonly List<XRInputSubsystem> inputs = new List<XRInputSubsystem>();
         XRInputSubsystem source;
+        double nextSourceCheck;
         bool waiting;
 
         // 无头显的编辑器直接使用场景相机。
@@ -51,16 +53,7 @@ namespace OsuVR
 
         void OnEnable()
         {
-            var inputs = new List<XRInputSubsystem>();
-            SubsystemManager.GetInstances(inputs);
-            foreach (var input in inputs)
-            {
-                if (!input.running)
-                    continue;
-                source = input;
-                source.trackingOriginUpdated += OnOriginChanged;
-                break;
-            }
+            RefreshSource();
             InputSystem.onDeviceChange += OnDeviceChange;
             if (referenceDevice != null && referenceDevice.added)
                 ApplyReference();
@@ -71,11 +64,42 @@ namespace OsuVR
             WaitForTracking();
         }
 
+        // 部分设备先创建 Rig，运行时稍后才启动或在唤醒时替换。即使已经读到头姿也要补订阅。
+        void Update()
+        {
+            if (Time.realtimeSinceStartupAsDouble >= nextSourceCheck)
+                RefreshSource();
+        }
+
+        void RefreshSource()
+        {
+            nextSourceCheck = Time.realtimeSinceStartupAsDouble + 0.5;
+            if (source != null && source.running)
+                return;
+
+            if (source != null)
+                source.trackingOriginUpdated -= OnOriginChanged;
+            source = null;
+            inputs.Clear();
+            SubsystemManager.GetInstances(inputs);
+            foreach (var input in inputs)
+            {
+                if (!input.running)
+                    continue;
+                source = input;
+                source.trackingOriginUpdated += OnOriginChanged;
+                // 重新核对原点模式，沿用同一设备、同一模式已有的站位。
+                WaitForTracking();
+                break;
+            }
+        }
+
         void OnDisable()
         {
             if (source != null)
                 source.trackingOriginUpdated -= OnOriginChanged;
             source = null;
+            inputs.Clear();
             InputSystem.onDeviceChange -= OnDeviceChange;
             StopWaiting();
         }
@@ -88,6 +112,7 @@ namespace OsuVR
             )
             {
                 ResetSession();
+                nextSourceCheck = 0;
                 WaitForTracking();
             }
         }

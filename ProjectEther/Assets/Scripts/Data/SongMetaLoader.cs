@@ -122,7 +122,7 @@ namespace OsuVR
             public List<SongIndexEntry> entries = new List<SongIndexEntry>();
         }
 
-        private const int IndexCacheVersion = 5; // 仅缓存谱面声明，媒体文件可在导入后单独变化。
+        private const int IndexCacheVersion = 6; // 同时识别 Background 和 0，缓存仍只保存声明。
         private static string IndexCachePath =>
             Path.Combine(Application.persistentDataPath, "song_index.json");
 
@@ -136,6 +136,22 @@ namespace OsuVR
             TimingPoints,
             Colours,
             HitObjects,
+        }
+
+        private static IEnumerable<string> MapFiles(string folder)
+        {
+            foreach (string file in Directory.EnumerateFiles(folder))
+                if (file.EndsWith(".osu", StringComparison.OrdinalIgnoreCase))
+                    yield return file;
+        }
+
+        // 导入只验证候选目录，复用曲库对难度与游戏模式的判断，不读写正式索引。
+        internal static bool HasDiscoverableDifficulty(string folder)
+        {
+            foreach (string path in MapFiles(folder))
+                if (ParseHeader(path) != null)
+                    return true;
+            return false;
         }
 
         public static List<BeatmapMetadata> ScanSongFolder()
@@ -169,8 +185,7 @@ namespace OsuVR
             string[] songDirs = Directory.GetDirectories(rootPath);
             foreach (var dir in songDirs)
             {
-                string[] osuFiles = Directory.GetFiles(dir, "*.osu");
-                foreach (var osuFile in osuFiles)
+                foreach (var osuFile in MapFiles(dir))
                 {
                     var fi = new FileInfo(osuFile);
 
@@ -274,7 +289,10 @@ namespace OsuVR
                     string.IsNullOrEmpty(set.BackgroundPath)
                     && !string.IsNullOrEmpty(meta.BackgroundFilename)
                 )
-                    set.BackgroundPath = Path.Combine(meta.FolderPath, meta.BackgroundFilename);
+                    set.BackgroundPath = BeatmapAssetPath.ResolveMediaFile(
+                        meta.FolderPath,
+                        meta.BackgroundFilename
+                    );
             }
 
             foreach (var set in sets)
@@ -636,9 +654,12 @@ namespace OsuVR
                 meta.VideoFilename = parts[2].Trim().Trim('"');
             else if (Storyboard.MediaAssetScanner.IsVisual(type))
                 meta.HasInlineVisual = true;
-            else if (type == "0" && parts[1].Trim() == "0")
+            else if (
+                (type == "0" || type.Equals("Background", StringComparison.OrdinalIgnoreCase))
+                && parts[1].Trim() == "0"
+            )
             {
-                string filename = parts[2].Trim('"');
+                string filename = parts[2].Trim().Trim('"');
                 meta.BackgroundFilename = filename;
             }
         }
@@ -741,16 +762,27 @@ namespace OsuVR
             if (string.IsNullOrEmpty(backgroundPath) || !File.Exists(backgroundPath))
                 return null;
 
+            Texture2D texture = null;
             try
             {
                 byte[] fileData = File.ReadAllBytes(backgroundPath);
-                Texture2D texture = new Texture2D(2, 2);
+                texture = new Texture2D(2, 2);
                 if (texture.LoadImage(fileData))
-                {
                     return texture;
-                }
             }
-            catch { }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[SongMetaLoader] 背景读取失败：{e.Message}");
+            }
+
+            // 只有成功返回的纹理由调用方持有。解码失败和异常都在此归还本次分配。
+            if (texture != null)
+            {
+                if (Application.isPlaying)
+                    UnityEngine.Object.Destroy(texture);
+                else
+                    UnityEngine.Object.DestroyImmediate(texture);
+            }
             return null;
         }
     }

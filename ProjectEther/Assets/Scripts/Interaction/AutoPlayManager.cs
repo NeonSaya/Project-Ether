@@ -550,7 +550,8 @@ namespace OsuVR
                     var sliderCtrl = obj.GetComponent<SliderController>();
                     if (sliderCtrl != null && !sliderCtrl.IsHeadHit)
                     {
-                        sliderCtrl.TryHitHead(isRightHand, Vector3.zero); // 参数：(isRightHand, hitPos)
+                        // 使用本帧手柄射线的世界瞄点，沿用滑条头的距离、时序与去重检查。
+                        sliderCtrl.TryHitHead(isRightHand, hand.lastValidAimPos);
                         // IsHeadHit 在「判中」和「超时锁定」两种情况下都会置位，两者都不该再重试
                         if (sliderCtrl.IsHeadHit)
                             MarkTriggered(hand);
