@@ -3,7 +3,7 @@
 ![Unity](https://img.shields.io/badge/Made%20with-Unity%202022.3%20LTS-black?style=flat&logo=unity)
 ![C#](https://img.shields.io/badge/Language-C%23-blue)
 ![Platform](https://img.shields.io/badge/Platform-PC%20VR%20%2F%20Standalone%20VR%20(OpenXR)-green)
-![Status](https://img.shields.io/badge/Status-v0.8.2-brightgreen)
+![Status](https://img.shields.io/badge/Status-v0.8.3-brightgreen)
 
 **中文** | [English](README_EN.md)
 
@@ -15,7 +15,9 @@
 
 做 Ether 时，我们想把《Beat Saber》的打击感和 VRChat 里 MMD 舞台的演出感放在一起。即使一张谱没有视频或 Storyboard，舞台的灯光也会跟着这首歌变化。
 
-> 🟢 **当前状态：v0.8.2**
+> 🟢 **当前状态：v0.8.3**
+>
+> 从选歌到结算，舞台沿用同一套 6DoF 定位。开启 Hard Rock（HR）时，整条滑条会随谱面一起翻转。大型 Storyboard 会按进度加载图片。部分谱面播完后还要等几分钟才结算的问题也已修复。
 
 > 支持单点 (Circle)、滑条 (Slider) 和转盘 (Spinner)。你可以选一张谱直接开打，也可以把喜欢的难度加入歌单，让 AutoPlay 从第一首连播到最后一首。背景图、视频和 Storyboard 合成后，可以在设置里统一调节亮度和透明度。
 >
@@ -45,10 +47,10 @@
 ## ✨ 核心游戏特色 (Features)
 
 * **谱面与判定**：`OsuParser` 用 C# 直接读取 `.osu` 文件，无需转换。判定参考 `osu! Lazer`，滑条节点 (Tick)、折返点 (Repeat) 和转盘转速都参与结算。射线悬停命中可提前 13 ms 判定。
-* **Storyboard**：支持独立 `.osb` 和 `.osu` 内联故事板中的 Sprite、Animation、Loop 和 Trigger。求值逻辑参考 osu!lazer 与 storybrew。GPU 实例化绘制精灵，无需为每个精灵创建场景对象。
+* **Storyboard** — 支持独立 `.osb` 文件和 `.osu` 内嵌故事板中的 Sprite、Animation、Loop 和 Trigger。时间轴求值参考 osu!lazer 和 storybrew。遇到精灵数量多的谱面，游戏只计算当前在场的精灵，再按原顺序用 GPU 实例化绘制。图片占用内存较多时，游戏会按播放进度载入和释放原尺寸图片与动画帧。
 * **并行计算**：`IJobParallelFor` 和 `[BurstCompile]` 用于批量计算 Storyboard 矩阵和粒子颜色。音符坐标仍由主线程在生成时计算。实际开销取决于谱面复杂度和设备。
-* **画面合成**：Storyboard (SB) 的 Background 层可以替代谱面背景图。背景、视频和 SB 合成后再统一调节亮度与透明度。
-* **VR 交互**：手柄震动 (`HapticProfile`) 随谱面音量和判定结果变化。面板按距离和视角选择是否用 `CurvedUIEffect` 弯曲，`HUDFollower` 让界面平滑跟随视点。
+* **画面合成** — Storyboard (SB) 的 Background 层可以替代谱面背景图。背景、视频和 SB 合成后统一调节亮度与透明度。关闭「背景板」或将「屏幕不透明度」调到零，游戏就会暂停绘制 SB。恢复显示时，画面会跟上歌曲进度。
+* **VR 交互** — 六个场景通过 `StageTrackingSpace` 共用一个 6DoF 定位原点。手柄震动 (`HapticProfile`) 随谱面音量和判定结果变化。部分面板用 `CurvedUIEffect` 调整曲率，`HUDFollower` 让计分栏随头部转向平滑移动。
 * **Mod 与语言**：支持 AutoPlay、HR、FL 等 Mod。`LocalizationManager` 管理多语言界面。音效和震动强度按 `TimingPoint × SampleVolume × 设置` 计算。
 * **舞台演出**：`AudioLink` 和 `Lasp` 提供频谱与乐曲分析数据。128 点频谱沿脚边直轨和头顶双弧展开，11 层环境粒子随节拍和 Kiai 变化。每次开歌时，星尘与灯带会换一组相近的色调，击打会点亮对应的一侧。低配设备可使用 `CodeOnlyVFX` 的粒子效果。
 * **平台与画质**：PC VR 使用 Windows OpenXR，Pico 和 Quest 一体机使用 Android 构建（Vulkan、IL2CPP、ARM64）。工程用 Dummy Material 保留构建所需的自定义 Shader。两个平台各有四档画质。一体机不锁帧，实际帧率取决于设备和负载；中档起启用实时聚光灯，高档和超高档还有 Effekseer 火花和余烬。
@@ -64,23 +66,24 @@
 ```text
 Assets/
 ├── Scenes/         # 游戏核心场景 (MainMenuScene 主菜单, SongSelectScene 选歌, GameScene 打歌, ResultScene 结算)
-├── Prefabs/        # 资源预制体 (各类交互 UI 面板、飞行的音符实体、判定特效球等)
+├── Prefab/         # XR Origin (XR Rig)、单点、滑条、转盘和各类节点
+├── Prefabs/        # 界面预制体、Mod 按钮和曲目列表项
 ├── Shader/         # 自定义 URP 材质着色器 (SBInstanced GPU实例化, HolographicScreen 幕布, SBOverlay 叠加, FlashlightMask 等)
 ├── Materials/      # 静态材质球库 (发光物件、天空盒、基础UI底图)
 ├── Texture/        # 2D 图片素材与 Sprite 精灵图集
 ├── Effekseer/      # 第三方开源粒子特效资源库
-├── Songs/          # 测试用谱面目录
-└── Scripts/        # 游戏的心脏与大脑 (所有命名空间归属于 OsuVR)
-    ├── Core/           # 玩法循环控制 (RhythmGameManager + Burst Jobs调度、NoteController/SliderController/SpinnerController 物件控制、CoordinateMapper 空间映射、NotePoolManager 对象池)
+├── Resources/      # 运行时加载的菜单资源、字体与第三方许可
+├── Editor/         # 构建时的 Shader 保留工具 (ShaderStrippingProtector、ShaderStripGuard)
+└── Scripts/        # 主要运行时脚本
+    ├── Core/           # 游戏循环 (RhythmGameManager)、音符控制与对象池，判定窗口见 Judgement/JudgementConfig.cs
     ├── Data/           # 纯净的数据模型层 (OsuParser 文本解析、Beatmap / HitObject 实体类、BeatmapImporter .osz导入)
-    ├── Storyboard/     # Storyboard 全指令引擎 (解析、求值、GPU 实例化渲染、三层合成幕布)
+    ├── Storyboard/     # 解析、时间轴求值、图片加载与绘制 (StoryboardParser、Engine/、SBTextureStream、StoryboardRenderer)
     ├── Interaction/    # 玩家物理交互层 (RayController 射线逻辑、HapticManager 震动分发、AudioManager 音效管理、AutoPlayManager AI自动游玩)
-    ├── System/         # 全局基础设施 (SettingsManager 设置管理 + PlayerPrefs持久化、LocalizationManager 本地化、ModEffectsApplier Mod效果)
-    ├── UI/             # 界面交互层 (SimpleMainMenu 主菜单、SimpleSongSelection 选歌、VRSettingsMenu VR设置、PauseMenu 暂停面板)
+    ├── System/         # 舞台定位 (StageTrackingSpace)、设置 (SettingsManager)、本地化 (LocalizationManager) 与 Mod 效果
+    ├── UI/             # SimpleMainMenu、SimpleSongSelection、SimpleVRSettingsMenu、Pages/ 和 VRPauseMenu
     ├── Visuals/        # 视觉魔术师 (CodeOnlyVFX 纯代码打击特效、JudgementVisualizer 判定显示、EtherealEnvironment 128 点频谱环境、CodeDrivenAmbientParticles Burst粒子)
     ├── Context/        # 跨场景数据快递员 (GameContext 负责将选歌数据安全传递到打歌场景、ResultData 结算数据)
-    ├── Rulesets/       # 铁面无私的裁判 (ScoreManager 专职计算判定窗口、准确率与 Combo)
-    └── Editor/         # 编辑器扩展工具 (ShaderStrippingProtector Dummy材质防剔除, ShaderStripGuard Shader强制包含)
+    └── Rulesets/       # ScoreManager 计算分数、准确率和连击
 ```
 
 ---
@@ -97,12 +100,13 @@ Assets/
 * **判定 (Judgement)**：各物件控制器根据射线位置和时机提交判定。`ScoreManager` 计算分数和连击，`JudgementVisualizer` 在命中位置显示判定文字和光效。
 
 ### 2. 我想改点东西，该去哪个文件开刀？
-* **添加 Mod（例如 Hidden）**：
+* **添加 Mod** — 可以参考已有的 Hidden。
    1. 在 `System/ModSystem.cs` 的 `ModType` 枚举中加入新选项。
    2. 查看 `UI/ModSelectionUI.cs` 中的按钮逻辑，接入选择界面。
    3. 在 `System/ModEffectsApplier.cs` 中实现效果，并在生成音符时应用，例如让 MeshRenderer 淡出。
 * **查看判定和计分**：判定窗口按 OD 换算，见 `Core/Judgement/JudgementConfig.cs`。`Rulesets/ScoreManager.cs` 负责分数档位和 Combo 折算，各物件控制器决定何时提交判定。
 * **调整击打反馈**：从 `Visuals/JudgementVisualizer.cs` 查看判定文字和网格 (Mesh) 效果。调整粒子时，请检查帧时间以及中央读谱区是否被遮挡。
+
 ### 3. 项目开发铁律 (不可触碰的红线)
 
 1. **数据与场景分离**：不要在 `Data/` 下的 `Beatmap`、`HitObject` 等数据模型中引入 `GameObject` 或 `Transform` 引用。
@@ -136,7 +140,7 @@ Assets/
 2. **导入 Unity Hub**：点击 `Add`，选择 `Project-Ether/ProjectEther` 子目录。首次打开时，等 Unity 下载 URP 和 XR 依赖并编译 Shader。
 3. **准备谱面资源**：
 
-    > 请使用游戏设置里的 Songs 目录或导入功能。`Assets/Songs` 是工程内的目录，安装正式版的玩家不需要找到它。
+    > 曲库在用户数据目录的 `Songs` 文件夹里。请从游戏设置打开这个文件夹或导入谱面。`Assets/Songs` 只供本地测试，克隆仓库时不会下载。
 
     * 准备一张 osu! Standard 谱面。可以使用从 `osu!` 官网下载的 `.osz` 文件，也可以从现有 `Songs` 目录复制已解压的谱面文件夹。
     * **一体机**：在设置中选择“导入谱面”，通过系统文件选择器选中一个或多个 `.osz` 文件。
@@ -145,7 +149,7 @@ Assets/
      - **Android**: `内部存储/Android/data/com.Nyaon.ProjectEther/files/Songs/`
     * 手动放入 `.osz` 后，重新启动游戏。游戏会扫描并解压谱面包，在选歌页列出可用的 Standard 难度。
 
-    > **提示**：已有解压好的谱面时，无需重新打包。保留 `.osu`、音频、背景图等文件及原来的目录结构。
+    > **导入提示** — 已解压的谱面可以直接复制，请保留 `.osu`、音频和图片的目录结构。移走谱面文件夹后，可以重新导入原来的 `.osz`。如果新谱包与已有文件夹同名、内容却不同，游戏会保留两者。给新谱包改名后再导入即可。
 
 4. **从编辑器启动**：在 Project 面板双击 `Assets/Scenes/MainMenuScene.unity`，唤醒头显或配置模拟器，再按 Unity 的 **Play (▶)**。进入主菜单后选择 `Play`，找到刚才导入的谱面。
 
@@ -157,15 +161,17 @@ Android 构建已配置为使用自定义签名：keystore 放在 Unity 的用�
 
 从主菜单开始游玩。在编辑器中也应从 `MainMenuScene` 启动，以便游戏先初始化设置和曲库。
 
+**舞台定位**　戴好头显，面朝你希望看到舞台的方向进入游戏。头显定位后，你可以探身看曲名，也可以往旁边挪一步。想换个朝向时，用头显系统的重新居中功能。
+
 1. `MainMenuScene` (主界面): 调整语言、画面亮度，最重要的是可以在这里根据你的 VR 串流情况微调音频延迟。
-2. `SongSelectScene` (选歌界面) — 曲库只列出 osu! Standard 难度。可以搜索、按「有 SB」「有视频」筛选、翻看收藏和最近游玩，也可以自建歌单或随机选一首试听。选好难度后，在右侧开启 AutoPlay 看演示，或搭配其他 Mod 自己上场；歌单模式提供「下一首」。
+2. `SongSelectScene`（选歌）— 曲库只列出 osu! Standard 难度。可以搜索、按「有 SB」「有视频」筛选、翻看收藏和最近游玩，也可以自建歌单或随机试听。选好难度后，在右侧开启 AutoPlay 看演示，或搭配其他 Mod 自己上场。BPM 和时长随播放速度换算，DT 标红，HT 标绿。
 3. `GameScene` (演奏核心): 想休息一下？按左手柄的 `X` 或右手柄的 `A` 打开暂停面板。再按一次，倒计时三秒后继续。手柄上的 `Menu` / `Options`（设备支持时）和键盘 `Esc` 也能暂停和继续。片尾还有 Storyboard 或音效收尾时，右下角会出现「跳过尾奏」，点它直接进入结算，音乐照常接着放。
 4. `ResultScene` (结算大厅) — 查看评级、分数、准确率、最大连击和各档判定次数。想再来一遍就点重试，也可以回到选歌页换首歌。歌单模式下可点「下一首」继续，AutoPlay 结算后会倒计时 5 秒自动连播，可点「取消连播」停下。
 
 **怎么打歌？** 菜单用扳机 (Trigger) 点选。打歌时只需移动射线，不用按键击打。
 
 * **单点 (Circle)**：看外圈 (Approach Circle) 缩到音符边缘，在这一拍把红色或蓝色射线对准音符。
-* **滑条 (Slider)**：瞄准滑条头，跟着滑条球 (Slider Ball) 移动，遇到折返点就跟着折返，直到滑条结束。
+* **滑条 (Slider)** — 瞄准滑条头，跟着滑条球走，遇到折返点就跟着折返。要拿到完美滑条，起点、沿途的节点、折返点和尾端都得接住。
 * **转盘 (Spinner)**：在转盘范围内用射线绕中心画圈，像搅拌咖啡一样。
 
 ---
@@ -185,7 +191,7 @@ A: 使用 Quest Link、Air Link 或 Virtual Desktop 时，串流和音频输出�
 A: 可以参与。`XR Device Simulator` 能用键鼠模拟头显和手柄。提交 PR 时请说明模拟了哪些操作，哪些还需要在真机上确认。翻译和文档也欢迎参与。
 
 **Q5：一体机版本支持哪些设备？**
-A: 自 v0.7.1 起提供 Standalone VR (Android) 平台构建，目标覆盖 Pico Neo 3 / Pico 4 / Pico 4 Ultra / Meta Quest 2 / Quest 3 / Quest 3S 六款主流一体机。Android 视频播放已验证可用；输入与帧时间正在逐台实测中，Android OpenXR 路径的控制器 Profile 也将在后续版本启用。画质预设按平台分为四档，一体机不锁帧，首次启动默认中画质，可在设置中切换档位。
+A: 从 v0.7.1 起，Project Ether 提供 Android 一体机安装包，目标机型包括 Pico Neo 3、Pico 4、Pico 4 Ultra、Quest 2、Quest 3 和 Quest 3S。已有玩家反馈 Pico Neo 3、Pico 4 Ultra 和 Quest 3 可以正常打歌和播放 Storyboard。这些反馈未注明游戏版本，手柄输入、视频解码和长时间游玩的表现仍在逐台核对。一体机不锁帧，首次启动默认中画质，可在设置中切换四档画质。
 
 **Q6：为什么 Storyboard 的效果和 osu! 里看到的不完全一样？**
 A: Ether 的 SB 引擎参考了 osu!lazer 和 storybrew。Unity 与 osu! 在浮点精度、混合模式和纹理采样上的差异，可能影响最终画面。若某段动画的位置、颜色或时机不对，请附上时间点，并注明对照的是 osu!stable 还是 osu!lazer，方便我们复现和修正。
@@ -211,7 +217,7 @@ A: Ether 的 SB 引擎参考了 osu!lazer 和 storybrew。Unity 与 osu! 在浮�
 
 ### 阶段三：osu! 经典特性 VR 重塑
 - [x] **Storyboard 与视频** — 支持独立的 `.osb` 和 `.osu` 里的内联动画。背景图、视频与 Storyboard 合成后统一调节亮度和透明度。
-- [x] **跳过尾奏** — 结算会等到 Storyboard 最后一个可播放的事件，纯视频不会延长等待。点「跳过尾奏」后，音乐在结算页继续播放。
+- [x] **跳过尾奏** — 最后一个音符过后，游戏会等 Storyboard 的片尾画面和定时音效播完。如果动画已经完全淡出且不再出现，音乐和定时音效结束后就能结算或连播。单独播放视频不会推迟结算。点「跳过尾奏」后，音乐在结算页继续播放。
 - [x] **谱面音效** — 支持 Storyboard 定时 `Sample` 和物件自定义击打音。击打音文件缺失时回退到皮肤音效。
 - [x] **本地音频兼容** — 支持路径中的 `+`，空 WAV 保持静音。遇到 Xing 头标记为零帧的 MP3，核实音频帧后只在临时副本中修复。
 
