@@ -37,7 +37,10 @@ namespace OsuVR
         // =========================================================
         // 核心成绩
         // =========================================================
-        public long finalScore; // 最终分数 (0-1,000,000)
+        public long finalScore; // 含 Mod 倍率的最终分数
+
+        [NonSerialized]
+        internal System.Threading.Tasks.Task<LocalScoreStore.Comparison> localScore;
         public double accuracy; // 准确率 (0.0-1.0)
         public int maxCombo; // 最大连击数
         public bool isFullCombo; // 是否全连 (无 Miss)

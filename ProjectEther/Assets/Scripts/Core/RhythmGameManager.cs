@@ -142,6 +142,8 @@ namespace OsuVR
         private int nextNoteIndex = 0;
         private Beatmap currentBeatmap;
         private string currentBeatmapPath;
+        private System.Threading.Tasks.Task<string> scoreFile;
+        private string playerName;
         private string playedBeatmapPath;
         private bool returningAfterLoadFailure;
         private Dictionary<HitObject, GameObject> activeNoteObjects =
@@ -408,6 +410,8 @@ namespace OsuVR
 
         private void ShowResults()
         {
+            if (isGameEnded)
+                return;
             isGameEnded = true;
             IsInOutro = false;
 
@@ -430,6 +434,12 @@ namespace OsuVR
                 );
 
                 ResultData result = scoreManager.GetResultData();
+                if (!useAutoPlay && scoreFile != null)
+                    result.localScore = LocalScoreStore.Current.Record(
+                        scoreFile,
+                        playerName,
+                        result
+                    );
 
                 // 保存到全局上下文 (用于结算场景显示和重试)
                 if (GameContext.Instance != null)
@@ -590,6 +600,7 @@ namespace OsuVR
 
             // 重置游戏状态
             ResetGameState();
+            playerName = LocalScoreStore.Nickname;
 
             // 计算DSP开始时间
             // dspStartTime = 当前DSP时间 + 准备时间 + spawnOffset（转换为秒）
@@ -759,6 +770,9 @@ namespace OsuVR
                 string beatmapFolder = Path.GetDirectoryName(absoluteOsuFilePath);
 
                 ApplyModEffects();
+                scoreFile = useAutoPlay
+                    ? null
+                    : LocalScoreStore.Current.Identify(absoluteOsuFilePath);
 
                 if (currentBeatmap.ComboColors == null || currentBeatmap.ComboColors.Count == 0)
                 {

@@ -294,26 +294,16 @@ namespace OsuVR
             string value
         )
         {
-            var root = SongSelectionStyle.Rect(panel, name, 24, y, width, 46);
-            var image = SongSelectionStyle.Fill(root, MainMenuStyle.Control, true);
-            var viewport = SongSelectionStyle.Rect(root, "Viewport", 12, 0, textWidth, 46);
-            viewport.gameObject.AddComponent<RectMask2D>();
-            var text = Label(viewport, "Value", 0, 0, textWidth, 46, 18);
-            text.overflowMode = TextOverflowModes.Overflow;
-            var input = root.gameObject.AddComponent<TMP_InputField>();
-            input.targetGraphic = image;
-            input.textViewport = viewport;
-            input.textComponent = text;
-            input.characterLimit = SongPlaylistStore.MaxNameLength;
-            input.lineType = TMP_InputField.LineType.SingleLine;
-            input.richText = false;
-            input.shouldHideSoftKeyboard = true;
-            input.onFocusSelectAll = false;
-            input.resetOnDeActivation = false;
-            input.SetTextWithoutNotify(value);
-            input.stringPosition = input.text.Length;
-            MenuControlSound.Input(input);
-            return input;
+            return SongSearchKeyboard.CreateField(
+                panel,
+                font,
+                name,
+                y,
+                width,
+                textWidth,
+                value,
+                SongPlaylistStore.MaxNameLength
+            );
         }
 
         private void Edit(int index)
