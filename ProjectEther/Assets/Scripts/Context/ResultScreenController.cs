@@ -545,6 +545,7 @@ namespace OsuVR
 
         private void SetRankPose(float progress)
         {
+            resultView?.SetFullCombo(currentResult, progress);
             if (textRank == null)
                 return;
 
@@ -774,13 +775,15 @@ namespace OsuVR
         {
             resultView?.CheckPendingComparison();
             if (
-                remaining <= 0
-                || suspended
+                suspended
                 || IsSceneTransitioning()
                 || (!Application.isFocused && !Application.isBatchMode)
                 || resultPanel == null
                 || !resultPanel.activeInHierarchy
             )
+                return;
+            resultView?.UpdateRecordLight(Time.unscaledDeltaTime);
+            if (remaining <= 0)
                 return;
             remaining = Mathf.Max(0f, remaining - Mathf.Min(Time.unscaledDeltaTime, .25f));
             if (remaining <= 0f)
@@ -879,6 +882,8 @@ namespace OsuVR
                 // 清除结算数据
                 if (review == null)
                 {
+                    // 可以在落盘前返回。榜单读取排在保存之后，成功后再按单局 ID 标记。
+                    GameContext.Instance.RecentScore = currentResult?.localScore;
                     GameContext.Instance.ClearResult();
                     GameContext.Instance.ShouldRetry = false;
                 }

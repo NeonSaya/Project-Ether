@@ -17,6 +17,8 @@ namespace OsuVR
         private float scrollOffset;
         private float offsetBeforeSearch;
         private int revealIndex = -1;
+        private IReadOnlyList<BeatmapSet> timedCatalog;
+        private Dictionary<string, float> lengths;
 
         private enum ListOrder
         {
@@ -346,6 +348,9 @@ namespace OsuVR
             row.Caption = Label(row.Select.transform, "PlaylistCount", width - 145, 0, 132, 52, 14);
             row.Caption.alignment = TextAlignmentOptions.MidlineRight;
             row.Caption.color = MainMenuStyle.Cyan;
+            row.Caption.enableAutoSizing = true;
+            row.Caption.fontSizeMin = 12;
+            row.Caption.fontSizeMax = 14;
             row.Action = MenuControlIcon.Create(
                 row.Select.transform,
                 adding == null ? MenuSymbol.Enter : MenuSymbol.Add,
@@ -418,6 +423,22 @@ namespace OsuVR
             return row;
         }
 
+        private string PlaylistCaption(SongPlaylistStore.Playlist list)
+        {
+            if (adding != null)
+                return string.Format(Text("ui_playlist_add_row"), list.Count);
+            if (timedCatalog != owner.Catalog)
+            {
+                timedCatalog = owner.Catalog;
+                lengths = Store.Lengths(timedCatalog);
+            }
+            double total = 0;
+            foreach (string key in list.maps)
+                if (lengths.TryGetValue(key, out float length))
+                    total += length;
+            return string.Format(Text("ui_playlist_open_row"), list.Count, FormatDuration(total));
+        }
+
         private void BindRow(ListRow row)
         {
             int index = row.Index;
@@ -425,12 +446,7 @@ namespace OsuVR
             bool exists = adding != null && Store.Contains(index, adding.OsuFilePath);
             row.Select.name = "PlaylistOpen_" + index;
             row.Name.text = list.Name;
-            row.Caption.text = exists
-                ? Text("ui_playlist_added")
-                : string.Format(
-                    Text(adding == null ? "ui_playlist_open_row" : "ui_playlist_add_row"),
-                    list.Count
-                );
+            row.Caption.text = exists ? Text("ui_playlist_added") : PlaylistCaption(list);
             row.Select.interactable = !exists && (adding == null || Store.CanWrite);
             row.Action.enabled = !exists;
             row.Caption.margin = new Vector4(0, 0, exists ? 0 : 20, 0);

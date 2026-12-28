@@ -1,12 +1,11 @@
 using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
-using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace OsuVR
 {
-    public class SongItemView : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
+    public class SongItemView : MonoBehaviour
     {
         [Header("UI 组件")]
         public TextMeshProUGUI titleText;
@@ -104,15 +103,9 @@ namespace OsuVR
 
         public bool IsSelected => _isSelected;
 
-        public void OnPointerEnter(PointerEventData eventData)
+        internal void SetHovered(bool value)
         {
-            hovered = true;
-            SetSelected(_isSelected);
-        }
-
-        public void OnPointerExit(PointerEventData eventData)
-        {
-            hovered = false;
+            hovered = value;
             SetSelected(_isSelected);
         }
 
@@ -138,6 +131,7 @@ namespace OsuVR
             titleText.fontSizeMin = 17;
             titleText.fontSizeMax = 20;
             titleText.enableAutoSizing = true;
+            gameObject.AddComponent<SongTitleScroll>().Bind(titleText, this);
             StyleRowText(artistText, 36, 30, 16);
             if (difficultyCountText != null)
                 difficultyCountText.gameObject.SetActive(false);

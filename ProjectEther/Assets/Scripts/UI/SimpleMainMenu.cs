@@ -28,6 +28,8 @@ namespace OsuVR
         private readonly List<MainMenuButton> buttons = new(5);
         private Canvas rootCanvas;
         private CanvasGroup headerGroup;
+        private TextMeshProUGUI greeting;
+        private double nextGreetingCheck;
         private ControllerAppearanceMenu controllerAppearanceMenu;
         private LocalizedText controllerAppearanceName;
         private RawImage controllerPreview;
@@ -43,6 +45,7 @@ namespace OsuVR
             BuildUI();
             ControllerAppearance.Changed += OnControllerAppearanceChanged;
             LocalizationManager.OnLanguageChanged += RefreshControllerAppearanceEntry;
+            LocalizationManager.OnLanguageChanged += RefreshGreeting;
             LocalizationManager.ReloadAndNotify();
         }
 
@@ -50,6 +53,7 @@ namespace OsuVR
         {
             ControllerAppearance.Changed -= OnControllerAppearanceChanged;
             LocalizationManager.OnLanguageChanged -= RefreshControllerAppearanceEntry;
+            LocalizationManager.OnLanguageChanged -= RefreshGreeting;
         }
 
         private void OnDisable() => pendingAction = null;
@@ -58,6 +62,8 @@ namespace OsuVR
         {
             if (!hasFocus)
                 pendingAction = null;
+            else
+                nextGreetingCheck = 0;
         }
 
         private void OnApplicationPause(bool paused)
@@ -74,6 +80,9 @@ namespace OsuVR
                 pendingAction = null;
                 return;
             }
+
+            if (Time.realtimeSinceStartupAsDouble >= nextGreetingCheck)
+                RefreshGreeting();
 
             // 等原有转场遮罩淡完，让从子场景返回时也能看见入场。
             if (revealElapsed < RevealDuration && !IsSceneTransitioning())
@@ -157,14 +166,52 @@ namespace OsuVR
                 null,
                 Left,
                 98,
-                360,
+                124,
                 37,
                 19,
                 Foreground
             );
+            greeting = MenuPageStyle.Label(
+                root,
+                "Greeting",
+                "",
+                null,
+                214,
+                99,
+                306,
+                35,
+                15,
+                Muted,
+                TextAlignmentOptions.MidlineRight
+            );
             Line(root, Left, DividerY, 326, DividerY, Rule);
             Line(root, 331, DividerY, 341, DividerY - 6, Rule);
             Line(root, 350, DividerY - 6, 520, DividerY - 6, Rule);
+        }
+
+        private void RefreshGreeting()
+        {
+            var now = DateTime.Now;
+            string key = GreetingKey(now);
+            greeting.text = string.Format(LocalizationManager.GetText(key), now.Year - 2026);
+            greeting.color = key is "ui_greeting_anniversary" or "ui_greeting_first_year"
+                ? Cyan
+                : Muted;
+            nextGreetingCheck = Time.realtimeSinceStartupAsDouble + 60 - now.Second;
+        }
+
+        // 以首版 VR 原型的提交日为纪念日，跨日时在大厅原位更新。
+        internal static string GreetingKey(DateTime date)
+        {
+            if (date.Month == 1 && date.Day == 12 && date.Year > 2026)
+                return date.Year == 2027 ? "ui_greeting_first_year" : "ui_greeting_anniversary";
+            return date.Hour switch
+            {
+                < 5 or >= 23 => "ui_greeting_late",
+                < 12 => "ui_greeting_morning",
+                < 18 => "ui_greeting_day",
+                _ => "ui_greeting_evening",
+            };
         }
 
         private void BuildActions(RectTransform root)
