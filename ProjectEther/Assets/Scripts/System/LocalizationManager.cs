@@ -386,6 +386,15 @@ namespace OsuVR
                     }
                 },
                 {
+                    "ui_import_folder_failed",
+                    new[]
+                    {
+                        "Could not open the Songs folder.",
+                        "无法打开 Songs 文件夹，请检查目录权限。",
+                        "Songs フォルダを開けませんでした。",
+                    }
+                },
+                {
                     "ui_import_folder_opened",
                     new[]
                     {
