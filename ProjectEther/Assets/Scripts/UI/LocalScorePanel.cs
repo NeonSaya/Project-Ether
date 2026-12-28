@@ -37,13 +37,11 @@ namespace OsuVR
             count,
             empty;
         private int first;
+        private int recentIndex = -1;
         private bool visible = true;
         private bool IsOpen => panel != null && panel.gameObject.activeSelf;
 
         private static string Text(string key) => LocalizationManager.GetText(key);
-
-        private static string Mods(ResultData result) =>
-            string.IsNullOrEmpty(result.modString) ? Text("ui_no_mod") : result.modString;
 
         internal LocalScorePanel(
             Transform info,
@@ -282,7 +280,12 @@ namespace OsuVR
                 empty.text = Status();
                 return;
             }
-            float offset = restoredOffset ?? 0f;
+            var recent = GameContext.Instance?.RecentScore;
+            string id =
+                recent != null && recent.IsCompletedSuccessfully ? recent.Result?.EntryId : null;
+            recentIndex = id == null ? -1 : board.scores.FindIndex(entry => entry.id == id);
+            // 正常打开时让刚打的一局出现在可见区域。详情返回优先恢复离开前的位置。
+            float offset = restoredOffset ?? Mathf.Max(0, (recentIndex - 2) * Stride);
             scroll.StopMovement();
             float height = (float)board.scores.Count * Stride - 6;
             scroll.content.sizeDelta = new Vector2(678, height);
@@ -314,13 +317,15 @@ namespace OsuVR
                 rows[i]
                     .Bind(
                         first + i,
-                        first + i < board.scores.Count ? board.scores[first + i] : null
+                        first + i < board.scores.Count ? board.scores[first + i] : null,
+                        first + i == recentIndex
                     );
         }
 
         private sealed class Row
         {
             private readonly Button button;
+            private readonly RectTransform recentMark;
             private readonly TextMeshProUGUI place,
                 grade,
                 player,
@@ -346,6 +351,8 @@ namespace OsuVR
                     MenuCue.Select
                 );
                 var root = button.transform;
+                recentMark = SongSelectionStyle.Rect(root, "RecentScoreMark", 2, 11, 2, 40);
+                SongSelectionStyle.Fill(recentMark, MainMenuStyle.Cyan);
                 place = Label(root, "Position", 4, 0, 64, 62, 18, TextAlignmentOptions.Center);
                 place.color = MainMenuStyle.Muted;
                 grade = Label(root, "Grade", 68, 0, 64, 62, 30, TextAlignmentOptions.Center);
@@ -379,8 +386,9 @@ namespace OsuVR
                     ResultScreenView.StyleNumber(number, number.fontSize);
             }
 
-            internal void Bind(int index, LocalScoreStore.Entry entry)
+            internal void Bind(int index, LocalScoreStore.Entry entry, bool recent)
             {
+                recentMark.gameObject.SetActive(recent);
                 score = entry;
                 button.gameObject.SetActive(entry != null);
                 if (entry == null)
@@ -400,7 +408,7 @@ namespace OsuVR
                 player.text = entry.player;
                 date.text = entry.Date;
                 points.text = ResultScreenView.FormatScore(result.finalScore);
-                mods.text = Mods(result);
+                mods.text = result.modString ?? string.Empty;
                 stats.text = FormattableString.Invariant(
                     $"{result.accuracy * 100:F2}%    {result.maxCombo}x"
                 );

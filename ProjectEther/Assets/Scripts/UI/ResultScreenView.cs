@@ -33,6 +33,9 @@ namespace OsuVR
         private TextMeshProUGUI comparison;
         private TextMeshProUGUI scoreDelta;
         private ResultData pendingComparison;
+        private readonly TextMeshProUGUI fullCombo;
+        private LocalScoreStore.Comparison litRecord;
+        private float lightTime = -1f;
 
         internal static ResultScreenView Build(ResultScreenController owner)
         {
@@ -100,7 +103,22 @@ namespace OsuVR
 
             var metrics = Layer(panel, "ResultReadouts");
             readouts = DisplayGroup(metrics);
-            Caption(metrics, "RankLabel", "ui_rank", 56, 184, 200, 28, 15);
+            Caption(metrics, "RankLabel", "ui_rank", 56, 184, 144, 28, 15);
+            fullCombo = MenuPageStyle.Label(
+                metrics,
+                "FullComboMark",
+                LocalizationManager.GetText("ui_full_combo_short"),
+                null,
+                202,
+                184,
+                54,
+                28,
+                18
+            );
+            StyleNumber(fullCombo, 18);
+            fullCombo.alignment = TextAlignmentOptions.MidlineRight;
+            fullCombo.color = MainMenuStyle.Amber;
+            fullCombo.gameObject.SetActive(false);
             Place(
                 panel,
                 owner.textRank,
@@ -338,6 +356,15 @@ namespace OsuVR
             cancelDelete.interactable = true;
         }
 
+        internal void SetFullCombo(ResultData result, float progress)
+        {
+            bool visible =
+                result != null && result.isFullCombo && !result.isAutoPlay && result.maxCombo > 0;
+            fullCombo.gameObject.SetActive(visible);
+            if (visible)
+                fullCombo.alpha = progress;
+        }
+
         internal void CheckPendingComparison()
         {
             if (pendingComparison != null && pendingComparison.localScore.IsCompleted)
@@ -403,6 +430,54 @@ namespace OsuVR
                 : delta > 0 ? MainMenuStyle.Amber
                 : MainMenuStyle.Cyan;
             comparison.transform.parent.gameObject.SetActive(true);
+            if (delta > 0 && litRecord != outcome)
+            {
+                litRecord = outcome;
+                lightTime = 0;
+            }
+            else if (delta.GetValueOrDefault() <= 0)
+                lightTime = -1;
+        }
+
+        // 只在创纪录时给分差的金色字形扫过一次暖光，不改变背景、字号和入场节奏。
+        internal void UpdateRecordLight(float deltaTime)
+        {
+            if (lightTime < 0 || scoreDelta == null || !scoreDelta.isActiveAndEnabled)
+                return;
+            lightTime += Mathf.Min(deltaTime, .05f);
+            const float duration = .72f;
+            var info = scoreDelta.textInfo;
+            if (info.characterCount == 0)
+            {
+                if (lightTime >= duration)
+                    lightTime = -1;
+                return;
+            }
+            var first = info.characterInfo[0].bottomLeft.x;
+            var last = info.characterInfo[info.characterCount - 1].topRight.x;
+            const float radius = 25f;
+            float center = Mathf.Lerp(first - radius, last + radius, lightTime / duration);
+            Color32 gold = scoreDelta.color;
+            for (int i = 0; i < info.characterCount; i++)
+            {
+                var c = info.characterInfo[i];
+                if (!c.isVisible)
+                    continue;
+                var mesh = info.meshInfo[c.materialReferenceIndex];
+                for (int j = c.vertexIndex; j < c.vertexIndex + 4; j++)
+                {
+                    float gain = Mathf.Clamp01(
+                        1f - Mathf.Abs(mesh.vertices[j].x - center) / radius
+                    );
+                    mesh.colors32[j] =
+                        lightTime >= duration
+                            ? gold
+                            : Color32.Lerp(gold, new Color32(255, 248, 205, gold.a), gain);
+                }
+            }
+            scoreDelta.UpdateVertexData(TMP_VertexDataUpdateFlags.Colors32);
+            if (lightTime >= duration)
+                lightTime = -1;
         }
 
         internal void ShowNext(

@@ -37,6 +37,17 @@ namespace OsuVR
 
         internal ScoreReview Review;
 
+        // 仅本次启动有效。回看历史不会替换最近一局，AutoPlay 或下一次开局会清除标记。
+        internal System.Threading.Tasks.Task<LocalScoreStore.Comparison> RecentScore;
+        internal SongShuffle Shuffle { get; } = new SongShuffle();
+
+        private double activeSince;
+        private double elapsed;
+        private bool paused;
+        private bool unfocused;
+        internal double SessionSeconds =>
+            elapsed + (paused || unfocused ? 0 : Time.realtimeSinceStartupAsDouble - activeSince);
+
         /// <summary>
         /// 是否需要重试 (用于场景切换时判断)
         /// </summary>
@@ -165,6 +176,7 @@ namespace OsuVR
             if (Instance == null)
             {
                 Instance = this;
+                activeSince = Time.realtimeSinceStartupAsDouble;
                 DontDestroyOnLoad(gameObject);
 
                 // 初始化 MusicManager（确保它存在）
@@ -177,6 +189,22 @@ namespace OsuVR
             {
                 Destroy(gameObject);
             }
+        }
+
+        private void OnApplicationPause(bool value) => SetSessionState(value, unfocused);
+
+        private void OnApplicationFocus(bool focused) => SetSessionState(paused, !focused);
+
+        // 两个通知可能交错到达，只在前后台真正切换时结算一次。
+        private void SetSessionState(bool nextPaused, bool nextUnfocused)
+        {
+            if ((paused || unfocused) != (nextPaused || nextUnfocused))
+            {
+                elapsed = SessionSeconds;
+                activeSince = Time.realtimeSinceStartupAsDouble;
+            }
+            paused = nextPaused;
+            unfocused = nextUnfocused;
         }
 
         void OnEnable()
@@ -200,8 +228,9 @@ namespace OsuVR
             if (scene.name == SongSelectSceneName || scene.name == MenuSceneName)
                 playOrder.Clear();
             // 如果是重试，清除标记
-            if (scene.name == GameSceneName && ShouldRetry)
+            if (scene.name == GameSceneName)
             {
+                RecentScore = null;
                 ShouldRetry = false;
             }
         }

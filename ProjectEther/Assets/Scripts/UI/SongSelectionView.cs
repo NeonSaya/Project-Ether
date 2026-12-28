@@ -19,6 +19,8 @@ namespace OsuVR
         private TMP_FontAsset font;
         private TMP_InputField search;
         private TextMeshProUGUI count;
+        private TextMeshProUGUI session;
+        private int shownMinutes = -1;
         private TextMeshProUGUI metadata;
         private int bpmStart;
         private int bpmEnd;
@@ -360,6 +362,7 @@ namespace OsuVR
         private void Update()
         {
             scores?.Update();
+            RefreshSession();
             if (pendingSearch != null && Time.unscaledTime >= searchDeadline)
                 FlushSearch();
         }
@@ -707,6 +710,9 @@ namespace OsuVR
             SongSelectionStyle.Place(owner.titleText.rectTransform, 24, 16, 702, 54);
             SongSelectionStyle.ConfigureText(owner.titleText, 31);
             owner.titleText.color = MainMenuStyle.Foreground;
+            var hover = SongSelectionStyle.Rect(info, "TitleHover", 24, 16, 702, 54);
+            SongSelectionStyle.Fill(hover, Color.clear, true);
+            hover.gameObject.AddComponent<SongTitleScroll>().Bind(owner.titleText);
             SongSelectionStyle.Place(owner.artistText.rectTransform, 24, 71, 386, 38);
             SongSelectionStyle.ConfigureText(owner.artistText, 20);
             owner.artistText.color = MainMenuStyle.Muted;
@@ -957,6 +963,14 @@ namespace OsuVR
                 );
                 text.color = MainMenuStyle.Foreground;
             }
+            // 与右侧 Mod 提示共用一行，满一分钟才显示，避免刚进选歌就出现零分钟。
+            session = SongSelectionStyle.Label(panel, "SessionLength", font, 14);
+            session.color = MainMenuStyle.Muted;
+            var rectSession = session.rectTransform;
+            rectSession.anchorMin = rectSession.anchorMax = new Vector2(0, .5f);
+            rectSession.pivot = Vector2.zero;
+            rectSession.anchoredPosition = new Vector2(24, 50);
+            rectSession.sizeDelta = new Vector2(286, 30);
             playLabel = owner.playButton.GetComponentInChildren<TextMeshProUGUI>();
             RefreshPlayAction();
             if (owner.modStatusText != null)
@@ -968,6 +982,25 @@ namespace OsuVR
                 );
                 owner.modStatusText.color = MainMenuStyle.Cyan;
             }
+        }
+
+        private void RefreshSession()
+        {
+            if (session == null || GameContext.Instance == null)
+                return;
+            int minutes = (int)(GameContext.Instance.SessionSeconds / 60);
+            if (minutes == shownMinutes)
+                return;
+            shownMinutes = minutes;
+            session.text =
+                minutes == 0 ? ""
+                : minutes < 60
+                    ? string.Format(LocalizationManager.GetText("ui_session_minutes"), minutes)
+                : string.Format(
+                    LocalizationManager.GetText("ui_session_hours"),
+                    minutes / 60,
+                    minutes % 60
+                );
         }
 
         internal void RefreshPlayAction()
@@ -1271,6 +1304,8 @@ namespace OsuVR
             foreach (var entry in labels)
                 if (entry.Key != null)
                     entry.Key.text = LocalizationManager.GetText(entry.Value);
+            shownMinutes = -1;
+            RefreshSession();
             keyboard?.RefreshLanguage();
             playlists?.RefreshLanguage();
             scores?.Refresh();

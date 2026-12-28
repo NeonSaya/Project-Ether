@@ -58,6 +58,7 @@ namespace OsuVR
         // 只有成功落盘才给出比较结果。首次完成时没有旧纪录。
         internal sealed class Comparison
         {
+            internal string EntryId;
             internal long? Difference;
         }
 
@@ -127,7 +128,11 @@ namespace OsuVR
                 );
                 board.scores.Insert(index < 0 ? board.scores.Count : index, entry);
                 Save(board, false);
-                return new Comparison { Difference = result.finalScore - previous };
+                return new Comparison
+                {
+                    EntryId = entry.id,
+                    Difference = result.finalScore - previous,
+                };
             });
         }
 

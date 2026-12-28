@@ -29,6 +29,45 @@ namespace OsuVR
         {
             localizationDict = new Dictionary<string, string[]>
             {
+                { "ui_greeting_morning", new[] { "Good morning", "早上好", "おはようございます" } },
+                { "ui_greeting_day", new[] { "Good afternoon", "下午好", "こんにちは" } },
+                { "ui_greeting_evening", new[] { "Good evening", "晚上好", "こんばんは" } },
+                {
+                    "ui_greeting_late",
+                    new[] { "One last song?", "夜深了，来首轻松的吧", "夜更けに、ゆったり一曲" }
+                },
+                {
+                    "ui_greeting_anniversary",
+                    new[]
+                    {
+                        "{0} years of Ether · Thank you!",
+                        "Ether {0} 周年，感谢相伴",
+                        "Ether {0} 周年、ありがとう",
+                    }
+                },
+                {
+                    "ui_greeting_first_year",
+                    new[]
+                    {
+                        "One year of Ether · Thank you!",
+                        "Ether 一周年，感谢相伴",
+                        "Ether 1 周年、ありがとう",
+                    }
+                },
+                {
+                    "ui_session_minutes",
+                    new[] { "Session   {0} min", "本次游玩   {0} 分钟", "プレイ時間   {0} 分" }
+                },
+                {
+                    "ui_session_hours",
+                    new[]
+                    {
+                        "Session   {0} h {1} min",
+                        "本次游玩   {0} 小时 {1} 分",
+                        "プレイ時間   {0} 時間 {1} 分",
+                    }
+                },
+                { "ui_full_combo_short", new[] { "FC", "FC", "FC" } },
                 { "ui_beatmaps", new[] { "BEATMAPS", "曲目列表", "ビートマップ" } },
                 { "ui_mods", new[] { "MODS", "玩法修改", "モッド" } },
                 { "ui_confirm_mods", new[] { "CONFIRM MODS", "确认修改", "モッド確定" } },
@@ -738,7 +777,7 @@ namespace OsuVR
                 { "ui_playlist_auto", new[] { "AUTO-PLAY LIST", "歌单连播", "連続再生" } },
                 {
                     "ui_playlist_open_row",
-                    new[] { "{0}   ·   Open", "{0} 首   ·   进入", "{0} 曲   ·   開く" }
+                    new[] { "{0}   ·   {1}", "{0} 首   ·   {1}", "{0} 曲   ·   {1}" }
                 },
                 {
                     "ui_playlist_add_row",

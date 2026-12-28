@@ -636,6 +636,7 @@ namespace OsuVR
         }
 
         internal IReadOnlyList<BeatmapSet> PlaylistRows => visibleSets;
+        internal IReadOnlyList<BeatmapSet> Catalog => beatmapSets;
 
         internal void MovePlaylistItem(int offset)
         {
@@ -701,19 +702,10 @@ namespace OsuVR
             if (visibleSets.Count == 0)
                 return;
 
-            // 每首曲目只占一个候选位。有其他可选曲目时，跳过当前这一首。
-            int current = visibleSets.IndexOf(selectedSet);
-            if (current < 0 || visibleSets.Count > 1)
-            {
-                int index = Random.Range(0, visibleSets.Count - (current >= 0 ? 1 : 0));
-                if (current >= 0 && index >= current)
-                    index++;
-                OnBeatmapSetSelected(visibleSets[index]);
-            }
-            else
-            {
+            if (visibleSets.Count == 1 && visibleSets[0] == selectedSet)
                 SelectBeatmap(selectedSet, selectedDifficulty, true);
-            }
+            else
+                OnBeatmapSetSelected(GameContext.Instance.Shuffle.Draw(visibleSets, selectedSet));
 
             pendingScrollPosition = GameContext.Instance.SongSelectionScrollPosition;
             restoringScrollPosition = true;

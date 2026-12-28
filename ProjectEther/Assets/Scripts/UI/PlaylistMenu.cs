@@ -14,6 +14,8 @@ namespace OsuVR
         private readonly RectTransform header;
         private readonly TextMeshProUGUI title;
         private readonly TextMeshProUGUI position;
+        private readonly TextMeshProUGUI duration;
+        private System.Collections.Generic.IReadOnlyList<BeatmapSet> timedRows;
         private readonly Button sortTracks;
         private readonly Button up,
             down,
@@ -49,7 +51,11 @@ namespace OsuVR
                 MenuCue.Open
             );
             MainMenuStyle.HeaderSeam(header, 46, 14, .61f);
-            title = Label(header, "PlaylistTitle", 14, 54, 362, 42, 23);
+            title = Label(header, "PlaylistTitle", 14, 54, 258, 42, 23);
+            duration = Label(header, "PlaylistDuration", 276, 54, 100, 42, 18);
+            duration.color = MainMenuStyle.Muted;
+            duration.alignment = TextAlignmentOptions.MidlineRight;
+            ResultScreenView.StyleNumber(duration, 18);
             position = Label(header, "PlaylistPosition", 14, 96, 214, 30, 15);
             position.color = MainMenuStyle.Cyan;
             sortTracks = ActionButton(
@@ -176,6 +182,15 @@ namespace OsuVR
             return button;
         }
 
+        // 与单曲详情使用同一原速谱面长度，先合计毫秒再取整，不包含菜单和额外片尾。
+        private static string FormatDuration(double milliseconds)
+        {
+            long seconds = (long)Math.Round(milliseconds / 1000);
+            return seconds < 3600
+                ? $"{seconds / 60}:{seconds % 60:00}"
+                : $"{seconds / 3600}:{seconds / 60 % 60:00}:{seconds % 60:00}";
+        }
+
         internal void RefreshSelection()
         {
             int index = owner.PlaylistIndex;
@@ -184,6 +199,15 @@ namespace OsuVR
                 return;
             var list = Store.Lists[index];
             title.text = list.Name;
+            if (timedRows != owner.PlaylistRows)
+            {
+                timedRows = owner.PlaylistRows;
+                double total = 0;
+                foreach (var row in timedRows)
+                    if (!row.Missing)
+                        total += row.Difficulties[0].Length;
+                duration.text = FormatDuration(total);
+            }
             int item = owner.PlaylistItem;
             position.text = string.Format(Text("ui_playlist_position"), item + 1, list.Count);
             sortTracks.interactable = list.Count > 1 && Store.CanWrite;
