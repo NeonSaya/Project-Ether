@@ -38,23 +38,60 @@ namespace OsuVR
         //  PC: 打开 Songs 文件夹
         // ============================================================
 
-        public static void OpenSongsDirectory()
+#if UNITY_EDITOR_WIN || (UNITY_STANDALONE_WIN && !UNITY_EDITOR)
+        // Windows 的 IL2CPP 没有实现 Process.Start 的进程创建接口。直接请系统打开目录，路径按 Unicode 传递。
+        [System.Runtime.InteropServices.DllImport(
+            "shell32.dll",
+            CharSet = System.Runtime.InteropServices.CharSet.Unicode,
+            ExactSpelling = true
+        )]
+        private static extern IntPtr ShellExecuteW(
+            IntPtr owner,
+            string operation,
+            string file,
+            string arguments,
+            string workingDirectory,
+            int show
+        );
+#endif
+
+        public static bool OpenSongsDirectory()
         {
-            string path = SongsDirectory;
             try
             {
-#if UNITY_STANDALONE_WIN
-                System.Diagnostics.Process.Start("explorer.exe", path.Replace("/", "\\"));
-#elif UNITY_STANDALONE_OSX
+                string path = SongsDirectory;
+#if UNITY_EDITOR_WIN || (UNITY_STANDALONE_WIN && !UNITY_EDITOR)
+                const int showNormal = 1;
+                long status = ShellExecuteW(
+                        IntPtr.Zero,
+                        "open",
+                        Path.GetFullPath(path),
+                        null,
+                        null,
+                        showNormal
+                    )
+                    .ToInt64();
+                if (status <= 32)
+                {
+                    Debug.LogError($"[Importer] 打开目录失败，ShellExecuteW 返回 {status}");
+                    return false;
+                }
+#elif UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX
                 System.Diagnostics.Process.Start("open", path);
-#elif UNITY_STANDALONE_LINUX
+#elif UNITY_EDITOR_LINUX || UNITY_STANDALONE_LINUX
                 System.Diagnostics.Process.Start("xdg-open", path);
+#else
+                return false;
 #endif
+#if UNITY_EDITOR || UNITY_STANDALONE
                 Debug.Log($"[Importer] 已打开 Songs 目录: {path}");
+                return true;
+#endif
             }
-            catch (System.Exception e)
+            catch (Exception e)
             {
                 Debug.LogError($"[Importer] 打开目录失败: {e.Message}");
+                return false;
             }
         }
 

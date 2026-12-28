@@ -142,10 +142,12 @@ namespace OsuVR
 #if UNITY_ANDROID && !UNITY_EDITOR
             BeatmapImporter.OpenAndroidFilePicker();
 #else
-            BeatmapImporter.OpenSongsDirectory();
+            bool opened = BeatmapImporter.OpenSongsDirectory();
             ShowToast(
-                LocalizationManager.GetText("ui_import_folder_opened"),
-                new Color(0.4f, 0.8f, 1f)
+                LocalizationManager.GetText(
+                    opened ? "ui_import_folder_opened" : "ui_import_folder_failed"
+                ),
+                opened ? new Color(0.4f, 0.8f, 1f) : MainMenuStyle.Rose
             );
 #endif
         }
