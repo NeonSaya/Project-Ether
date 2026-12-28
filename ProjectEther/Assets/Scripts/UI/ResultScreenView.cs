@@ -273,7 +273,23 @@ namespace OsuVR
             );
             StyleNumber(date, 16);
             date.text = entry.Date;
-            date.color = MainMenuStyle.Muted;
+            date.color = Color.Lerp(MainMenuStyle.Muted, MainMenuStyle.Foreground, 0.55f);
+            // 历史视图亮图区域给日期补局部深紫底衬，保持现有排版与左右主操作不动。
+            if (!string.IsNullOrWhiteSpace(entry.Date))
+            {
+                date.ForceMeshUpdate(true);
+                float dateWidth = Mathf.Clamp(date.preferredWidth + 20f, 96f, 274f);
+                var dateShade = MenuPageStyle.Rect(
+                    header,
+                    "RecordedDateShade",
+                    696f - dateWidth,
+                    140f,
+                    dateWidth,
+                    28f
+                );
+                dateShade.SetSiblingIndex(date.transform.GetSiblingIndex());
+                SongSelectionStyle.Fill(dateShade, new Color32(18, 15, 27, 196));
+            }
             var erase = ScoreDialog.Action(
                 resultPanel,
                 "DeleteScore",

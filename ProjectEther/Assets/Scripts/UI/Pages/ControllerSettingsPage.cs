@@ -38,7 +38,7 @@ namespace OsuVR
                 OffsetFormat,
                 v =>
                 {
-                    tempSettings.leftControllerZOffset = v;
+                    cachedTempSettings.leftControllerZOffset = v;
                     ApplyControllerOffsets();
                 }
             );
@@ -53,7 +53,7 @@ namespace OsuVR
                 OffsetFormat,
                 v =>
                 {
-                    tempSettings.rightControllerZOffset = v;
+                    cachedTempSettings.rightControllerZOffset = v;
                     ApplyControllerOffsets();
                 }
             );
@@ -68,7 +68,7 @@ namespace OsuVR
                 OffsetFormat,
                 v =>
                 {
-                    tempSettings.leftControllerYOffset = v;
+                    cachedTempSettings.leftControllerYOffset = v;
                     ApplyControllerOffsets();
                 }
             );
@@ -83,7 +83,7 @@ namespace OsuVR
                 OffsetFormat,
                 v =>
                 {
-                    tempSettings.rightControllerYOffset = v;
+                    cachedTempSettings.rightControllerYOffset = v;
                     ApplyControllerOffsets();
                 }
             );
@@ -98,7 +98,7 @@ namespace OsuVR
                 RotationFormat,
                 v =>
                 {
-                    tempSettings.controllerRotationOffset = v;
+                    cachedTempSettings.controllerRotationOffset = v;
                     ApplyControllerOffsets();
                 }
             );

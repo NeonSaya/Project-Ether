@@ -1,3 +1,4 @@
+using System.Collections;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -13,6 +14,7 @@ namespace OsuVR
 
         private AudioSource audioSource;
         private bool shouldPersist = false;
+        private Coroutine fadeRoutine;
 
         // =========================================================
         // 生命周期
@@ -39,6 +41,20 @@ namespace OsuVR
         void OnDisable()
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
+            if (fadeRoutine != null)
+                StopAndDestroy();
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused && fadeRoutine != null)
+                StopAndDestroy();
+        }
+
+        private void OnApplicationFocus(bool focused)
+        {
+            if (!focused && fadeRoutine != null)
+                StopAndDestroy();
         }
 
         /// <summary>
@@ -46,6 +62,13 @@ namespace OsuVR
         /// </summary>
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
+            // 淡出中的余音不带入新场景
+            if (fadeRoutine != null)
+            {
+                StopAndDestroy();
+                return;
+            }
+
             // 如果返回菜单场景，停止音乐
             if (GameContext.Instance != null && scene.name == GameContext.Instance.MenuSceneName)
             {
@@ -127,6 +150,12 @@ namespace OsuVR
         /// </summary>
         public void StopAndDestroy()
         {
+            if (fadeRoutine != null)
+            {
+                StopCoroutine(fadeRoutine);
+                fadeRoutine = null;
+            }
+
             if (audioSource != null)
             {
                 audioSource.Stop();
@@ -135,6 +164,63 @@ namespace OsuVR
             }
 
             shouldPersist = false;
+        }
+
+        /// <summary>
+        /// 与转场并行淡出余音，结束后释放音源。无法淡出时立即停止。
+        /// </summary>
+        internal void FadeOutAndDestroy(float duration)
+        {
+            if (fadeRoutine != null)
+                return;
+            if (
+                !isActiveAndEnabled
+                || !(duration > 0f)
+                || audioSource == null
+                || audioSource.clip == null
+                || !audioSource.isPlaying
+                || audioSource.volume <= 0f
+                || AudioListener.pause
+            )
+            {
+                StopAndDestroy();
+                return;
+            }
+
+            fadeRoutine = StartCoroutine(FadeOutRoutine(duration));
+        }
+
+        private IEnumerator FadeOutRoutine(float duration)
+        {
+            float from = audioSource.volume;
+            float applied = from;
+            float elapsed = 0f;
+            while (true)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                if (
+                    audioSource == null
+                    || !audioSource.isPlaying
+                    || elapsed >= duration
+                    || AudioListener.pause
+                )
+                    break;
+
+                // 淡出期间若音量设置被重新应用，以新音量为基准继续收声。
+                if (audioSource.volume != applied)
+                    from = audioSource.volume;
+                float progress = Mathf.SmoothStep(0f, 1f, elapsed / duration);
+                audioSource.volume = from * (1f - progress);
+                applied = audioSource.volume;
+                yield return null;
+
+                var transition = VRSceneTransitionManager.Instance;
+                if (transition == null || !transition.IsTransitioning)
+                    break;
+            }
+
+            fadeRoutine = null;
+            StopAndDestroy();
         }
 
         /// <summary>

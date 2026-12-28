@@ -60,6 +60,29 @@ namespace OsuVR
 #if UNITY_EDITOR
         // 编辑器可在设备边界截取脉冲，检查手别、强度和时长，避免向真实手柄发送测试震动。
         internal System.Action<XRNode, float, float> ImpulseOutput { get; set; }
+
+        // 坐姿 Auto 触感预览（仅编辑器 Play 会话实例字段，退出 Play 即销毁）：0=现行，1=全停，2=仅 Finish 0.25 倍轻震
+        internal int editorAutoHapticMode = 0;
+
+        // 由预览入口一次性绑定的按手接管查询，避免每击查找 AutoPlayManager
+        internal System.Func<XRNode, bool> editorAutoTakeoverQuery = null;
+
+        private bool AllowEditorAutoHaptic(XRNode node, bool finishHit, ref float intensity)
+        {
+            // 强度 0 的停振信号与手打/交还手一律放行；仅在 Auto 真接管手上按档位过滤
+            if (
+                !Application.isPlaying
+                || editorAutoHapticMode == 0
+                || intensity <= 0f
+                || editorAutoTakeoverQuery == null
+                || !editorAutoTakeoverQuery(node)
+            )
+                return true;
+            if (editorAutoHapticMode != 2 || !finishHit)
+                return false;
+            intensity *= 0.25f;
+            return true;
+        }
 #endif
 
         /// <summary>
@@ -69,13 +92,18 @@ namespace OsuVR
             XRNode node,
             float intensity,
             float duration,
-            bool continuous = false
+            bool continuous = false,
+            bool finishHit = false
         )
         {
             if (!hapticsEnabled)
                 return;
 
             intensity *= hapticIntensityMultiplier;
+#if UNITY_EDITOR
+            if (!AllowEditorAutoHaptic(node, finishHit, ref intensity))
+                return;
+#endif
             // 同一手的滑动、旋转微震不得冲掉刚发出的击打、Tick 或奖励。停振始终立即生效。
             int hand = node == XRNode.RightHand ? 1 : 0;
             if (intensity <= 0f)
@@ -95,19 +123,38 @@ namespace OsuVR
             InputDevices.GetDevicesAtXRNode(node, devices);
 
             foreach (var device in devices)
+                SendImpulse(device, intensity, duration);
+        }
+
+        internal static void PlayPreviewHaptic(
+            bool isRightHand,
+            float intensity,
+            System.Action<XRNode, float, float> output = null
+        )
+        {
+            if (intensity <= 0f)
+                return;
+
+            const float duration = 0.08f;
+            var node = isRightHand ? XRNode.RightHand : XRNode.LeftHand;
+#if UNITY_EDITOR
+            if (output != null)
             {
-                if (device.isValid)
-                {
-                    HapticCapabilities capabilities;
-                    if (device.TryGetHapticCapabilities(out capabilities))
-                    {
-                        if (capabilities.supportsImpulse)
-                        {
-                            device.SendHapticImpulse(0, intensity, duration);
-                        }
-                    }
-                }
+                output(node, intensity, duration);
+                return;
             }
+#endif
+            SendImpulse(InputDevices.GetDeviceAtXRNode(node), intensity, duration);
+        }
+
+        private static void SendImpulse(InputDevice device, float intensity, float duration)
+        {
+            if (
+                device.isValid
+                && device.TryGetHapticCapabilities(out var capabilities)
+                && capabilities.supportsImpulse
+            )
+                device.SendHapticImpulse(0, intensity, duration);
         }
 
         // =========================================================
@@ -120,9 +167,10 @@ namespace OsuVR
         /// <param name="volume">0.0 ~ 1.0 的音量倍率</param>
         public void PlayHitHaptic(bool isRightHand, int hitSoundType, float volume)
         {
-            // 1. 获取基础配置
+            // 1. 获取基础配置（按 HitSound Finish 标志判定终结音）
             HapticProfile.HapticData data = profile.NormalHit;
-            if ((hitSoundType & 4) > 0)
+            bool finishHit = (hitSoundType & (int)HitSoundType.Finish) != 0;
+            if (finishHit)
                 data = profile.FinishHit;
             else if ((hitSoundType & 8) > 0)
                 data = profile.ClapHit;
@@ -138,7 +186,7 @@ namespace OsuVR
 
             // 3. 发送
             XRNode node = isRightHand ? XRNode.RightHand : XRNode.LeftHand;
-            SendHaptic(node, finalIntensity, data.duration);
+            SendHaptic(node, finalIntensity, data.duration, finishHit: finishHit);
         }
 
         /// <summary>
@@ -180,7 +228,8 @@ namespace OsuVR
         {
             HapticProfile.HapticData data = profile.NormalHit;
 
-            if ((hitSoundType & 4) > 0)
+            bool finishHit = (hitSoundType & (int)HitSoundType.Finish) != 0;
+            if (finishHit)
                 data = profile.FinishHit;
             else if ((hitSoundType & 8) > 0)
                 data = profile.ClapHit;
@@ -192,7 +241,9 @@ namespace OsuVR
             if (volume > 0.05f && finalIntensity < 0.1f)
                 finalIntensity = 0.1f;
 
-            PlayHapticBoth(finalIntensity, data.duration);
+            // 与原 PlayHapticBoth 同为左右各发一次，逐手传入 Finish 标志让预览按接管手分别过滤
+            SendHaptic(XRNode.LeftHand, finalIntensity, data.duration, finishHit: finishHit);
+            SendHaptic(XRNode.RightHand, finalIntensity, data.duration, finishHit: finishHit);
         }
 
         // =========================================================

@@ -163,6 +163,10 @@ namespace OsuVR
                 color.a = 1;
                 Paint(start + i, color);
             }
+            // 开演时近拱脚先于黑幕轻收；结算时远景弧脚暂留本侧舞台色。
+            float foot = 1f - .42f * Mathf.SmoothStep(0f, 1f, cues.Departure * 1.8f);
+            float echo = .24f * cues.Afterglow;
+            var stage = cues.CarryColor(start == 0 ? 0 : 1);
             // 8–23 为弧架，24–39 为依次向外的十六片共鸣板。
             for (int i = 0; i < 16; i++)
             {
@@ -171,11 +175,14 @@ namespace OsuVR
                 float band = cues.Bands[i];
                 float crest = cues.RankAge * 1.07f - u;
                 float roll = cues.RankAge < 0 ? 0 : Mathf.Exp(-crest * crest * 24);
-                Level(
-                    8 + i,
-                    Color.Lerp(tint, neutral, .20f + .8f * Mathf.SmoothStep(0, 1, u)),
-                    .41f + .135f * shimmer + .27f * band + .48f * roll
-                );
+                var arc = Color.Lerp(tint, neutral, .20f + .8f * Mathf.SmoothStep(0, 1, u));
+                if (echo > 0f && i < 4)
+                {
+                    var mixed = Color.Lerp(arc, stage, echo * (1f - i * .25f));
+                    arc =
+                        mixed * (arc.maxColorComponent / Mathf.Max(.001f, mixed.maxColorComponent));
+                }
+                Level(8 + i, arc, .41f + .135f * shimmer + .27f * band + .48f * roll);
                 Level(
                     24 + i,
                     Color.Lerp(air, tint, .4f + .6f * u),
@@ -187,18 +194,22 @@ namespace OsuVR
             Level(42, air, .39f);
             Level(43, Color.Lerp(air, tint, .38f), .22f);
             Level(44, tint, .46f + wave * .06f);
-            Level(45, rim, .56f);
+            Level(45, rim, .56f * foot);
             Level(46, Color.Lerp(air, neutral, .45f), .35f);
             Level(47, air, .35f);
-            Level(48, rim, .42f + .11f * wave + .17f * cues.Energy);
-            Level(49, Color.Lerp(tint, neutral, .28f), .44f - .095f * wave + .21f * cues.Energy);
+            Level(48, rim, foot * (.42f + .11f * wave + .17f * cues.Energy));
+            Level(
+                49,
+                Color.Lerp(tint, neutral, .28f),
+                foot * (.44f - .095f * wave + .21f * cues.Energy)
+            );
             Level(50, Color.Lerp(tint, air, .266f), .38f + .064f * wave + .124f * cues.Energy);
             Level(51, neutral, .342f);
             Level(52, neutral, .67f + .15f * wave);
             Level(54, Color.Lerp(air, neutral, .65f), .44f);
             Level(55, neutral, .45f);
             for (int i = Lens; i <= Crest; i++)
-                Level(i, rim, .51f + .14f * wave + .32f * cues.Energy);
+                Level(i, rim, (i <= Far ? foot : 1f) * (.51f + .14f * wave + .32f * cues.Energy));
             for (int i = 0; i < 3; i++)
                 Level(
                     61 + i,

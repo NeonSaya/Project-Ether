@@ -127,6 +127,9 @@ namespace OsuVR
         /// </summary>
         public bool IsTransitioning => isTransitioning;
 
+        /// <summary>当前黑幕不透明度，供大厅灯光跟随同一段转场。</summary>
+        internal float Curtain => canvasGroup != null ? canvasGroup.alpha : 0f;
+
         // =========================================================
         //  核心协程
         // =========================================================

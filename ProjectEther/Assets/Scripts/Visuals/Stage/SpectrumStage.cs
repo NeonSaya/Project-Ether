@@ -16,6 +16,7 @@ namespace OsuVR
         private readonly SpectrumRail rail = new();
         private readonly Vector3[] sockets = new Vector3[SocketCount];
         private readonly Color32[] palette = new Color32[PaletteWidth * PaletteHeight];
+        private readonly Color32[] outroRailSnapshot = new Color32[Zones * 2];
         private readonly StageLightSweep sweep;
         private readonly StageDistanceLights distanceLights;
         private readonly StageScreenLight screenLight;
@@ -35,6 +36,11 @@ namespace OsuVR
         private bool visible;
         private bool changed;
         private float kiaiLevel;
+        private float retreat;
+        private float outroCurtain;
+        private bool outroActive;
+        private bool hasOutroRailSnapshot;
+        private bool hasPaletteFrame;
         private float previousTime;
         private int revision;
 
@@ -105,6 +111,10 @@ namespace OsuVR
                 reflection.enabled = false;
             visible = false;
             kiaiLevel = 0f;
+            outroCurtain = 0f;
+            outroActive = false;
+            hasOutroRailSnapshot = false;
+            hasPaletteFrame = false;
             if (frameRenderer != null)
                 frameRenderer.enabled = false;
             if (lightRenderer != null)
@@ -122,6 +132,12 @@ namespace OsuVR
             {
                 if (visible)
                     Hide();
+                else
+                {
+                    outroActive = false;
+                    hasOutroRailSnapshot = false;
+                    hasPaletteFrame = false;
+                }
                 return false;
             }
             int quality = profile.Tier;
@@ -188,6 +204,7 @@ namespace OsuVR
             if (HasGlass)
                 env.BindStageGlass();
             screenOpacity = screen != null ? screen.StageOpacity : 0f;
+            UpdateRetreat(r, profile, reset || dt > .32f, screen != null && screen.HasMovingImage);
             // 只给动态幕布让出侧台，不干预幕布、音符和原始打击反馈。
             float strength = screen != null && screen.HasMovingImage ? .64f : 1f;
             float rest = 1f - .54f * r.Rest;
@@ -213,7 +230,21 @@ namespace OsuVR
             sweep.Apply(tier, proximity, r.PhrasePhase, kiaiLevel, eye, sockets, geometry.Mounts);
             // 只提亮灯光，沿用灯芯和聚光灯的峰值上限，不增加粒子触发或改变幕布曝光。
             float lightGain = !profile.Active ? gain : gain * (profile.Soft ? 1.04f : 1.08f);
+            bool nextOutroActive = system.TryGetOutroCurtain(out outroCurtain);
+            if (nextOutroActive)
+            {
+                // 结算转场开始（含 Curtain=0）会触发舞台 reset；仅在首帧快照上帧色表，避免洗色或跳变。
+                if (!hasOutroRailSnapshot && hasPaletteFrame)
+                    CaptureOutroRailSnapshot();
+            }
+            else
+            {
+                hasOutroRailSnapshot = false;
+            }
+            outroActive = nextOutroActive;
             Illuminate(r, lightGain, profile);
+            if (!outroActive)
+                hasPaletteFrame = true;
             sweep.Volume?.Draw(palette, r, sweep.Motion);
             env.BindStageRail();
             reflection.intensity = (.27f + .45f * bodyEnergy + .15f * kiaiLevel) * strength;
@@ -240,6 +271,75 @@ namespace OsuVR
                 geometry.Mounts.Lens,
                 owner.transform
             );
+        }
+
+        // 稀疏或普通主歌里，让本侧亮纹周边的频谱底光轻退。暂停、跳转或信号不可靠时立即清掉。
+        private void UpdateRetreat(
+            in StageLightingSystem.StageResponse r,
+            in StageProfile profile,
+            bool jumped,
+            bool moving
+        )
+        {
+            float gate =
+                profile.Active && !jumped
+                    ? RetreatGate(r, activity, kiaiLevel, sweep.Motion.Theme)
+                    : 0f;
+            if (gate > 0f)
+                gate *= screenLight.Calm(moving, screenOpacity);
+            if (gate <= 0f)
+            {
+                left.ClearRetreat();
+                right.ClearRetreat();
+                retreat = 0f;
+                return;
+            }
+            StageHitLights.MarkHit(left, right, r.Hits);
+            retreat = left.Retreating || right.Retreating ? .22f * gate : 0f;
+        }
+
+        internal static float RetreatGate(
+            in StageLightingSystem.StageResponse r,
+            float activity,
+            float kiai,
+            float theme
+        )
+        {
+            if (
+                !r.InGameplay
+                || r.IsOpening
+                || r.IsPaused
+                || r.IsKiai
+                || r.Rest > 0f
+                || r.Spectrum == null
+                || r.Score == null
+                || !r.Score.Ready
+                || r.Arrangement <= .9f
+            )
+                return 0f;
+            float density = Mathf.Max(activity, r.Activity);
+            float phrase = Mathf.Max(theme, r.Music.Refrain);
+            return (1f - Ramp(.25f, .5f, density))
+                * (1f - Ramp(.15f, .4f, phrase))
+                * (1f - Ramp(0f, .25f, kiai))
+                * Ramp(.1f, .2f, r.Music.Reach);
+        }
+
+        private static float Ramp(float from, float to, float value) =>
+            Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(from, to, value));
+
+        // 两侧同时退让时各让一半，避免整座舞台一起变暗。
+        private void RailRetreat(float t, float spectrum, out float dipL, out float dipR)
+        {
+            dipL = dipR = 0f;
+            if (retreat <= 0f)
+                return;
+            float l = left.RetreatAt(t);
+            float h = right.RetreatAt(t);
+            float shared = .5f * Mathf.Min(l, h);
+            float amount = spectrum * retreat;
+            dipL = amount * (l - shared);
+            dipR = amount * (h - shared);
         }
 
         private void Illuminate(
@@ -307,12 +407,20 @@ namespace OsuVR
                 float returnWave = reprise * answer;
                 var tint = Color.Lerp(cool, distant, Mathf.SmoothStep(0f, 1f, t));
                 // 灯槽复用当地频谱，击打时从近端向外送出一小段亮波。
+                RailRetreat(
+                    t,
+                    gain * motion.FloorLevel * (local * .54f),
+                    out float dipL,
+                    out float dipR
+                );
                 SetLight(
                     Rail + i,
                     tint,
                     gain * motion.FloorLevel * (.18f + local * .54f + wave * .095f),
                     gain * (hitL * .69f + left.Tick * .22f + trace * (1f - r.Motion.Pan) * .18f),
-                    gain * (hitR * .69f + right.Tick * .22f + trace * (1f + r.Motion.Pan) * .18f)
+                    gain * (hitR * .69f + right.Tick * .22f + trace * (1f + r.Motion.Pan) * .18f),
+                    dipL,
+                    dipR
                 );
                 SetLight(
                     Wing + i,
@@ -427,14 +535,72 @@ namespace OsuVR
             return phase > 0f && phase < .3f ? Mathf.Sin(phase * Mathf.PI / .3f) : 0f;
         }
 
+        // 外沿灯槽 Rail 通道 8..19 沿模型本地 Z 从近端约 4.2m 单调到远端约 45.6m（Wing 20..31 同处一侧组件无远近序）。
+        private const float OutroCurtainSpan = 0.48f;
+        private const float OutroCurtainStagger = 0.18f;
+
+        /// <summary>
+        /// 尾奏黑幕收光系数：无独立时钟，只随 Curtain 进度单调不增；远端先暗、近端后暗，全部在 Curtain≈0.66 前收至 0。
+        /// </summary>
+        internal static float OutroCurtainFactor(int index, float curtain)
+        {
+            if (!(curtain > 0f) || index < Rail || index >= Rail + Zones)
+                return 1f;
+
+            float fromFar = (Rail + Zones - 1 - index) / (float)(Zones - 1);
+            float start = fromFar * OutroCurtainStagger;
+            float t = Mathf.Clamp01((curtain - start) / OutroCurtainSpan);
+            return 1f - Mathf.SmoothStep(0f, 1f, t);
+        }
+
+        private void CaptureOutroRailSnapshot()
+        {
+            int rowOffset = PaletteWidth * (RampRows - 1);
+            int rightOffset = PaletteWidth / 2;
+            for (int i = 0; i < Zones; i++)
+            {
+                outroRailSnapshot[i] = palette[Rail + i + rowOffset];
+                outroRailSnapshot[Zones + i] = palette[Rail + i + rightOffset + rowOffset];
+            }
+            hasOutroRailSnapshot = true;
+        }
+
+        private static Color32 ScaleSnapshotColor(Color32 source, float factor)
+        {
+            if (factor >= 1f)
+                return source;
+            if (factor <= 0f)
+                return new Color32(0, 0, 0, source.a);
+            return new Color32(
+                (byte)Mathf.RoundToInt(source.r * factor),
+                (byte)Mathf.RoundToInt(source.g * factor),
+                (byte)Mathf.RoundToInt(source.b * factor),
+                source.a
+            );
+        }
+
         private void SetLight(
             int index,
             Color tint,
             float level,
             float leftHit = 0f,
-            float rightHit = 0f
+            float rightHit = 0f,
+            float leftDip = 0f,
+            float rightDip = 0f
         )
         {
+            if (outroActive && hasOutroRailSnapshot && index >= Rail && index < Rail + Zones)
+            {
+                // 直接以固定快照乘当前曲线，既消除帧交界跳变，也避免对上帧量化值反复连乘。
+                float railFactor = OutroCurtainFactor(index, outroCurtain);
+                int slot = index - Rail;
+                SetColor(
+                    index + PaletteWidth / 2,
+                    ScaleSnapshotColor(outroRailSnapshot[Zones + slot], railFactor)
+                );
+                SetColor(index, ScaleSnapshotColor(outroRailSnapshot[slot], railFactor));
+                return;
+            }
             var warm = Color.Lerp(tint, rose, index < Horizon ? .78f : .56f);
             if (index >= Fan && beams.Active)
             {
@@ -444,9 +610,19 @@ namespace OsuVR
             else if (beams.Active && index >= Rail && index < Deck)
                 beams.TintZone(index, ref tint, ref warm);
             // 重音短暂提亮灯芯，外沿保留各自的冷暖色，不把两侧一起洗白。
-            tint = Color.Lerp(tint, Color.white, leftHit * .64f) * Mathf.Min(.95f, level + leftHit);
+            tint =
+                Color.Lerp(tint, Color.white, leftHit * .64f)
+                * Mathf.Min(.95f, level - leftDip + leftHit);
             warm =
-                Color.Lerp(warm, Color.white, rightHit * .64f) * Mathf.Min(.95f, level + rightHit);
+                Color.Lerp(warm, Color.white, rightHit * .64f)
+                * Mathf.Min(.95f, level - rightDip + rightHit);
+            float outroFactor = OutroCurtainFactor(index, outroCurtain);
+            if (outroFactor < 1f)
+            {
+                // 缩放最终颜色而非仅底亮度，余晖或击打闪光也无法把已收暗区段点亮。
+                tint *= outroFactor;
+                warm *= outroFactor;
+            }
             warm.a = 1;
             SetColor(index + PaletteWidth / 2, warm);
             tint.a = 1;

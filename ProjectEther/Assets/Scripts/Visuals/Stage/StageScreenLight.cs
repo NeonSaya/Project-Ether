@@ -93,6 +93,9 @@ namespace OsuVR
             var tex = RenderTexture.GetTemporary(desc);
             tex.filterMode = FilterMode.Bilinear;
             tex.wrapMode = TextureWrapMode.Clamp;
+            // 临时 RT 首次分配可能尚未建出 GPU 资源，需在初始化时建一次，避免备用缓冲在交换前一直触发重置。
+            if (!tex.IsCreated())
+                tex.Create();
             return tex;
         }
 
@@ -230,19 +233,29 @@ namespace OsuVR
             if (paused)
                 return;
 
+            int columns = style.LightColumns;
+            int rows = 2 * columns / 3;
             bool reset =
                 !current
                 || !current.IsCreated()
                 || !next
                 || !next.IsCreated()
-                || current.width != style.LightColumns;
+                || current.width != columns
+                || current.height != rows
+                || next.width != columns
+                || next.height != rows;
             if (reset)
             {
                 Release(current);
                 Release(next);
                 Invalidate();
-                current = Allocate(style.LightColumns);
-                next = Allocate(style.LightColumns);
+                current = Allocate(columns);
+                next = Allocate(columns);
+                if (!current.IsCreated() || !next.IsCreated())
+                {
+                    ClearImage();
+                    return;
+                }
             }
             float now = Time.unscaledTime;
             if (reset || (dynamicImage && now >= nextFrame))
@@ -368,6 +381,18 @@ namespace OsuVR
                 - .28f * Mathf.Clamp01(lightLevel * 1.7f)
                 - .2f * motion;
             return Mathf.Lerp(1f, Mathf.Clamp(gain, .17f, .9f), Mathf.Clamp01(opacity * 4));
+        }
+
+        // 只读已有取样。黑场、亮场、剪辑和尚未取样的动态幕布都不追加退让。
+        internal float Calm(bool moving, float opacity)
+        {
+            if (!moving || opacity <= 0)
+                return 1f;
+            if (!hasColor)
+                return 0f;
+            return Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.046f, .09f, lightLevel))
+                * (1f - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.35f, .6f, lightLevel)))
+                * (1f - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.05f, .2f, motion)));
         }
 
         internal Color Tint(Color baseColor, bool isRight, float opacity)

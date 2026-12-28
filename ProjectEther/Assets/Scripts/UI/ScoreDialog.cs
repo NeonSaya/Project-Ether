@@ -17,7 +17,10 @@ namespace OsuVR
 
         internal ScoreDialog(Transform surface, ScrollRect backgroundScroll = null)
         {
-            below = surface.gameObject.AddComponent<CanvasGroup>();
+            // TryGetComponent 正确处理 Unity 假 null，避免拿到未挂上的组件包装器导致后续访问抛异常
+            if (!surface.gameObject.TryGetComponent<CanvasGroup>(out var existing))
+                existing = surface.gameObject.AddComponent<CanvasGroup>();
+            below = existing;
             this.backgroundScroll = backgroundScroll;
             shade = SongSelectionStyle.Rect(surface.parent, "ScoreDialog", 0, 0, 0, 0);
             MenuPageStyle.Stretch(shade);
@@ -123,6 +126,22 @@ namespace OsuVR
             if (cue == MenuCue.Reset)
                 MainMenuStyle.StyleButton(button, MainMenuStyle.RoseSurface, MainMenuStyle.Rose);
             return button;
+        }
+
+        /// <summary>设置内重置/清空专用：与底部「重置全部设置」同源的玫瑰文字、细玫瑰线与深紫弱底。</summary>
+        internal static void StyleRoseOutline(Button button)
+        {
+            if (button == null)
+                return;
+            MainMenuStyle.StyleButton(button, new Color32(33, 29, 43, 220), MainMenuStyle.Rose);
+            var label = button.GetComponentInChildren<TextMeshProUGUI>(true);
+            if (label != null)
+                label.color = MainMenuStyle.Rose;
+            var rect = (RectTransform)button.transform;
+            float top = Mathf.Max(0f, rect.rect.height - 2f);
+            var edge = MainMenuStyle.Rose;
+            edge.a = 0.85f;
+            MainMenuStyle.HorizontalRule(rect, top, edge, 12f);
         }
     }
 }

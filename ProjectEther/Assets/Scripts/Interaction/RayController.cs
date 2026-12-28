@@ -669,7 +669,7 @@ namespace OsuVR
             previousUIHoverObject = currentUIHoverObject;
             currentUIHoverObject = null;
             if (pointerData == null)
-                pointerData = new PointerEventData(eventSystem);
+                pointerData = new RayPointerEventData(eventSystem, isRightHand);
             pointerData.pointerCurrentRaycast = default;
             if (visualRay == null)
                 return;
@@ -794,7 +794,7 @@ namespace OsuVR
         private void UpdatePointerData()
         {
             if (pointerData == null)
-                pointerData = new PointerEventData(eventSystem);
+                pointerData = new RayPointerEventData(eventSystem, isRightHand);
 
             if (
                 isPointerDown
@@ -940,6 +940,8 @@ namespace OsuVR
             data.dragging = false;
             data.useDragThreshold = true;
             data.clickCount = 1;
+            if (data is RayPointerEventData rayData)
+                rayData.IsControllerPress = triggerAction?.WasPressedThisFrame() == true;
             data.clickTime = Time.unscaledTime;
             isPointerDown = true;
 
@@ -1004,7 +1006,17 @@ namespace OsuVR
             if (data == null)
                 return;
 
+            // 取消仍发出抬起事件复位控件，但不能视为玩家主动松手。
+            var rayData = data as RayPointerEventData;
+            if (rayData != null)
+                rayData.ReleasedByController =
+                    allowClick && triggerAction?.WasReleasedThisFrame() == true;
             ExecuteEvents.Execute(pressTarget, data, ExecuteEvents.pointerUpHandler);
+            if (rayData != null)
+            {
+                rayData.ReleasedByController = false;
+                rayData.IsControllerPress = false;
+            }
             if (shouldClick && pointerData == data)
                 ExecuteEvents.Execute(clickTarget, data, ExecuteEvents.pointerClickHandler);
             if (wasDragging)
@@ -1145,6 +1157,19 @@ namespace OsuVR
                 ray.cachedSongSelection = first.cachedSongSelection;
                 ray.cachedMainCam = first.cachedMainCam;
             }
+        }
+    }
+
+    internal sealed class RayPointerEventData : PointerEventData
+    {
+        internal bool IsRightHand { get; }
+        internal bool IsControllerPress { get; set; }
+        internal bool ReleasedByController { get; set; }
+
+        internal RayPointerEventData(EventSystem eventSystem, bool isRightHand)
+            : base(eventSystem)
+        {
+            IsRightHand = isRightHand;
         }
     }
 }

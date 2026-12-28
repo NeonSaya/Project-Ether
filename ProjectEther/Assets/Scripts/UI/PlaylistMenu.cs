@@ -9,6 +9,8 @@ namespace OsuVR
     /// <summary>歌单与曲库共用列表、试听和 Mod 面板，只有顶部操作和弹窗不同。</summary>
     internal sealed partial class PlaylistMenu
     {
+        private static readonly Color DangerSurface = new Color32(42, 26, 36, 178);
+
         private readonly SimpleSongSelection owner;
         private readonly TMP_FontAsset font;
         private readonly RectTransform header;
@@ -39,7 +41,7 @@ namespace OsuVR
             mode.color = MainMenuStyle.Cyan;
             mode.gameObject.AddComponent<LocalizedText>().SetKey("ui_playlist_mode");
             BuildModeSwitch(header, () => owner.OpenPlaylist(-1), true);
-            ActionButton(
+            var managePlaylists = ActionButton(
                 header,
                 "ManagePlaylists",
                 "ui_playlist_manage",
@@ -50,6 +52,7 @@ namespace OsuVR
                 36,
                 MenuCue.Open
             );
+            SongSelectionView.StyleSecondaryButton(managePlaylists);
             MainMenuStyle.HeaderSeam(header, 46, 14, .61f);
             title = Label(header, "PlaylistTitle", 14, 54, 258, 42, 23);
             duration = Label(header, "PlaylistDuration", 276, 54, 100, 42, 18);
@@ -101,12 +104,13 @@ namespace OsuVR
                 126,
                 40
             );
-            MainMenuStyle.StyleButton(remove, MainMenuStyle.RoseSurface, MainMenuStyle.Rose);
+            StyleDangerButton(remove);
             header.gameObject.SetActive(false);
             library = area.parent.gameObject.AddComponent<CanvasGroup>();
             overlay = SongSelectionStyle.Rect(area.parent.parent, "PlaylistDialog", 0, 0, 0, 0);
             MenuPageStyle.Stretch(overlay);
-            SongSelectionStyle.Fill(overlay, new Color32(8, 6, 14, 192), true);
+            // 压暗弹层背后干扰文字，保持与 MenuPageStyle.Backdrop 相近的遮衬浓度，不动 Z 与射线。
+            SongSelectionStyle.Fill(overlay, new Color32(8, 6, 14, 232), true);
             overlay.gameObject.SetActive(false);
         }
 
@@ -446,7 +450,7 @@ namespace OsuVR
                 46,
                 MenuCue.Reset
             );
-            MainMenuStyle.StyleAction(button, MainMenuStyle.RoseSurface, MainMenuStyle.Rose);
+            StyleDangerButton(button, action: true);
         }
 
         private void OrderTracks()
@@ -647,7 +651,34 @@ namespace OsuVR
                 46,
                 MenuCue.Reset
             );
-            MainMenuStyle.StyleAction(button, MainMenuStyle.RoseSurface, MainMenuStyle.Rose);
+            StyleDangerButton(button, action: true);
+        }
+
+        // 危险动作改为弱底配玫瑰字与细边线，与主操作实心玫瑰区隔，不改位置热区与确认语义。
+        private static void StyleDangerButton(Button button, bool action = false)
+        {
+            if (action)
+                MainMenuStyle.StyleAction(button, DangerSurface, MainMenuStyle.Rose);
+            else
+            {
+                MainMenuStyle.StyleButton(button, DangerSurface, MainMenuStyle.Rose);
+                var rect = (RectTransform)button.transform;
+                var ruleColor = MainMenuStyle.Rose;
+                ruleColor.a = 0.55f;
+                if (rect.Find("DangerRule") == null)
+                    MainMenuStyle
+                        .HorizontalRule(
+                            rect,
+                            rect.sizeDelta.y - MainMenuStyle.LineThickness,
+                            ruleColor,
+                            8f,
+                            end: 0.92f
+                        )
+                        .name = "DangerRule";
+            }
+            var label = button.GetComponentInChildren<TextMeshProUGUI>(true);
+            if (label != null)
+                label.color = MainMenuStyle.Rose;
         }
     }
 }

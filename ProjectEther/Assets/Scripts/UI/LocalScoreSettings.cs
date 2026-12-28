@@ -12,12 +12,18 @@ namespace OsuVR
         private ScoreDialog dialog;
         private TextMeshProUGUI player;
 
-        internal static void Build(RectTransform page, RectTransform surface, ScrollRect scroll)
+        internal static void Build(
+            RectTransform page,
+            RectTransform surface,
+            ScrollRect scroll,
+            ScoreDialog sharedDialog = null
+        )
         {
             MenuPageStyle.Divider(page);
             var row = SongSelectionStyle.Rect(page, "LocalScoreSettings", 0, 0, 556, 104);
             var settings = row.gameObject.AddComponent<LocalScoreSettings>();
-            settings.dialog = new ScoreDialog(surface, scroll);
+            // 与设置页共用同一遮罩对话框，避免同层面板挂多个 CanvasGroup 或重名弹窗
+            settings.dialog = sharedDialog ?? new ScoreDialog(surface, scroll);
             Label(row, "Nickname", 0, 0, 144, 44, 17)
                 .gameObject.AddComponent<LocalizedText>()
                 .SetKey("ui_score_name");
@@ -25,7 +31,7 @@ namespace OsuVR
             settings.player.color = MainMenuStyle.Cyan;
             settings.player.text = LocalScoreStore.Nickname;
             Action(row, "EditNickname", "ui_score_edit", settings.Edit, 386, 0, 160, MenuCue.Open);
-            Action(
+            var clear = Action(
                 row,
                 "ClearScores",
                 "ui_scores_clear",
@@ -35,9 +41,16 @@ namespace OsuVR
                 546,
                 MenuCue.Reset
             );
+            StyleRoseOutline(clear);
         }
 
         private void OnDisable() => dialog?.Close();
+
+        internal void RefreshNickname()
+        {
+            if (player != null)
+                player.text = LocalScoreStore.Nickname;
+        }
 
         private void Edit()
         {
@@ -124,7 +137,7 @@ namespace OsuVR
                 182,
                 MenuCue.Back
             );
-            Action(
+            var confirmClear = Action(
                 panel,
                 "ConfirmClearScores",
                 "ui_scores_confirm",
@@ -139,6 +152,7 @@ namespace OsuVR
                 220,
                 MenuCue.Reset
             );
+            StyleRoseOutline(confirmClear);
         }
 
         private IEnumerator ClearScores(TextMeshProUGUI warning)
