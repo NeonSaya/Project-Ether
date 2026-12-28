@@ -438,6 +438,16 @@ namespace OsuVR
                 && !_gameManager.isGameEnded;
             bool concert =
                 inGameScene && style == StageStyle.ClubGrid && StageProfile.Current.Active;
+            // 演出收尾时记下最后一帧的双侧舞台色，留给结算远景。
+            if (
+                Response.InGameplay
+                && _gameManager != null
+                && _gameManager.isGameEnded
+                && enableStage
+                && _built
+                && style == StageStyle.ClubGrid
+            )
+                Atrium.Carry(Response.Tones);
             double musicTime = _gameManager != null ? _gameManager.currentMusicTimeMs : 0d;
             // 缓冲末段已经出声，isPlaying 要等首批缩圈的预留时间结束才置位。
             bool inGameplay =
@@ -576,6 +586,21 @@ namespace OsuVR
             _lastScoreManager = scoreManager;
             _lastMusicTime = musicTime;
             _hasHitSample = inGameplay;
+        }
+
+        /// <summary>
+        /// 是否处于结算黑幕转场期间，并返回已钳制的 Curtain 进度；仅在 isGameEnded 且转场进行中为 true。
+        /// </summary>
+        internal bool TryGetOutroCurtain(out float curtain)
+        {
+            curtain = 0f;
+            if (_gameManager == null || !_gameManager.isGameEnded)
+                return false;
+            var transition = VRSceneTransitionManager.Instance;
+            if (transition == null || !transition.IsTransitioning)
+                return false;
+            curtain = Mathf.Clamp01(transition.Curtain);
+            return true;
         }
 
         /// <summary>运行时切换舞台风格（会重建几何）。</summary>

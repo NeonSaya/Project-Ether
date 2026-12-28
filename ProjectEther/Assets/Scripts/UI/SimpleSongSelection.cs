@@ -1159,6 +1159,14 @@ namespace OsuVR
             generatedModImages.Clear();
 
             var allMods = ModDatabase.GetAllMods();
+            // 仅将自动演示移到第一格，其余顺序、存档与刷新键值映射均保持不变。
+            int autoIndex = allMods.FindIndex(mod => mod.type == ModType.Auto);
+            if (autoIndex > 0)
+            {
+                var autoMod = allMods[autoIndex];
+                allMods.RemoveAt(autoIndex);
+                allMods.Insert(0, autoMod);
+            }
             foreach (var modInfo in allMods)
             {
                 GameObject btnObj = Instantiate(modButtonPrefab, modButtonContainer);
@@ -1364,7 +1372,9 @@ namespace OsuVR
                 && VRSceneTransitionManager.Instance.IsTransitioning
             )
             {
-                songPreviewPlayer?.StopPreview();
+                // 确认开演后的离场淡出期间忽略连点，其余场景仍保持硬停。
+                if (songPreviewPlayer != null && !songPreviewPlayer.IsExiting)
+                    songPreviewPlayer.StopPreview();
                 return;
             }
             if (selectedDifficulty == null)
@@ -1391,9 +1401,11 @@ namespace OsuVR
             {
                 GameContext.Instance.BeginSong(selectedDifficulty, InPlaylist ? visibleSets : null);
                 MenuSounds.Play(MenuCue.Confirm, "Song/Play");
+                // 试听随黑幕短淡出，转场本身不等待。
                 if (songPreviewPlayer != null)
-                    songPreviewPlayer.StopPreview();
+                    songPreviewPlayer.FadeOutPreview();
                 VRSceneTransitionManager.Instance.TransitionToScene(gameSceneName);
+                StageLightingSystem.Instance?.Atrium.Depart();
             }
             else
             {

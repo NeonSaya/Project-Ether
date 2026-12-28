@@ -22,7 +22,12 @@ namespace OsuVR
 
         private void KeepHandleReachable()
         {
-            if (verticalScrollbar == null || verticalScrollbar.handleRect == null)
+            if (
+                verticalScrollbar == null
+                || !verticalScrollbar.gameObject.activeInHierarchy
+                || verticalScrollbar.handleRect == null
+                || verticalScrollbar.handleRect.parent == null
+            )
                 return;
             float height = ((RectTransform)verticalScrollbar.handleRect.parent).rect.height;
             if (height > 36f && verticalScrollbar.size * height < 36f)

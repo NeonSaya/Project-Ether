@@ -545,50 +545,69 @@ namespace OsuVR
                 },
                 {
                     "ui_left_controller_z_offset",
-                    new[]
-                    {
-                        "Left Controller Z Offset",
-                        "左手控制器Z轴偏移",
-                        "左コントローラーZオフセット",
-                    }
+                    new[] { "Left Hand Fwd/Back", "左手前后偏移", "左手前後オフセット" }
                 },
                 {
                     "ui_right_controller_z_offset",
-                    new[]
-                    {
-                        "Right Controller Z Offset",
-                        "右手控制器Z轴偏移",
-                        "右コントローラーZオフセット",
-                    }
+                    new[] { "Right Hand Fwd/Back", "右手前后偏移", "右手前後オフセット" }
                 },
                 {
                     "ui_left_controller_y_offset",
-                    new[]
-                    {
-                        "Left Controller Y Offset",
-                        "左手控制器Y轴偏移",
-                        "左コントローラーYオフセット",
-                    }
+                    new[] { "Left Hand Up/Down", "左手上下偏移", "左手上下オフセット" }
                 },
                 {
                     "ui_right_controller_y_offset",
-                    new[]
-                    {
-                        "Right Controller Y Offset",
-                        "右手控制器Y轴偏移",
-                        "右コントローラーYオフセット",
-                    }
+                    new[] { "Right Hand Up/Down", "右手上下偏移", "右手上下オフセット" }
                 },
                 {
                     "ui_controller_rotation_offset",
-                    new[]
-                    {
-                        "Controller Rotation",
-                        "控制器旋转偏移",
-                        "コントローラー回転オフセット",
-                    }
+                    new[] { "Ray Angle Offset", "射线角度偏移", "レーザー角度補正" }
                 },
                 { "ui_reset", new[] { "RESET", "重置", "リセット" } },
+                {
+                    "ui_reset_all",
+                    new[] { "Reset All Settings", "重置全部设置", "すべての設定をリセット" }
+                },
+                {
+                    "ui_reset_all_warning",
+                    new[]
+                    {
+                        "Restore the default settings? This cannot be undone.",
+                        "确定恢复默认设置吗？此操作无法撤销。",
+                        "初期設定に戻しますか？この操作は取り消せません。",
+                    }
+                },
+                {
+                    "ui_reset_all_scope",
+                    new[]
+                    {
+                        "Volume, audio offset, graphics and stage lighting will reset.",
+                        "音量、音频偏移、画质和舞台效果将恢复默认值。",
+                        "音量、音ズレ補正、画質、ステージ演出が初期値に戻ります。",
+                    }
+                },
+                {
+                    "ui_reset_all_scope_more",
+                    new[]
+                    {
+                        "Haptics, controller offsets, ray angle and display options will also reset.",
+                        "震动、手柄偏移、射线角度和显示选项也会重置。",
+                        "振動、手の位置補正、レーザーの角度、表示設定もリセットされます。",
+                    }
+                },
+                {
+                    "ui_reset_all_preserve",
+                    new[]
+                    {
+                        "You keep your language, nickname, controller style and scores.\nYour songs, favorites and playlists stay on this device.",
+                        "游戏语言、昵称、手柄外观和本地成绩保持不变。\n曲库、收藏和歌单也会保留。",
+                        "言語、ニックネーム、コントローラーの外観、スコアはそのままです。\n楽曲、お気に入り、プレイリストも残ります。",
+                    }
+                },
+                {
+                    "ui_reset_all_confirm",
+                    new[] { "Reset all settings", "确认重置全部设置", "設定をすべてリセット" }
+                },
                 { "ui_resume", new[] { "RESUME", "继续", "再開" } },
                 { "ui_pause", new[] { "PAUSE", "暂停", "一時停止" } },
                 { "ui_song_select", new[] { "BACK", "返回选歌", "選曲へ" } },

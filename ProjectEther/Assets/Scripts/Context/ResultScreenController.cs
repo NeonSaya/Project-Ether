@@ -787,7 +787,7 @@ namespace OsuVR
                 return;
             remaining = Mathf.Max(0f, remaining - Mathf.Min(Time.unscaledDeltaTime, .25f));
             if (remaining <= 0f)
-                PlayNext();
+                StartNextSong(false);
             else
                 resultView.UpdateAdvance(remaining, AdvanceDelay);
         }
@@ -800,7 +800,10 @@ namespace OsuVR
             resultView?.UpdateAdvance(0, AdvanceDelay);
         }
 
-        private void PlayNext()
+        private void PlayNext() => StartNextSong(true);
+
+        // 自动连播静默前进，手点下一首保留确认音。
+        private void StartNextSong(bool confirm)
         {
             var context = GameContext.Instance;
             var transition = VRSceneTransitionManager.Instance;
@@ -813,8 +816,11 @@ namespace OsuVR
                 resultView?.ShowNext(null, null, null);
                 return;
             }
-            MenuSounds.Play(MenuCue.Confirm, "Result/Next");
-            MusicManager.Instance?.StopAndDestroy();
+            if (confirm)
+                MenuSounds.Play(MenuCue.Confirm, "Result/Next");
+            MusicManager.Instance?.FadeOutAndDestroy(
+                transition.isActiveAndEnabled ? transition.fadeDuration : 0f
+            );
             context.SelectForPlay(next);
             transition.TransitionToScene(context.GameSceneName);
         }

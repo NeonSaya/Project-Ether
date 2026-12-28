@@ -65,6 +65,8 @@ namespace OsuVR
         private MenuReveal statReveal;
         private MenuReveal difficultyReveal;
 
+        internal static readonly Color SecondarySurface = new Color32(23, 19, 32, 168);
+
         private readonly Dictionary<TextMeshProUGUI, string> labels =
             new Dictionary<TextMeshProUGUI, string>();
         private readonly List<Button[]> filterRows = new List<Button[]>();
@@ -136,6 +138,7 @@ namespace OsuVR
                 15,
                 MenuCue.None
             );
+            StyleSecondaryButton(randomSong);
             MainMenuStyle.HeaderSeam(left, 46, 14, 0.61f);
             BuildSearch(left);
             all = LocalButton(
@@ -183,6 +186,7 @@ namespace OsuVR
                 14,
                 MenuCue.None
             );
+            StyleSecondaryButton(sort);
             filter = LocalButton(
                 left,
                 "LibraryFilter",
@@ -195,6 +199,7 @@ namespace OsuVR
                 14,
                 MenuCue.None
             );
+            StyleSecondaryButton(filter);
             sortIcon = MenuControlIcon.Beside(sort, MenuSymbol.Ascending);
             filterDot = MenuControlIcon.Create(
                 filter.transform,
@@ -218,6 +223,7 @@ namespace OsuVR
                 13,
                 MenuCue.Reset
             );
+            StyleSecondaryButton(clearFilters);
 
             var scrollRect = (RectTransform)scroll.transform;
             scrollRect.anchorMin = Vector2.zero;
@@ -345,7 +351,7 @@ namespace OsuVR
                 MenuCue.Deselect
             );
             MenuControlIcon.Create(clear.transform, MenuSymbol.Close, MainMenuStyle.Foreground);
-            LocalButton(
+            var openKeys = LocalButton(
                 left,
                 "OpenSearchKeyboard",
                 "ui_library_keys",
@@ -357,6 +363,7 @@ namespace OsuVR
                 13,
                 MenuCue.Open
             );
+            StyleSecondaryButton(openKeys);
         }
 
         private void Update()
@@ -521,7 +528,8 @@ namespace OsuVR
 
         private void BuildFilterMenu(RectTransform left)
         {
-            filterMenu = Menu(left, "SongFilterMenu", "ui_library_filter", 406);
+            // 高度与下方列表区一致（760 - 188 - 60 = 512），完整遮住被裁开的残行。
+            filterMenu = Menu(left, "SongFilterMenu", "ui_library_filter", 512);
             BuildFilterRow(
                 0,
                 "ui_library_bpm",
@@ -564,13 +572,14 @@ namespace OsuVR
                         !owner.LibraryQuery.WithVideo
                     )
             );
+            MainMenuStyle.HorizontalRule(filterMenu, 442, MainMenuStyle.DimRule, 14);
             resetFilters = LocalButton(
                 filterMenu,
                 "ResetFilters",
                 "ui_library_clear",
                 owner.ClearLibraryFilters,
                 14,
-                356,
+                458,
                 338,
                 36,
                 14,
@@ -728,6 +737,7 @@ namespace OsuVR
                 14,
                 MenuCue.Open
             );
+            StyleSecondaryButton(addToPlaylist);
             selectedFavorite = LocalButton(
                 info,
                 "SelectedSongFavorite",
@@ -740,6 +750,7 @@ namespace OsuVR
                 14,
                 MenuCue.None
             );
+            StyleSecondaryButton(selectedFavorite);
             favoriteIcon = MenuControlIcon.Beside(selectedFavorite, MenuSymbol.Favorite, true);
             var stats = (RectTransform)info.Find("StatsContainer");
             SongSelectionStyle.Place(stats, 24, 156, 702, 80);
@@ -1154,9 +1165,16 @@ namespace OsuVR
             visibleCount = visible;
             totalCount = total;
             RefreshQueryControls();
-            // Permanent 模式下 ScrollRect 会重新启用已绑定的滚动条。
-            libraryScroll.verticalScrollbar = visible > 0 ? libraryScrollbar : null;
-            libraryScrollbar.gameObject.SetActive(visible > 0);
+            // 0 条时立即隐藏；非 0 条的溢出显隐由 AddScrollbar 的原生 AutoHide 管理。
+            if (visible == 0)
+            {
+                libraryScroll.verticalScrollbar = null;
+                libraryScrollbar.gameObject.SetActive(false);
+            }
+            else
+            {
+                libraryScroll.verticalScrollbar = libraryScrollbar;
+            }
             RefreshDifficultyVisibility();
         }
 
@@ -1224,7 +1242,7 @@ namespace OsuVR
                 : MainMenuStyle.Muted;
             MainMenuStyle.StyleButton(
                 selectedFavorite,
-                favorite ? MainMenuStyle.RoseSurface : MainMenuStyle.Control,
+                favorite ? MainMenuStyle.RoseSurface : SecondarySurface,
                 favorite ? MainMenuStyle.Rose : (Color?)null
             );
             if (map == null)
@@ -1341,7 +1359,7 @@ namespace OsuVR
             RefreshEmptyState();
             randomSong.interactable = visibleCount > 0;
             randomSong.GetComponentInChildren<TextMeshProUGUI>().color =
-                visibleCount > 0 ? MainMenuStyle.Cyan : MainMenuStyle.Muted;
+                visibleCount > 0 ? MainMenuStyle.Foreground : MainMenuStyle.Muted;
             MainMenuStyle.StyleTab(all, !query.FavoritesOnly && !query.RecentOnly);
             MainMenuStyle.StyleTab(favorites, query.FavoritesOnly);
             MainMenuStyle.StyleTab(recent, query.RecentOnly);
@@ -1418,6 +1436,25 @@ namespace OsuVR
             if (localized != null)
                 localized.localizationKey = key;
             text.text = LocalizationManager.GetText(key);
+        }
+
+        // 外围次操作改为低饱和深紫底衬配底部细线，保留整块热区并让位给主操作和青色导航。
+        internal static void StyleSecondaryButton(Button button)
+        {
+            if (button == null)
+                return;
+            MainMenuStyle.StyleButton(button, SecondarySurface);
+            var rect = (RectTransform)button.transform;
+            if (rect.Find("SecondaryRule") != null)
+                return;
+            var rule = MainMenuStyle.HorizontalRule(
+                rect,
+                rect.sizeDelta.y - MainMenuStyle.LineThickness,
+                MainMenuStyle.DimRule,
+                8f,
+                end: 0.92f
+            );
+            rule.name = "SecondaryRule";
         }
 
         private static string SortKey(SongSortMode mode) =>

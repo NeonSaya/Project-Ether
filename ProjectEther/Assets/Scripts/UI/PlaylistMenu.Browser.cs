@@ -419,7 +419,7 @@ namespace OsuVR
                 94,
                 52
             );
-            MainMenuStyle.StyleButton(row.Delete, MainMenuStyle.RoseSurface, MainMenuStyle.Rose);
+            StyleDangerButton(row.Delete);
             return row;
         }
 

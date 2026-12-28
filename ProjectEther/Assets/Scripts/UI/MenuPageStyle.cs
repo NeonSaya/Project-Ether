@@ -211,6 +211,9 @@ namespace OsuVR
         {
             const float handleWidth = 12f;
             var offsetSlider = slider as AudioOffsetSlider;
+            // 非独立且非音频偏移的正负跨零滑条统一从零点向两侧填充，保持反射调用的双参数签名。
+            bool centered =
+                !standalone && offsetSlider == null && slider.minValue < 0f && slider.maxValue > 0f;
             if (!standalone)
             {
                 var row = (RectTransform)slider.transform.parent;
@@ -251,20 +254,39 @@ namespace OsuVR
             var fill = slider.fillRect.GetComponent<Image>();
             fill.color = Color.clear;
             fill.raycastTarget = false;
-            if (offsetSlider != null)
+            if (offsetSlider != null || centered)
             {
                 // 细轨与柄的行程同宽，避免满值时填充越过柄中心。
                 background.sizeDelta = new Vector2(-handleWidth, 8);
                 var rail = SliderRail(background, MainMenuStyle.DimRule);
                 rail.sizeDelta = new Vector2(0, 2);
                 rail.SetAsFirstSibling();
-                var range = SliderRail(background, MainMenuStyle.Cyan);
+                var range =
+                    offsetSlider != null
+                        ? SliderRail(background, MainMenuStyle.Cyan)
+                        : Rect(background, "OffsetRange", 0, 0, 0, 0);
                 range.name = "OffsetRange";
                 var zero = Rect(background, "ZeroTick", 0, 0, 2, 30);
                 zero.pivot = Vector2.one * 0.5f;
                 zero.anchoredPosition = Vector2.zero;
                 SongSelectionStyle.Fill(zero, MainMenuStyle.Rule);
-                offsetSlider.SetCenteredTrack(range.GetComponent<Image>(), zero);
+                if (offsetSlider != null)
+                {
+                    offsetSlider.SetCenteredTrack(range.GetComponent<Image>(), zero);
+                }
+                else
+                {
+                    float zeroPosition = Mathf.InverseLerp(slider.minValue, slider.maxValue, 0f);
+                    zero.anchorMin = zero.anchorMax = new Vector2(zeroPosition, 0.5f);
+                    range.pivot = Vector2.one * 0.5f;
+                    range.anchoredPosition = Vector2.zero;
+                    range.sizeDelta = new Vector2(0, -4);
+                    var centeredFill = range.gameObject.AddComponent<CenteredSliderFill>();
+                    centeredFill.Zero = zeroPosition;
+                    centeredFill.type = Image.Type.Filled;
+                    centeredFill.raycastTarget = false;
+                    slider.fillRect = range;
+                }
             }
             else
             {
@@ -402,6 +424,31 @@ namespace OsuVR
                 label.anchoredPosition = Vector2.zero;
                 control.anchoredPosition = new Vector2(0, -32);
             }
+        }
+    }
+
+    /// <summary>使用 Slider 自身驱动的进度值，从零点绘制到当前值。</summary>
+    internal sealed class CenteredSliderFill : Image
+    {
+        internal float Zero { get; set; }
+
+        protected override void OnPopulateMesh(VertexHelper vertices)
+        {
+            vertices.Clear();
+            float current = fillAmount;
+            if (current == Zero)
+                return;
+
+            var rect = rectTransform.rect;
+            float x0 = Mathf.Lerp(rect.xMin, rect.xMax, Mathf.Min(Zero, current));
+            float x1 = Mathf.Lerp(rect.xMin, rect.xMax, Mathf.Max(Zero, current));
+            Color32 tint = current < Zero ? MainMenuStyle.Rose : MainMenuStyle.Cyan;
+            vertices.AddVert(new Vector3(x0, rect.yMin), tint, Vector2.zero);
+            vertices.AddVert(new Vector3(x0, rect.yMax), tint, Vector2.zero);
+            vertices.AddVert(new Vector3(x1, rect.yMax), tint, Vector2.zero);
+            vertices.AddVert(new Vector3(x1, rect.yMin), tint, Vector2.zero);
+            vertices.AddTriangle(0, 1, 2);
+            vertices.AddTriangle(2, 3, 0);
         }
     }
 }

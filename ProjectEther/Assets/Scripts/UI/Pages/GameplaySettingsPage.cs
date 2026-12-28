@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace OsuVR
@@ -12,6 +13,7 @@ namespace OsuVR
     {
         private Toggle hapticsToggle;
         private Slider hapticIntensitySlider;
+        private HapticIntensityPreview hapticPreview;
         private Toggle displayOriginalLanguageToggle;
         private TMP_Dropdown languageDropdown;
 
@@ -54,6 +56,20 @@ namespace OsuVR
                 }
             );
 
+            // 触觉反馈开关
+            hapticsToggle = CreateToggle(
+                parent,
+                "Enable Haptics",
+                "ui_enable_haptics",
+                tempSettings.enableHaptics,
+                v =>
+                {
+                    hapticPreview?.Cancel();
+                    tempSettings.enableHaptics = v;
+                    SettingsManager.Instance.SetHapticsEnabled(v);
+                }
+            );
+
             // 触觉强度滑条
             hapticIntensitySlider = CreateSlider(
                 parent,
@@ -71,18 +87,12 @@ namespace OsuVR
                 valueScale: 100f
             );
 
-            // 触觉反馈开关
-            hapticsToggle = CreateToggle(
-                parent,
-                "Enable Haptics",
-                "ui_enable_haptics",
-                tempSettings.enableHaptics,
-                v =>
-                {
-                    tempSettings.enableHaptics = v;
-                    SettingsManager.Instance.SetHapticsEnabled(v);
-                }
-            );
+            if (hapticIntensitySlider != null && hapticsToggle != null)
+            {
+                hapticPreview =
+                    hapticIntensitySlider.gameObject.AddComponent<HapticIntensityPreview>();
+                hapticPreview.Initialize(hapticIntensitySlider, hapticsToggle);
+            }
 
             // --- 导入谱面按钮 ---
             MenuPageStyle.Divider(parent);
@@ -120,6 +130,7 @@ namespace OsuVR
 
         public override void RefreshUI(GameSettings tempSettings)
         {
+            hapticPreview?.Cancel();
             SetDropdownValueWithoutNotify(
                 languageDropdown,
                 LocalizationManager.GetCurrentLanguageIndex()
@@ -173,5 +184,82 @@ namespace OsuVR
                 LocalizationManager.GetCurrentLanguageIndex()
             );
         }
+    }
+
+    /// <summary>仅在调整强度的射线完成操作时预览同一只手。</summary>
+    internal sealed class HapticIntensityPreview
+        : MonoBehaviour,
+            IInitializePotentialDragHandler,
+            IPointerDownHandler,
+            IDragHandler,
+            IPointerUpHandler
+    {
+        private Slider slider;
+        private Toggle enableToggle;
+        private RayPointerEventData owner;
+        private float initialValue;
+        private float lastPointerValue;
+
+#if UNITY_EDITOR
+        internal System.Action<UnityEngine.XR.XRNode, float, float> PreviewOutput { get; set; }
+#endif
+
+        internal void Initialize(Slider target, Toggle toggle)
+        {
+            slider = target;
+            enableToggle = toggle;
+        }
+
+        public void OnInitializePotentialDrag(PointerEventData eventData)
+        {
+            // RayController 在 Slider 改值之前发送此事件。
+            owner = eventData as RayPointerEventData;
+            if (owner?.IsControllerPress != true || !CanPreview())
+                Cancel();
+            initialValue = slider.value;
+        }
+
+        public void OnPointerDown(PointerEventData eventData) => RecordPointerValue(eventData);
+
+        public void OnDrag(PointerEventData eventData) => RecordPointerValue(eventData);
+
+        private void RecordPointerValue(PointerEventData eventData)
+        {
+            if (owner == null)
+                return;
+            if (eventData != owner || !CanPreview())
+                Cancel();
+            else
+                lastPointerValue = slider.value;
+        }
+
+        public void OnPointerUp(PointerEventData eventData)
+        {
+            if (owner == null || eventData != owner)
+                return;
+
+            var released = owner;
+            Cancel();
+            if (
+                !released.ReleasedByController
+                || !CanPreview()
+                || slider.value != lastPointerValue
+                || Mathf.Approximately(slider.value, initialValue)
+            )
+                return;
+
+#if UNITY_EDITOR
+            HapticManager.PlayPreviewHaptic(released.IsRightHand, slider.value, PreviewOutput);
+#else
+            HapticManager.PlayPreviewHaptic(released.IsRightHand, slider.value);
+#endif
+        }
+
+        private bool CanPreview() =>
+            slider.isActiveAndEnabled && slider.IsInteractable() && enableToggle.isOn;
+
+        internal void Cancel() => owner = null;
+
+        private void OnDisable() => Cancel();
     }
 }

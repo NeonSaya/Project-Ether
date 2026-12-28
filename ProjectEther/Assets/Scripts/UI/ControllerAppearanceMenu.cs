@@ -1,6 +1,7 @@
 using System;
 using TMPro;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.UI;
 using static OsuVR.MainMenuStyle;
 
@@ -19,14 +20,22 @@ namespace OsuVR
         private const float DisplayHeight = 162f;
         private const float ModelDiameter = 147f;
         private const float ModelDepth = 79f;
-        private const float CenterViewDistance = MenuPageStyle.ReadingDistance / CanvasScale;
+        internal const float CenterViewDistance = MenuPageStyle.ReadingDistance / CanvasScale;
 
-        private static readonly Color Panel = new Color32(18, 28, 42, 234);
-        private static readonly Color SelectedPanel = new Color32(20, 35, 47, 244);
-        private static readonly Quaternion PreviewAngle = Quaternion.LookRotation(
+        // 统一大厅与展台的深紫暗衬和卡片底色，减弱原先灰蓝实心盒重量。
+        internal static readonly Color CardSurfaceColor = new Color32(28, 22, 42, 152);
+        internal static readonly Color CardSelectedSurfaceColor = new Color32(34, 28, 49, 186);
+        internal static readonly Color HallShadeColor = new Color32(12, 9, 20, 232);
+        internal static readonly Quaternion PreviewAngle = Quaternion.LookRotation(
             new Vector3(0.57f, -0.39f, -0.72f),
             Vector3.up
         );
+
+        private const float FillLightLocalY = -95f;
+        private const float FillLightLocalZ = -420f;
+        private const float FillLightRange = 2.0f;
+        private const float FillLightIntensity = 0.65f;
+        private static readonly Color FillLightColor = new Color(0.68f, 0.84f, 1.0f);
 
         private sealed class Card
         {
@@ -135,6 +144,8 @@ namespace OsuVR
             // 空白区域也挡住后层的射线，画面继续透出主菜单场景。
             SongSelectionStyle.Fill(root, Color.clear, true);
             MenuLightShade.Place(root, 33f);
+            ApplyHallShade(root);
+            EnsurePreviewFillLight(root);
             var header = MenuPageStyle.Rect(root, "Header", 0, 0, CanvasWidth, 115);
             headerGroup = header.gameObject.AddComponent<CanvasGroup>();
             headerGroup.blocksRaycasts = false;
@@ -167,7 +178,7 @@ namespace OsuVR
             var visuals = ButtonVisuals(rect);
             var surface = SongSelectionStyle.Fill(
                 MenuPageStyle.Rect(visuals, "Surface", 0, 0, CardWidth, DisplayHeight),
-                Panel
+                CardSurfaceColor
             );
             var accent = Stroke(visuals, 0, 0, 63, 0, Color.white);
             Stroke(visuals, 69, 0, 112, 0, Rule);
@@ -244,36 +255,174 @@ namespace OsuVR
             return card;
         }
 
-        private static void BuildPreview(RectTransform parent, float x, char id, Card card)
+        // 仅调整本页刚放置的羽化暗衬，避免远处地平线灯轨穿透文字。
+        internal static void ApplyHallShade(RectTransform root)
         {
+            var shadeTransform = root.Find("MenuLightShade");
+            if (
+                shadeTransform != null
+                && shadeTransform.TryGetComponent<MenuLightShade>(out var shade)
+            )
+            {
+                shade.color = HallShadeColor;
+            }
+        }
+
+        // 在默认层补一盏冷色低位柔光，提亮深蓝机身暗部并中和场景主光的偏暖色调；
+        // 光源随画布显隐，作用范围停在地板上方，不照向舞台层。
+        internal static Light EnsurePreviewFillLight(RectTransform root)
+        {
+            var existing = root.Find("ControllerPreviewLight");
+            if (existing != null && existing.TryGetComponent<Light>(out var existingLight))
+                return existingLight;
+
+            var go = new GameObject("ControllerPreviewLight");
+            go.layer = root.gameObject.layer;
+            go.transform.SetParent(root, false);
+            go.transform.localPosition = new Vector3(0f, FillLightLocalY, FillLightLocalZ);
+
+            var light = go.AddComponent<Light>();
+            light.type = LightType.Point;
+            light.color = FillLightColor;
+            light.intensity = FillLightIntensity;
+            light.range = FillLightRange;
+            light.shadows = LightShadows.None;
+            light.bounceIntensity = 0f;
+            light.renderMode = LightRenderMode.ForcePixel;
+            light.cullingMask = 1 << root.gameObject.layer;
+            return light;
+        }
+
+        // 按模型局部网格边界归中与定尺，不依赖层级是否激活或父级缩放动画。
+        internal static bool TryCreateModelPreview(
+            Transform parent,
+            char id,
+            float diameter,
+            out GameObject model,
+            out float scale
+        )
+        {
+            model = null;
+            scale = 0f;
             var prefab = Resources.Load<GameObject>($"ControllerAppearance/Models/{id}");
             if (prefab == null)
             {
                 Debug.LogWarning($"[ControllerAppearanceMenu] 缺少手柄模型：{id}");
-                return;
+                return false;
             }
 
-            var pivot = new GameObject("Preview").transform;
-            pivot.SetParent(parent, false);
-            var model = Instantiate(prefab, pivot, false);
-            var renderers = model.GetComponentsInChildren<MeshRenderer>();
+            var instance = Instantiate(prefab, parent, false);
+            instance.name = $"Model_{id}";
+            foreach (var child in instance.GetComponentsInChildren<Transform>(true))
+                child.gameObject.layer = parent.gameObject.layer;
+
+            var renderers = instance.GetComponentsInChildren<MeshRenderer>(true);
             if (renderers.Length == 0)
             {
+                Destroy(instance);
                 Debug.LogWarning($"[ControllerAppearanceMenu] 手柄模型缺少网格：{id}");
+                return false;
+            }
+
+            bool hasBounds = false;
+            var bounds = default(Bounds);
+            foreach (var renderer in renderers)
+            {
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+                if (
+                    !renderer.TryGetComponent<MeshFilter>(out var filter)
+                    || filter.sharedMesh == null
+                )
+                    continue;
+
+                var toInstance = Matrix4x4.identity;
+                for (
+                    var node = filter.transform;
+                    node != null && node != instance.transform;
+                    node = node.parent
+                )
+                {
+                    toInstance =
+                        Matrix4x4.TRS(node.localPosition, node.localRotation, node.localScale)
+                        * toInstance;
+                }
+
+                var meshBounds = filter.sharedMesh.bounds;
+                var min = meshBounds.min;
+                var max = meshBounds.max;
+                for (int corner = 0; corner < 8; corner++)
+                {
+                    var localCorner = new Vector3(
+                        (corner & 1) == 0 ? min.x : max.x,
+                        (corner & 2) == 0 ? min.y : max.y,
+                        (corner & 4) == 0 ? min.z : max.z
+                    );
+                    var instancePoint = toInstance.MultiplyPoint3x4(localCorner);
+                    if (!hasBounds)
+                    {
+                        bounds = new Bounds(instancePoint, Vector3.zero);
+                        hasBounds = true;
+                    }
+                    else
+                    {
+                        bounds.Encapsulate(instancePoint);
+                    }
+                }
+            }
+
+            if (!hasBounds || bounds.size.sqrMagnitude <= 0f)
+            {
+                Destroy(instance);
+                Debug.LogWarning($"[ControllerAppearanceMenu] 手柄模型网格边界无效：{id}");
+                return false;
+            }
+
+            instance.transform.localPosition -= bounds.center;
+            model = instance;
+            scale = diameter / bounds.size.magnitude;
+            return true;
+        }
+
+        // 补偿侧边展品相对阅读视点的透视偏移与偏航，保持首页和展台朝向一致。
+        internal static void ComputePreviewPose(
+            float cardX,
+            float cardWidth,
+            float canvasWidth,
+            float modelDepth,
+            out float centerShift,
+            out float viewYaw
+        )
+        {
+            float centerOffset = cardX + cardWidth * 0.5f - canvasWidth * 0.5f;
+            centerShift = -centerOffset * (modelDepth / CenterViewDistance);
+            viewYaw = Mathf.Atan2(centerOffset, CenterViewDistance) * Mathf.Rad2Deg;
+        }
+
+        private static void BuildPreview(RectTransform parent, float x, char id, Card card)
+        {
+            var pivot = new GameObject("Preview").transform;
+            pivot.gameObject.layer = parent.gameObject.layer;
+            pivot.SetParent(parent, false);
+            if (!TryCreateModelPreview(pivot, id, ModelDiameter, out _, out float scale))
+            {
+                Destroy(pivot.gameObject);
                 return;
             }
 
-            var bounds = renderers[0].bounds;
-            for (int i = 1; i < renderers.Length; i++)
-                bounds.Encapsulate(renderers[i].bounds);
-            model.transform.localPosition -= pivot.InverseTransformPoint(bounds.center);
             card.preview = pivot;
-            card.previewScale = ModelDiameter * pivot.lossyScale.x / bounds.size.magnitude;
+            card.previewScale = scale;
 
             // 模型位于 UI 前方。补偿侧边展品的透视偏移，并让三款保持接近的展示角度。
-            float centerOffset = x + CardWidth * 0.5f - CanvasWidth * 0.5f;
-            float centerShift = -centerOffset * (ModelDepth / CenterViewDistance);
-            card.viewYaw = Mathf.Atan2(centerOffset, CenterViewDistance) * Mathf.Rad2Deg;
+            ComputePreviewPose(
+                x,
+                CardWidth,
+                CanvasWidth,
+                ModelDepth,
+                out float centerShift,
+                out float viewYaw
+            );
+            card.viewYaw = viewYaw;
             card.previewPosition = new Vector3(
                 CardWidth * 0.5f + centerShift,
                 -DisplayHeight * 0.49f,
@@ -415,7 +564,7 @@ namespace OsuVR
             {
                 var card = cards[i];
                 bool active = i == selected;
-                card.surface.color = active ? SelectedPanel : Panel;
+                card.surface.color = active ? CardSelectedSurfaceColor : CardSurfaceColor;
                 card.indicator.color = active ? Cyan : Color.clear;
                 card.name.SetTextDirectly(
                     $"{(char)('A' + i)} · {ControllerAppearance.GetModelName(i)}"

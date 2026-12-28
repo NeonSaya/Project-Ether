@@ -23,17 +23,35 @@ namespace OsuVR
         private const float Left = 84f;
         private const float DividerY = 142f;
         private const float RevealDuration = 0.36f;
+        private const float HomeCardX = 348f;
+        private const float HomeCardY = 162f;
+        private const float HomeCardWidth = 172f;
+        private const float HomeCardHeight = 174f;
+        private const float HomeModelCenterY = 82f;
+        private const float HomeModelDiameter = 132f;
+        private const float HomeModelDepth = 71f;
 
         private readonly List<RectTransform> lines = new();
         private readonly List<MainMenuButton> buttons = new(5);
+        private readonly GameObject[] previewModels = new GameObject[
+            ControllerAppearance.ModelCount
+        ];
+        private readonly float[] previewScales = new float[ControllerAppearance.ModelCount];
+        private readonly Texture2D[] fallbackTextures = new Texture2D[
+            ControllerAppearance.ModelCount
+        ];
         private Canvas rootCanvas;
         private CanvasGroup headerGroup;
         private TextMeshProUGUI greeting;
         private double nextGreetingCheck;
         private ControllerAppearanceMenu controllerAppearanceMenu;
         private LocalizedText controllerAppearanceName;
-        private RawImage controllerPreview;
+        private RectTransform controllerPreviewAnchor;
+        private Transform controllerPreviewPivot;
+        private RawImage controllerFallbackPreview;
+        private int controllerCardIndex = -1;
         private int previewIndex = -1;
+        private float previewEntranceScale = 1f;
         private float revealElapsed;
         private float activateAt;
         private Action pendingAction;
@@ -112,6 +130,8 @@ namespace OsuVR
             root.anchorMin = root.anchorMax = root.pivot = Vector2.one * 0.5f;
             rootCanvas.GetComponent<CanvasScaler>().dynamicPixelsPerUnit = 10f;
             MenuLightShade.Place(root, 68f);
+            ControllerAppearanceMenu.ApplyHallShade(root);
+            ControllerAppearanceMenu.EnsurePreviewFillLight(root);
 
             // 浮尘在独立的子 Canvas 更新网格，避免持续重建有文字和按钮的批次。
             var dust = MenuPageStyle.Rect(root, "AmbientDust", -72, -37, 744, 524);
@@ -289,29 +309,48 @@ namespace OsuVR
 
         private void BuildControllerAppearanceEntry(RectTransform root)
         {
-            const float width = 172f;
-            const float height = 174f;
+            const float width = HomeCardWidth;
+            const float height = HomeCardHeight;
             var card = MenuPageStyle.Rect(
                 root,
                 "ControllerAppearanceEntry",
-                348,
-                162,
+                HomeCardX,
+                HomeCardY,
                 width,
                 height
             );
             var visuals = ButtonVisuals(card);
             SongSelectionStyle.Fill(
                 MenuPageStyle.Rect(visuals, "Surface", 0, 0, width, height),
-                new Color32(18, 28, 42, 236)
+                ControllerAppearanceMenu.CardSurfaceColor
             );
 
             var title = ButtonLabel(visuals, "ui_controller_appearance", 22, 0, width - 34, 32, 16);
             title.fontStyle = FontStyles.Bold;
-            // A/B/C 共用 4:3 源图。Unity 将预览纹理导入为方形，显示时还原源比例。
-            controllerPreview = MenuPageStyle
-                .Rect(visuals, "Preview", 2, 29, 168, 126)
-                .gameObject.AddComponent<RawImage>();
-            controllerPreview.raycastTarget = false;
+            // 直接复用展台同款实时模型与透视补偿，保证首页和展台的方向、明暗及发光观感一致。
+            controllerPreviewAnchor = MenuPageStyle.Rect(card, "Preview", 0, 0, width, height);
+            controllerPreviewPivot = new GameObject("PreviewPivot").transform;
+            controllerPreviewPivot.gameObject.layer = controllerPreviewAnchor.gameObject.layer;
+            controllerPreviewPivot.SetParent(controllerPreviewAnchor, false);
+            ControllerAppearanceMenu.ComputePreviewPose(
+                HomeCardX,
+                width,
+                CanvasWidth,
+                HomeModelDepth,
+                out float centerShift,
+                out float viewYaw
+            );
+            float pivotWorldY = CanvasHeight * 0.5f - HomeCardY - HomeModelCenterY;
+            float centerShiftY =
+                -pivotWorldY * (HomeModelDepth / ControllerAppearanceMenu.CenterViewDistance);
+            controllerPreviewPivot.localPosition = new Vector3(
+                width * 0.5f + centerShift,
+                -HomeModelCenterY + centerShiftY,
+                -HomeModelDepth
+            );
+            controllerPreviewPivot.localRotation =
+                Quaternion.Euler(0f, viewYaw, 0f) * ControllerAppearanceMenu.PreviewAngle;
+
             var modelName = MenuPageStyle.Label(
                 visuals,
                 "CurrentModel",
@@ -342,13 +381,14 @@ namespace OsuVR
             var button = BindButton(
                 card,
                 visuals,
-                controllerPreview.rectTransform,
+                controllerPreviewAnchor,
                 accent,
                 Cyan,
                 MenuCue.Open,
                 OnControllerAppearanceClicked
             );
             button.navigation = new Navigation { mode = Navigation.Mode.None };
+            controllerCardIndex = buttons.Count - 1;
         }
 
         private static TextMeshProUGUI ButtonLabel(
@@ -458,8 +498,17 @@ namespace OsuVR
             SetLineReveal(Mathf.Lerp(0.04f, 1f, 1f - remaining * remaining * remaining));
             for (int i = 0; i < buttons.Count; i++)
             {
-                float progress = (revealElapsed - 0.045f - i * 0.029f) / 0.19f;
-                buttons[i].SetEntrance(Mathf.SmoothStep(0f, 1f, progress));
+                float progress = Mathf.SmoothStep(
+                    0f,
+                    1f,
+                    (revealElapsed - 0.045f - i * 0.029f) / 0.19f
+                );
+                buttons[i].SetEntrance(progress);
+                if (i == controllerCardIndex)
+                {
+                    previewEntranceScale = Mathf.Lerp(0.90f, 1f, progress);
+                    ApplyPreviewScale();
+                }
             }
         }
 
@@ -495,13 +544,78 @@ namespace OsuVR
                 $"{id} · {ControllerAppearance.GetModelName(index)}"
             );
 
-            if (index == previewIndex)
+            if (index == previewIndex || controllerPreviewPivot == null)
                 return;
 
             previewIndex = index;
-            var texture = Resources.Load<Texture2D>($"ControllerAppearance/Previews/{id}");
-            controllerPreview.texture = texture;
-            controllerPreview.enabled = texture != null;
+            if (index < 0 || index >= previewModels.Length)
+                return;
+
+            if (
+                previewModels[index] == null
+                && ControllerAppearanceMenu.TryCreateModelPreview(
+                    controllerPreviewPivot,
+                    id,
+                    HomeModelDiameter,
+                    out var model,
+                    out float scale
+                )
+            )
+            {
+                previewModels[index] = model;
+                previewScales[index] = scale;
+            }
+
+            for (int i = 0; i < previewModels.Length; i++)
+                if (previewModels[i] != null)
+                    previewModels[i].SetActive(i == index);
+
+            if (previewModels[index] != null)
+            {
+                if (controllerFallbackPreview != null)
+                    controllerFallbackPreview.enabled = false;
+                ApplyPreviewScale();
+            }
+            else
+            {
+                // 预制体缺失时回退既有静态预览图，避免首页卡片空白。
+                ShowFallbackPreview(index, id);
+            }
+        }
+
+        private void ShowFallbackPreview(int index, char id)
+        {
+            if (controllerPreviewAnchor == null)
+                return;
+            if (controllerFallbackPreview == null)
+            {
+                controllerFallbackPreview = MenuPageStyle
+                    .Rect(controllerPreviewAnchor, "FallbackPreview", 2, 29, 168, 126)
+                    .gameObject.AddComponent<RawImage>();
+                controllerFallbackPreview.raycastTarget = false;
+            }
+            var texture = fallbackTextures[index];
+            if (texture == null)
+            {
+                texture = Resources.Load<Texture2D>($"ControllerAppearance/Previews/{id}");
+                fallbackTextures[index] = texture;
+            }
+            controllerFallbackPreview.texture = texture;
+            controllerFallbackPreview.enabled = texture != null;
+        }
+
+        private void ApplyPreviewScale()
+        {
+            if (
+                controllerPreviewPivot == null
+                || previewIndex < 0
+                || previewIndex >= previewModels.Length
+                || previewModels[previewIndex] == null
+            )
+                return;
+
+            controllerPreviewPivot.localScale =
+                Vector3.one * (previewScales[previewIndex] * previewEntranceScale);
         }
 
         private static IEnumerator NotifyRayControllerNextFrame()

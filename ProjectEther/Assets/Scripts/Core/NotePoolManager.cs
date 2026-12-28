@@ -347,7 +347,8 @@ namespace OsuVR
         {
             IsShuttingDown = true;
             // 静态 Instance 随场景卸载置空，防止残留“假非空”引用
-            if (Instance == this)
+            bool isPrimary = Instance == this;
+            if (isPrimary)
                 Instance = null;
 
             CirclePool?.Clear();
@@ -357,7 +358,8 @@ namespace OsuVR
             FollowBallPool?.Clear();
             SliderHeadPool?.Clear();
 
-            if (useProceduralGeneration)
+            // 备用池或回退路径也可能触发 HitObjectFactory 缓存，仅由主实例统一回收。
+            if (isPrimary)
             {
                 HitObjectFactory.Cleanup();
             }

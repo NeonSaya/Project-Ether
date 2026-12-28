@@ -419,7 +419,8 @@ namespace OsuVR
 
             float bs = Mathf.Max(1f, beamScale);
 
-            if (showSkyBeam)
+            // 频谱舞台接管时与旧地面网格一同退场，避免中轴灰柱冲淡黑场。
+            if (showSkyBeam && legacyFloor)
             {
                 AddMesh(
                     "SkyBeam",
