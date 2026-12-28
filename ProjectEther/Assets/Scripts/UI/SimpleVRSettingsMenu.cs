@@ -148,6 +148,8 @@ namespace OsuVR
                     .FitMode
                     .PreferredSize;
                 pages[i].BuildContent(panel, tempSettings, 0);
+                if (pages[i] is GameplaySettingsPage)
+                    LocalScoreSettings.Build(panel, container, settingsScrollRect);
                 pagePanels[i] = panel;
                 panel.gameObject.SetActive(i == 0);
                 MenuReveal.Fade(panel, 0.025f, 0.19f);

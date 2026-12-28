@@ -30,6 +30,9 @@ namespace OsuVR
         private RectTransform timer;
         private int shownSeconds = -1;
         private bool useDefaultDifficulty;
+        private TextMeshProUGUI comparison;
+        private TextMeshProUGUI scoreDelta;
+        private ResultData pendingComparison;
 
         internal static ResultScreenView Build(ResultScreenController owner)
         {
@@ -55,7 +58,8 @@ namespace OsuVR
                 new Color(0.075f, 0.066f, 0.12f),
                 new Color(0.29f, 0.27f, 0.37f)
             );
-            background.SetPath(FindBackground(GameContext.Instance?.CurrentBeatmapPath));
+            var context = GameContext.Instance;
+            background.SetPath(FindBackground(context?.Review?.Map ?? context?.CurrentBeatmapPath));
             var well = MenuPageStyle.Rect(panel, "ScoreWell", 45, 177, 655, 309);
             well.SetSiblingIndex(1);
             SongSelectionStyle.Fill(well, new Color32(18, 15, 27, 108));
@@ -65,9 +69,27 @@ namespace OsuVR
             var info = Layer(panel, "ResultSongInfo");
             songInfo = DisplayGroup(info);
             Place(info, owner.textTitle, 56, 22, 900, 54, 30);
-            Place(info, owner.textArtist, 56, 76, 632, 32, 17, MainMenuStyle.Muted);
+            Place(
+                info,
+                owner.textArtist,
+                56,
+                76,
+                context?.Review == null ? 632 : 354,
+                32,
+                17,
+                MainMenuStyle.Muted
+            );
             Place(info, owner.textDifficulty, 56, 107, 632, 32, 17, MainMenuStyle.Cyan);
-            Place(info, owner.textMapper, 56, 139, 632, 30, 16, MainMenuStyle.Muted);
+            Place(
+                info,
+                owner.textMapper,
+                56,
+                139,
+                context?.Review == null ? 632 : 354,
+                30,
+                16,
+                MainMenuStyle.Muted
+            );
             var header = MenuPageStyle.Rect(panel, "ResultHeader", 56, 176, 632, 1);
             MainMenuStyle.HeaderSeam(header, 0, 0, 0.34f, MainMenuStyle.Rule);
             // 保留共用线段的形状，整条接缝统一跟随结算时间轴。
@@ -168,8 +190,219 @@ namespace OsuVR
                 if (i > 0)
                     Line(cell, $"JudgementDivider_{i}", 56 + i * 158, 414, 1, 60);
             }
-            retryButton = Button(owner.buttonRetry, "ui_retry", 56, 300, retry: true);
-            backButton = Button(owner.buttonBackToMenu, "ui_song_select", 372, 316, retry: false);
+            if (context?.Review == null)
+            {
+                retryButton = Button(owner.buttonRetry, "ui_retry", 56, 300, retry: true);
+                backButton = Button(
+                    owner.buttonBackToMenu,
+                    "ui_song_select",
+                    372,
+                    316,
+                    retry: false
+                );
+            }
+            else
+            {
+                backButton = Button(
+                    owner.buttonBackToMenu,
+                    "ui_song_select",
+                    56,
+                    316,
+                    retry: false
+                );
+                MainMenuStyle.StyleAction(
+                    owner.buttonBackToMenu,
+                    MainMenuStyle.SelectedSurface,
+                    MainMenuStyle.Cyan,
+                    cutLeft: true
+                );
+                owner.buttonBackToMenu.GetComponentInChildren<TextMeshProUGUI>(true).color =
+                    MainMenuStyle.Cyan;
+            }
+        }
+
+        private TextMeshProUGUI deletionStatus;
+        private Button cancelDelete;
+
+        internal void ShowHistory(
+            LocalScoreStore.Entry entry,
+            Button back,
+            UnityEngine.Events.UnityAction delete
+        )
+        {
+            var header = songInfo.transform;
+            var name = ScoreDialog.Label(
+                header,
+                "RecordedPlayer",
+                422,
+                76,
+                266,
+                32,
+                17,
+                TextAlignmentOptions.MidlineRight
+            );
+            name.text = entry.player;
+            name.color = MainMenuStyle.Cyan;
+            var date = ScoreDialog.Label(
+                header,
+                "RecordedDate",
+                422,
+                139,
+                266,
+                30,
+                16,
+                TextAlignmentOptions.MidlineRight
+            );
+            StyleNumber(date, 16);
+            date.text = entry.Date;
+            date.color = MainMenuStyle.Muted;
+            var erase = ScoreDialog.Action(
+                resultPanel,
+                "DeleteScore",
+                "ui_score_delete",
+                null,
+                388,
+                509,
+                300,
+                MenuCue.Reset
+            );
+            SongSelectionStyle.Place((RectTransform)erase.transform, 388, 509, 300, 58);
+            var eraseLabel = erase.GetComponentInChildren<TextMeshProUGUI>();
+            eraseLabel.color = MainMenuStyle.Rose;
+            eraseLabel.fontSizeMax = 20;
+            eraseLabel.fontSize = 20;
+            MenuPageStyle.Stretch(erase.GetComponentInChildren<TextMeshProUGUI>().rectTransform);
+            var choice = MenuPageStyle.Rect(resultPanel, "DeleteConfirmation", 56, 509, 632, 58);
+            deletionStatus = ScoreDialog.Label(
+                choice,
+                "Warning",
+                158,
+                0,
+                316,
+                58,
+                16,
+                TextAlignmentOptions.Center
+            );
+            deletionStatus.color = MainMenuStyle.Rose;
+            var confirm = ScoreDialog.Action(
+                choice,
+                "ConfirmDeleteScore",
+                "ui_score_confirm_delete",
+                null,
+                0,
+                7,
+                150,
+                MenuCue.Reset
+            );
+            cancelDelete = ScoreDialog.Action(
+                choice,
+                "CancelDelete",
+                "ui_playlist_cancel",
+                () =>
+                {
+                    choice.gameObject.SetActive(false);
+                    erase.gameObject.SetActive(true);
+                    back.gameObject.SetActive(true);
+                },
+                482,
+                7,
+                150,
+                MenuCue.Back
+            );
+            confirm.onClick.AddListener(() =>
+            {
+                if (!confirm.IsInteractable() || !confirm.isActiveAndEnabled)
+                    return;
+                cancelDelete.interactable = confirm.interactable = false;
+                delete();
+            });
+            choice.gameObject.SetActive(false);
+            erase.onClick.AddListener(() =>
+            {
+                if (
+                    VRSceneTransitionManager.Instance != null
+                    && VRSceneTransitionManager.Instance.IsTransitioning
+                )
+                    return;
+                erase.gameObject.SetActive(false);
+                back.gameObject.SetActive(false);
+                deletionStatus.text = LocalizationManager.GetText("ui_score_confirm");
+                confirm.interactable = true;
+                choice.gameObject.SetActive(true);
+            });
+        }
+
+        internal void ShowDeleteError()
+        {
+            deletionStatus.text = LocalizationManager.GetText("ui_score_delete_error");
+            cancelDelete.interactable = true;
+        }
+
+        internal void CheckPendingComparison()
+        {
+            if (pendingComparison != null && pendingComparison.localScore.IsCompleted)
+                ShowComparison(pendingComparison);
+        }
+
+        internal void ShowComparison(ResultData result)
+        {
+            pendingComparison = null;
+            if (comparison != null)
+                comparison.transform.parent.gameObject.SetActive(false);
+            if (result == null || result.isAutoPlay || result.localScore == null)
+                return;
+            if (!result.localScore.IsCompleted)
+            {
+                pendingComparison = result;
+                return;
+            }
+            if (comparison == null)
+            {
+                var strip = MenuPageStyle.Rect(resultPanel, "ScoreComparison", 710, 232, 382, 56);
+                SongSelectionStyle.Fill(strip, new Color32(18, 15, 27, 199));
+                comparison = SongSelectionStyle.Label(
+                    strip,
+                    "ScoreDifference",
+                    MenuPageStyle.Font,
+                    22
+                );
+                SongSelectionStyle.Place(comparison.rectTransform, 16, 0, 350, 56);
+                comparison.enableAutoSizing = true;
+                comparison.fontSizeMin = 16;
+                comparison.fontSizeMax = 22;
+                scoreDelta = ScoreDialog.Label(
+                    strip,
+                    "ScoreDelta",
+                    206,
+                    0,
+                    160,
+                    56,
+                    25,
+                    TextAlignmentOptions.MidlineRight
+                );
+                StyleNumber(scoreDelta, 25);
+                MenuReveal.Fade(strip, duration: .2f);
+            }
+            var outcome = result.localScore.Result;
+            long? delta = outcome?.Difference;
+            string key =
+                outcome == null ? "ui_score_unsaved"
+                : !delta.HasValue ? "ui_score_first"
+                : delta > 0 ? "ui_score_record"
+                : delta == 0 ? "ui_score_tie"
+                : "ui_score_gap";
+            bool hasDelta = delta.HasValue && delta.Value != 0;
+            comparison.rectTransform.sizeDelta = new Vector2(hasDelta ? 186 : 350, 56);
+            comparison.text = LocalizationManager.GetText(key);
+            scoreDelta.text = hasDelta
+                ? delta.Value.ToString("+0;-0;0", System.Globalization.CultureInfo.InvariantCulture)
+                : "";
+            scoreDelta.color = delta > 0 ? MainMenuStyle.Amber : MainMenuStyle.Cyan;
+            comparison.color =
+                outcome == null ? MainMenuStyle.Rose
+                : delta > 0 ? MainMenuStyle.Amber
+                : MainMenuStyle.Cyan;
+            comparison.transform.parent.gameObject.SetActive(true);
         }
 
         internal void ShowNext(
@@ -362,16 +595,22 @@ namespace OsuVR
             SongSelectionStyle.ConfigureText(text, size, alignment);
             text.color = color ?? MainMenuStyle.Foreground;
             if (numbers)
-            {
-                text.font = MainMenuStyle.DisplayFont ?? text.font;
-                text.fontStyle = FontStyles.Normal;
-                text.characterSpacing = size >= 28 ? 0.35f : 0f;
-                // 极大成绩在本列内缩小，保留右侧谱面图。
-                text.enableAutoSizing = true;
-                text.fontSizeMin = Mathf.Min(size, 20);
-                text.fontSizeMax = size;
-                text.overflowMode = TextOverflowModes.Ellipsis;
-            }
+                StyleNumber(text, size);
+        }
+
+        // 榜单、个人记录入口和结算共享字形、字距与七位补零规则。
+        internal static string FormatScore(long value) =>
+            value.ToString("D7", System.Globalization.CultureInfo.InvariantCulture);
+
+        internal static void StyleNumber(TextMeshProUGUI text, float size)
+        {
+            text.font = MainMenuStyle.DisplayFont ?? text.font;
+            text.fontStyle = FontStyles.Normal;
+            text.characterSpacing = size >= 28 ? .35f : 0f;
+            text.enableAutoSizing = true;
+            text.fontSizeMin = Mathf.Min(size, 20);
+            text.fontSizeMax = size;
+            text.overflowMode = TextOverflowModes.Ellipsis;
         }
 
         private static TextMeshProUGUI Caption(

@@ -234,7 +234,7 @@ Whether you play each note or turn on AutoPlay, the stage should feel like it be
 - [x] **Song selection and previews** — Search, sort, filter, browse Favorites or Recent, or pick a random song. The library remembers your position when you return.
 - [x] **Media filters** — Find beatmap sets with a Storyboard or video. Selecting both includes sets with either.
 - [x] **Custom playlists** — Add and sort individual difficulties. Only playlists offer Next Song and carry Mods over. AutoPlay continues after a five-second countdown on the results screen. You can cancel it, and playback stops at the last song.
-- [ ] **Local scores (under consideration)** — Save personal bests and score history by difficulty and Mods, separate from AutoPlay demonstrations.
+- [ ] **Local scores (in development)** — Select “My scores” on the song selection screen to see every play you finished yourself on that difficulty. Scores with different Mods share one list, highest score first and newest first on ties. AutoPlay stays off the list. You can change your nickname in Settings. Past scores keep the name you used at the time.
 
 ### Phase ???: Beyond the Stars — 🔭 Unity 6
 

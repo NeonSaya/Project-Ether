@@ -26,6 +26,17 @@ namespace OsuVR
         /// </summary>
         public ResultData LastResult { get; set; }
 
+        // 回看成绩单独传递，不能改变当前游玩路径、重试状态或歌单的播放顺序。
+        internal sealed class ScoreReview
+        {
+            internal string Map;
+            internal LocalScoreStore.Board Board;
+            internal LocalScoreStore.Entry Score;
+            internal float Scroll;
+        }
+
+        internal ScoreReview Review;
+
         /// <summary>
         /// 是否需要重试 (用于场景切换时判断)
         /// </summary>
@@ -205,6 +216,7 @@ namespace OsuVR
         public void ClearResult()
         {
             LastResult = null;
+            Review = null;
         }
     }
 }

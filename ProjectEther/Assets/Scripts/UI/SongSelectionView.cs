@@ -50,6 +50,7 @@ namespace OsuVR
         private ScrollRect difficultyScroll;
         private SongSearchKeyboard keyboard;
         private PlaylistMenu playlists;
+        private LocalScorePanel scores;
         private RectTransform libraryHeader;
         private Button addToPlaylist;
         private TextMeshProUGUI playLabel;
@@ -254,6 +255,15 @@ namespace OsuVR
             BuildSortMenu(area);
             BuildFilterMenu(area);
             StyleDetails(info);
+            scores = new LocalScorePanel(
+                info,
+                ShowScores,
+                owner.ReviewScore,
+                difficultyScroll.transform,
+                info.Find("StatsContainer"),
+                info.Find("Divider2"),
+                owner.difficultyText.transform.parent
+            );
             StyleMods();
             StyleActions();
             var keyboardRoot = SongSelectionStyle.Rect(
@@ -349,14 +359,27 @@ namespace OsuVR
 
         private void Update()
         {
+            scores?.Update();
             if (pendingSearch != null && Time.unscaledTime >= searchDeadline)
                 FlushSearch();
         }
 
         private void OnDisable()
         {
+            scores?.Close();
             playlists?.Close();
             keyboard?.Close();
+        }
+
+        internal void RestoreScores(GameContext.ScoreReview review) => scores?.Restore(review);
+
+        private void ShowScores()
+        {
+            FlushSearch();
+            sortMenu.gameObject.SetActive(false);
+            filterMenu.gameObject.SetActive(false);
+            keyboard?.Close();
+            scores.Open();
         }
 
         private void ShowPlaylists(bool add)
@@ -751,9 +774,9 @@ namespace OsuVR
                     value.font = MainMenuStyle.DisplayFont;
             }
             PlaceDivider(info.Find("Divider1"), 146, joint: 0.57f);
-            PlaceDivider(info.Find("Divider2"), 248, 0.54f);
+            PlaceDivider(info.Find("Divider2"), 326, 0.54f);
             var selector = (RectTransform)owner.difficultyText.transform.parent;
-            SongSelectionStyle.Place(selector, 24, 258, 702, 36);
+            SongSelectionStyle.Place(selector, 24, 334, 702, 36);
             SongSelectionStyle.Fill(selector, Color.clear);
             SongSelectionStyle.Place(owner.difficultyText.rectTransform, 174, 0, 528, 36);
             SongSelectionStyle.ConfigureText(
@@ -769,9 +792,9 @@ namespace OsuVR
                 (RectTransform)owner.difficultyDropdownContainer,
                 "Difficulty",
                 24,
-                306,
+                378,
                 702,
-                270,
+                202,
                 new Vector2(334, 44)
             );
             owner.difficultyDropdownContainer = difficultyScroll.content;
@@ -1112,7 +1135,7 @@ namespace OsuVR
                 visibleCount > 0 && (keyboard == null || !keyboard.gameObject.activeSelf);
             if (!visible)
                 difficultyScroll.StopMovement();
-            difficultyScroll.gameObject.SetActive(visible);
+            scores?.SetVisible(visible);
         }
 
         private void RefreshEmptyState()
@@ -1140,6 +1163,7 @@ namespace OsuVR
         public void RefreshSelected(BeatmapMetadata map)
         {
             playlists?.RefreshSelection();
+            scores?.Select(map);
             addToPlaylist.gameObject.SetActive(!owner.InPlaylist);
             addToPlaylist.interactable = map != null;
             owner.artistText.rectTransform.SetSizeWithCurrentAnchors(
@@ -1249,6 +1273,7 @@ namespace OsuVR
                     entry.Key.text = LocalizationManager.GetText(entry.Value);
             keyboard?.RefreshLanguage();
             playlists?.RefreshLanguage();
+            scores?.Refresh();
             RefreshQueryControls();
             if (owner != null && owner.openModButton != null)
                 owner.openModButton.GetComponentInChildren<TextMeshProUGUI>().color =

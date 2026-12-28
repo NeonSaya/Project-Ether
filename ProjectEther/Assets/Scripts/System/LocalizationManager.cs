@@ -159,6 +159,107 @@ namespace OsuVR
                 { "ui_hit100", new[] { "100", "100", "100" } },
                 { "ui_hit50", new[] { "50", "50", "50" } },
                 { "ui_miss", new[] { "Miss", "Miss", "Miss" } },
+                { "ui_score_back", new[] { "Difficulties", "选择难度", "難易度選択" } },
+                { "ui_record_entry", new[] { "My scores", "个人记录", "自己記録" } },
+                { "ui_scores", new[] { "Local ranking", "本地排名", "ローカル順位" } },
+                { "ui_scores_count", new[] { "{0} scores", "共 {0} 局", "{0} 回" } },
+                { "ui_score_best", new[] { "Best score", "最佳纪录", "ベスト" } },
+                {
+                    "ui_scores_empty",
+                    new[] { "No scores yet", "暂无个人记录", "自己記録はまだありません" }
+                },
+                {
+                    "ui_score_unavailable",
+                    new[] { "Scores unavailable", "成绩暂时无法读取", "スコアを読み込めません" }
+                },
+                { "ui_score_delete", new[] { "Delete score", "删除这条成绩", "この記録を削除" } },
+                {
+                    "ui_score_confirm",
+                    new[]
+                    {
+                        "Delete permanently?",
+                        "删除这条成绩？此操作无法撤销。",
+                        "この記録を完全に削除しますか？",
+                    }
+                },
+                { "ui_score_confirm_delete", new[] { "Delete", "确认删除", "削除する" } },
+                {
+                    "ui_score_delete_error",
+                    new[]
+                    {
+                        "Deletion incomplete. Check storage.",
+                        "删除未完成，请检查存储空间和权限",
+                        "削除できませんでした。保存先をご確認ください",
+                    }
+                },
+                { "ui_score_name", new[] { "Nickname", "玩家昵称", "ニックネーム" } },
+                { "ui_score_edit", new[] { "Edit nickname", "修改昵称", "名前を変更" } },
+                {
+                    "ui_score_hint",
+                    new[]
+                    {
+                        "Up to {0} characters. Leave blank for Ether. Past scores keep their names.",
+                        "最多 {0} 个字符，留空恢复 Ether。旧成绩保留原昵称。",
+                        "{0} 文字まで。空欄で Ether に戻ります。過去の記録の名前は変わりません。",
+                    }
+                },
+                {
+                    "ui_score_invalid_name",
+                    new[]
+                    {
+                        "Remove control characters.",
+                        "昵称不能包含控制字符",
+                        "制御文字は使えません",
+                    }
+                },
+                {
+                    "ui_scores_clear",
+                    new[]
+                    {
+                        "Clear all local scores",
+                        "清空全部本地成绩",
+                        "ローカルスコアを全て消去",
+                    }
+                },
+                {
+                    "ui_scores_clear_warning",
+                    new[]
+                    {
+                        "Permanently delete scores for every difficulty and player?",
+                        "确定清空所有难度、所有昵称的本地成绩吗？此操作无法撤销。",
+                        "全難易度、全プレイヤーの記録を消去しますか？元に戻せません。",
+                    }
+                },
+                {
+                    "ui_scores_preserve",
+                    new[]
+                    {
+                        "Nickname, settings, songs, favourites and playlists will be kept.",
+                        "昵称、设置、曲库、收藏和歌单都会保留。",
+                        "名前、設定、楽曲、お気に入り、プレイリストは残ります。",
+                    }
+                },
+                {
+                    "ui_scores_confirm",
+                    new[] { "Clear all scores", "确认清空成绩", "全て消去する" }
+                },
+                {
+                    "ui_scores_cleared",
+                    new[]
+                    {
+                        "All local scores cleared",
+                        "全部本地成绩已清空",
+                        "全てのローカルスコアを消去しました",
+                    }
+                },
+                {
+                    "ui_score_unsaved",
+                    new[] { "Score not saved", "成绩未能保存", "スコアを保存できません" }
+                },
+                { "ui_score_first", new[] { "FIRST SCORE", "首次记录", "初記録" } },
+                { "ui_score_record", new[] { "NEW RECORD", "新纪录", "新記録" } },
+                { "ui_score_tie", new[] { "BEST MATCHED", "追平最佳", "ベストタイ" } },
+                { "ui_score_gap", new[] { "BEST GAP", "距最佳", "ベストとの差" } },
                 { "ui_result_title", new[] { "RESULT", "结算", "リザルト" } },
                 { "ui_length", new[] { "Length", "时长", "長さ" } },
                 { "ui_mapper", new[] { "Mapper", "谱师", "マッパー" } },

@@ -132,6 +132,12 @@ namespace OsuVR
 
             UpdateToggleModsButtonText();
             LocalizationManager.ReloadAndNotify();
+            var context = GameContext.Instance;
+            if (context?.Review != null)
+            {
+                libraryView.RestoreScores(context.Review);
+                context.Review = null;
+            }
         }
 
         void OnEnable()
@@ -1338,6 +1344,25 @@ namespace OsuVR
                     toggleModsButtonText.color = Color.white;
                 }
             }
+        }
+
+        internal void ReviewScore(GameContext.ScoreReview review)
+        {
+            var context = GameContext.Instance;
+            var transition = VRSceneTransitionManager.Instance;
+            if (
+                context == null
+                || transition == null
+                || transition.IsTransitioning
+                || context.Review != null
+                || selectedDifficulty?.OsuFilePath != review.Map
+            )
+                return;
+
+            SaveSongSelectionState();
+            context.Review = review;
+            songPreviewPlayer?.StopPreview();
+            transition.TransitionToScene(context.ResultSceneName);
         }
 
         public void OnPlayButtonClicked()
