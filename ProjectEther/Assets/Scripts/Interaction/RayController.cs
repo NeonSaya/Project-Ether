@@ -77,6 +77,8 @@ namespace OsuVR
         private bool hasGameplaySurface;
         private GameObject currentUIHoverObject;
         private GameObject previousUIHoverObject;
+        private SongItemView hoveredSong;
+        private BeatmapMetadata hoveredMap;
 
         // --- UI 交互状态 (ExecuteEvents 方式) ---
         private PointerEventData pointerData;
@@ -671,7 +673,7 @@ namespace OsuVR
             previousUIHoverObject = currentUIHoverObject;
             currentUIHoverObject = null;
             if (pointerData == null)
-                pointerData = new PointerEventData(eventSystem);
+                pointerData = new RayPointerEventData(eventSystem, isRightHand);
             pointerData.pointerCurrentRaycast = default;
             if (visualRay == null)
                 return;
@@ -767,7 +769,17 @@ namespace OsuVR
             if (hoverPointerData == null)
                 hoverPointerData = new PointerEventData(eventSystem);
 
-            if (currentUIHoverObject != null && currentUIHoverObject != previousUIHoverObject)
+            // 跳滚恰好落在同一个复用槽位时，两只手各自重新进入新曲目的悬停状态。
+            bool changed = currentUIHoverObject != previousUIHoverObject;
+            if (changed || currentUIHoverObject == null)
+                hoveredSong =
+                    currentUIHoverObject != null
+                        ? currentUIHoverObject.GetComponentInParent<SongItemView>()
+                        : null;
+            var map = hoveredSong != null ? hoveredSong.Metadata : null;
+            bool rebound = map != hoveredMap;
+            hoveredMap = map;
+            if (currentUIHoverObject != null && (changed || rebound))
             {
                 if (previousUIHoverObject != null)
                     ExecuteEvents.ExecuteHierarchy<IPointerExitHandler>(
@@ -796,7 +808,7 @@ namespace OsuVR
         private void UpdatePointerData()
         {
             if (pointerData == null)
-                pointerData = new PointerEventData(eventSystem);
+                pointerData = new RayPointerEventData(eventSystem, isRightHand);
 
             if (
                 isPointerDown
@@ -942,6 +954,8 @@ namespace OsuVR
             data.dragging = false;
             data.useDragThreshold = true;
             data.clickCount = 1;
+            if (data is RayPointerEventData rayData)
+                rayData.IsControllerPress = triggerAction?.WasPressedThisFrame() == true;
             data.clickTime = Time.unscaledTime;
             isPointerDown = true;
 
@@ -1006,7 +1020,17 @@ namespace OsuVR
             if (data == null)
                 return;
 
+            // 取消仍发出抬起事件复位控件，但不能视为玩家主动松手。
+            var rayData = data as RayPointerEventData;
+            if (rayData != null)
+                rayData.ReleasedByController =
+                    allowClick && triggerAction?.WasReleasedThisFrame() == true;
             ExecuteEvents.Execute(pressTarget, data, ExecuteEvents.pointerUpHandler);
+            if (rayData != null)
+            {
+                rayData.ReleasedByController = false;
+                rayData.IsControllerPress = false;
+            }
             if (shouldClick && pointerData == data)
                 ExecuteEvents.Execute(clickTarget, data, ExecuteEvents.pointerClickHandler);
             if (wasDragging)
@@ -1136,6 +1160,19 @@ namespace OsuVR
             {
                 rc.RefreshAllCaches();
             }
+        }
+    }
+
+    internal sealed class RayPointerEventData : PointerEventData
+    {
+        internal bool IsRightHand { get; }
+        internal bool IsControllerPress { get; set; }
+        internal bool ReleasedByController { get; set; }
+
+        internal RayPointerEventData(EventSystem eventSystem, bool isRightHand)
+            : base(eventSystem)
+        {
+            IsRightHand = isRightHand;
         }
     }
 }

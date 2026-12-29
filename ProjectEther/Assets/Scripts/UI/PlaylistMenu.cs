@@ -9,11 +9,16 @@ namespace OsuVR
     /// <summary>歌单与曲库共用列表、试听和 Mod 面板，只有顶部操作和弹窗不同。</summary>
     internal sealed partial class PlaylistMenu
     {
+        private static readonly Color DangerSurface = new Color32(42, 26, 36, 178);
+
         private readonly SimpleSongSelection owner;
         private readonly TMP_FontAsset font;
         private readonly RectTransform header;
+        private readonly CanvasGroup headerGroup;
         private readonly TextMeshProUGUI title;
         private readonly TextMeshProUGUI position;
+        private readonly TextMeshProUGUI duration;
+        private System.Collections.Generic.IReadOnlyList<BeatmapSet> timedRows;
         private readonly Button sortTracks;
         private readonly Button up,
             down,
@@ -33,11 +38,12 @@ namespace OsuVR
             this.owner = owner;
             this.font = font;
             header = SongSelectionStyle.Rect(area, "PlaylistHeader", 0, 0, 390, 188);
+            headerGroup = header.gameObject.AddComponent<CanvasGroup>();
             var mode = Label(header, "PlaylistMode", 14, 6, 116, 38, 19);
             mode.color = MainMenuStyle.Cyan;
             mode.gameObject.AddComponent<LocalizedText>().SetKey("ui_playlist_mode");
             BuildModeSwitch(header, () => owner.OpenPlaylist(-1), true);
-            ActionButton(
+            var managePlaylists = ActionButton(
                 header,
                 "ManagePlaylists",
                 "ui_playlist_manage",
@@ -48,8 +54,13 @@ namespace OsuVR
                 36,
                 MenuCue.Open
             );
+            SongSelectionView.StyleSecondaryButton(managePlaylists);
             MainMenuStyle.HeaderSeam(header, 46, 14, .61f);
-            title = Label(header, "PlaylistTitle", 14, 54, 362, 42, 23);
+            title = Label(header, "PlaylistTitle", 14, 54, 258, 42, 23);
+            duration = Label(header, "PlaylistDuration", 276, 54, 100, 42, 18);
+            duration.color = MainMenuStyle.Muted;
+            duration.alignment = TextAlignmentOptions.MidlineRight;
+            ResultScreenView.StyleNumber(duration, 18);
             position = Label(header, "PlaylistPosition", 14, 96, 214, 30, 15);
             position.color = MainMenuStyle.Cyan;
             sortTracks = ActionButton(
@@ -95,17 +106,18 @@ namespace OsuVR
                 126,
                 40
             );
-            MainMenuStyle.StyleButton(remove, MainMenuStyle.RoseSurface, MainMenuStyle.Rose);
+            StyleDangerButton(remove);
             header.gameObject.SetActive(false);
             library = area.parent.gameObject.AddComponent<CanvasGroup>();
             overlay = SongSelectionStyle.Rect(area.parent.parent, "PlaylistDialog", 0, 0, 0, 0);
             MenuPageStyle.Stretch(overlay);
-            SongSelectionStyle.Fill(overlay, new Color32(8, 6, 14, 192), true);
+            // 压暗弹层背后干扰文字，保持与 MenuPageStyle.Backdrop 相近的遮衬浓度，不动 Z 与射线。
+            SongSelectionStyle.Fill(overlay, new Color32(8, 6, 14, 232), true);
             overlay.gameObject.SetActive(false);
         }
 
         // 两个模式的切换键共用位置和大小，玩家可以在原处返回曲库。
-        internal void BuildModeSwitch(RectTransform parent, UnityAction action, bool exit)
+        internal Button BuildModeSwitch(RectTransform parent, UnityAction action, bool exit)
         {
             var button = ActionButton(
                 parent,
@@ -126,6 +138,7 @@ namespace OsuVR
             );
             button.GetComponentInChildren<TextMeshProUGUI>().color = MainMenuStyle.Cyan;
             MenuControlIcon.Beside(button, exit ? MenuSymbol.Return : MenuSymbol.Enter, exit);
+            return button;
         }
 
         private TextMeshProUGUI Label(
@@ -176,14 +189,33 @@ namespace OsuVR
             return button;
         }
 
+        // 与单曲详情使用同一原速谱面长度，先合计毫秒再取整，不包含菜单和额外片尾。
+        private static string FormatDuration(double milliseconds)
+        {
+            long seconds = (long)Math.Round(milliseconds / 1000);
+            return seconds < 3600
+                ? $"{seconds / 60}:{seconds % 60:00}"
+                : $"{seconds / 3600}:{seconds / 60 % 60:00}:{seconds % 60:00}";
+        }
+
         internal void RefreshSelection()
         {
             int index = owner.PlaylistIndex;
+            headerGroup.interactable = owner.CatalogReady;
             header.gameObject.SetActive(index >= 0);
             if (index < 0)
                 return;
             var list = Store.Lists[index];
             title.text = list.Name;
+            if (timedRows != owner.PlaylistRows)
+            {
+                timedRows = owner.PlaylistRows;
+                double total = 0;
+                foreach (var row in timedRows)
+                    if (!row.Missing)
+                        total += row.Difficulties[0].Length;
+                duration.text = FormatDuration(total);
+            }
             int item = owner.PlaylistItem;
             position.text = string.Format(Text("ui_playlist_position"), item + 1, list.Count);
             sortTracks.interactable = list.Count > 1 && Store.CanWrite;
@@ -294,26 +326,16 @@ namespace OsuVR
             string value
         )
         {
-            var root = SongSelectionStyle.Rect(panel, name, 24, y, width, 46);
-            var image = SongSelectionStyle.Fill(root, MainMenuStyle.Control, true);
-            var viewport = SongSelectionStyle.Rect(root, "Viewport", 12, 0, textWidth, 46);
-            viewport.gameObject.AddComponent<RectMask2D>();
-            var text = Label(viewport, "Value", 0, 0, textWidth, 46, 18);
-            text.overflowMode = TextOverflowModes.Overflow;
-            var input = root.gameObject.AddComponent<TMP_InputField>();
-            input.targetGraphic = image;
-            input.textViewport = viewport;
-            input.textComponent = text;
-            input.characterLimit = SongPlaylistStore.MaxNameLength;
-            input.lineType = TMP_InputField.LineType.SingleLine;
-            input.richText = false;
-            input.shouldHideSoftKeyboard = true;
-            input.onFocusSelectAll = false;
-            input.resetOnDeActivation = false;
-            input.SetTextWithoutNotify(value);
-            input.stringPosition = input.text.Length;
-            MenuControlSound.Input(input);
-            return input;
+            return SongSearchKeyboard.CreateField(
+                panel,
+                font,
+                name,
+                y,
+                width,
+                textWidth,
+                value,
+                SongPlaylistStore.MaxNameLength
+            );
         }
 
         private void Edit(int index)
@@ -432,7 +454,7 @@ namespace OsuVR
                 46,
                 MenuCue.Reset
             );
-            MainMenuStyle.StyleAction(button, MainMenuStyle.RoseSurface, MainMenuStyle.Rose);
+            StyleDangerButton(button, action: true);
         }
 
         private void OrderTracks()
@@ -633,7 +655,34 @@ namespace OsuVR
                 46,
                 MenuCue.Reset
             );
-            MainMenuStyle.StyleAction(button, MainMenuStyle.RoseSurface, MainMenuStyle.Rose);
+            StyleDangerButton(button, action: true);
+        }
+
+        // 危险动作改为弱底配玫瑰字与细边线，与主操作实心玫瑰区隔，不改位置热区与确认语义。
+        private static void StyleDangerButton(Button button, bool action = false)
+        {
+            if (action)
+                MainMenuStyle.StyleAction(button, DangerSurface, MainMenuStyle.Rose);
+            else
+            {
+                MainMenuStyle.StyleButton(button, DangerSurface, MainMenuStyle.Rose);
+                var rect = (RectTransform)button.transform;
+                var ruleColor = MainMenuStyle.Rose;
+                ruleColor.a = 0.55f;
+                if (rect.Find("DangerRule") == null)
+                    MainMenuStyle
+                        .HorizontalRule(
+                            rect,
+                            rect.sizeDelta.y - MainMenuStyle.LineThickness,
+                            ruleColor,
+                            8f,
+                            end: 0.92f
+                        )
+                        .name = "DangerRule";
+            }
+            var label = button.GetComponentInChildren<TextMeshProUGUI>(true);
+            if (label != null)
+                label.color = MainMenuStyle.Rose;
         }
     }
 }

@@ -61,6 +61,8 @@ namespace OsuVR
             + "WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.\n\n"
             + "For more information, please refer to <https://unlicense.org>";
 
+        private TextMeshProUGUI wordText;
+
         // ============================================================
         //  生命周期
         // ============================================================
@@ -68,7 +70,13 @@ namespace OsuVR
         void Start()
         {
             BuildUI();
+            LocalizationManager.OnLanguageChanged += RefreshWordStyle;
             LocalizationManager.ReloadAndNotify();
+        }
+
+        private void OnDestroy()
+        {
+            LocalizationManager.OnLanguageChanged -= RefreshWordStyle;
         }
 
         // ============================================================
@@ -181,17 +189,18 @@ namespace OsuVR
             AddSpacing(parent, 8f);
 
             AddGroupTitle(parent, "A Word from the Developer", "ui_credits_section_word");
-            var wordTmp = CreateText(
+            wordText = CreateText(
                 parent,
                 "",
                 13f,
                 EntryColor,
                 TextAlignmentOptions.Left,
-                FontStyles.Italic,
+                FontStyles.Normal,
                 "ui_credits_word_text"
             );
-            wordTmp.raycastTarget = false;
-            var quoteLine = MenuPageStyle.Rect(wordTmp.transform, "QuoteRule", -5, 0, 1, 0);
+            wordText.raycastTarget = false;
+            RefreshWordStyle();
+            var quoteLine = MenuPageStyle.Rect(wordText.transform, "QuoteRule", -5, 0, 1, 0);
             quoteLine.anchorMin = Vector2.zero;
             quoteLine.anchorMax = new Vector2(0, 1);
             quoteLine.offsetMin = new Vector2(-5, 3);
@@ -521,6 +530,20 @@ namespace OsuVR
                 lt.localizationKey = locKey;
             }
             return tmp;
+        }
+
+        // 思源黑体无原生斜体字重，中日引文保持直立，仅英语保留斜体。
+        private void RefreshWordStyle()
+        {
+            if (wordText == null)
+                return;
+
+            var targetStyle =
+                LocalizationManager.GetCurrentLanguage() == Language.English
+                    ? FontStyles.Italic
+                    : FontStyles.Normal;
+            if (wordText.fontStyle != targetStyle)
+                wordText.fontStyle = targetStyle;
         }
 
         // ============================================================

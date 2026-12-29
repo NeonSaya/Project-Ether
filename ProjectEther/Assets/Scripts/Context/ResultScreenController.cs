@@ -95,6 +95,8 @@ namespace OsuVR
         private const float RankTraceLead = 0.1f;
         private const float RankTraceDuration = 0.2f;
 
+        private GameContext.ScoreReview review;
+        private bool deleting;
         private ResultData currentResult; // 当前结算数据
         private Coroutine animationRoutine;
         private ResultScreenView resultView;
@@ -120,6 +122,7 @@ namespace OsuVR
                 return;
             }
 
+            review = GameContext.Instance?.Review;
             resultView = ResultScreenView.Build(this);
             if (textRank != null)
                 rankRestScale = textRank.rectTransform.localScale;
@@ -174,6 +177,8 @@ namespace OsuVR
         private void OnLanguageChanged()
         {
             resultView?.UpdateAdvance(remaining, AdvanceDelay, true);
+            if (animationRoutine == null)
+                resultView?.ShowComparison(currentResult);
             if (currentResult != null)
             {
                 SetSongInfo(currentResult);
@@ -221,7 +226,14 @@ namespace OsuVR
 
         void Start()
         {
-            if (buttonRetry != null)
+            if (review != null)
+            {
+                if (buttonRetry != null)
+                    buttonRetry.gameObject.SetActive(false);
+                if (buttonWatchReplay != null)
+                    buttonWatchReplay.gameObject.SetActive(false);
+            }
+            else if (buttonRetry != null)
             {
                 MenuControlSound.Watch(buttonRetry, "Result/Retry");
                 buttonRetry.onClick.AddListener(OnRetryClicked);
@@ -247,7 +259,16 @@ namespace OsuVR
             if (fullComboEffect != null)
                 fullComboEffect.SetActive(false);
 
-            if (GameContext.Instance != null && GameContext.Instance.LastResult != null)
+            if (review != null)
+            {
+                ShowResult(review.Score.result);
+                resultView?.ShowHistory(
+                    review.Score,
+                    buttonBackToMenu,
+                    () => StartCoroutine(DeleteViewedScore())
+                );
+            }
+            else if (GameContext.Instance != null && GameContext.Instance.LastResult != null)
             {
                 ShowResult(GameContext.Instance.LastResult);
             }
@@ -272,11 +293,21 @@ namespace OsuVR
             if (animationRoutine != null)
                 StopCoroutine(animationRoutine);
             currentResult = result;
-            var next = GameContext.Instance?.NextSong();
+            resultView?.ShowComparison(null);
+            var next = review == null ? GameContext.Instance?.NextSong() : null;
             remaining = resultView != null && result.isAutoPlay && next != null ? AdvanceDelay : 0f;
             resultView?.ShowNext(next, PlayNext, CancelAdvance);
             resultView?.UpdateAdvance(remaining, AdvanceDelay, true);
-            animationRoutine = StartCoroutine(ShowResultCoroutine(result));
+            if (review == null)
+                animationRoutine = StartCoroutine(ShowResultCoroutine(result));
+            else
+            {
+                // 回看直接使用同一张结算页的最终姿态，不再触发计分动画、音效或连播。
+                resultPanel.SetActive(true);
+                SetSongInfo(result);
+                SetModDisplay(result);
+                CompletePresentation(result);
+            }
         }
 
         // =========================================================
@@ -441,6 +472,7 @@ namespace OsuVR
             if (canvasGroup != null)
                 canvasGroup.alpha = 1f;
             resultView?.CompleteEntrance();
+            resultView?.ShowComparison(result);
             SetReadouts(result.finalScore, result.accuracy);
             SetCombo(result);
             SetRank(result.rank);
@@ -496,10 +528,7 @@ namespace OsuVR
         private void SetReadouts(long score, double accuracy)
         {
             if (textScore != null)
-                textScore.text = score.ToString(
-                    "D7",
-                    System.Globalization.CultureInfo.InvariantCulture
-                );
+                textScore.text = ResultScreenView.FormatScore(score);
             if (textAccuracy != null)
                 textAccuracy.text =
                     (accuracy * 100).ToString(
@@ -516,6 +545,7 @@ namespace OsuVR
 
         private void SetRankPose(float progress)
         {
+            resultView?.SetFullCombo(currentResult, progress);
             if (textRank == null)
                 return;
 
@@ -743,18 +773,21 @@ namespace OsuVR
         // 转场黑幕退去后再计时，应用失焦或暂停期间保留取消时间。
         private void LateUpdate()
         {
+            resultView?.CheckPendingComparison();
             if (
-                remaining <= 0
-                || suspended
+                suspended
                 || IsSceneTransitioning()
                 || (!Application.isFocused && !Application.isBatchMode)
                 || resultPanel == null
                 || !resultPanel.activeInHierarchy
             )
                 return;
+            resultView?.UpdateRecordLight(Time.unscaledDeltaTime);
+            if (remaining <= 0)
+                return;
             remaining = Mathf.Max(0f, remaining - Mathf.Min(Time.unscaledDeltaTime, .25f));
             if (remaining <= 0f)
-                PlayNext();
+                StartNextSong(false);
             else
                 resultView.UpdateAdvance(remaining, AdvanceDelay);
         }
@@ -767,7 +800,10 @@ namespace OsuVR
             resultView?.UpdateAdvance(0, AdvanceDelay);
         }
 
-        private void PlayNext()
+        private void PlayNext() => StartNextSong(true);
+
+        // 自动连播静默前进，手点下一首保留确认音。
+        private void StartNextSong(bool confirm)
         {
             var context = GameContext.Instance;
             var transition = VRSceneTransitionManager.Instance;
@@ -780,16 +816,36 @@ namespace OsuVR
                 resultView?.ShowNext(null, null, null);
                 return;
             }
-            MenuSounds.Play(MenuCue.Confirm, "Result/Next");
-            MusicManager.Instance?.StopAndDestroy();
+            if (confirm)
+                MenuSounds.Play(MenuCue.Confirm, "Result/Next");
+            MusicManager.Instance?.FadeOutAndDestroy(
+                transition.isActiveAndEnabled ? transition.fadeDuration : 0f
+            );
             context.SelectForPlay(next);
             transition.TransitionToScene(context.GameSceneName);
+        }
+
+        private IEnumerator DeleteViewedScore()
+        {
+            if (review == null || deleting || IsSceneTransitioning())
+                yield break;
+            deleting = true;
+            var operation = LocalScoreStore.Current.Delete(review.Board, review.Score.id);
+            while (!operation.IsCompleted)
+                yield return null;
+            deleting = false;
+            if (operation.Result == null)
+            {
+                resultView.ShowDeleteError();
+                yield break;
+            }
+            OnBackToMenuClicked();
         }
 
         /// <summary>重试按钮点击：停止音乐，重新游玩同一张谱面。</summary>
         private void OnRetryClicked()
         {
-            if (IsSceneTransitioning())
+            if (review != null || IsSceneTransitioning())
                 return;
 
             // 停止跨场景音乐
@@ -817,7 +873,7 @@ namespace OsuVR
         /// </summary>
         private void OnBackToMenuClicked()
         {
-            if (IsSceneTransitioning())
+            if (deleting || IsSceneTransitioning())
                 return;
 
             MenuSounds.Play(MenuCue.Back, "Result/Back");
@@ -830,8 +886,13 @@ namespace OsuVR
             if (GameContext.Instance != null)
             {
                 // 清除结算数据
-                GameContext.Instance.ClearResult();
-                GameContext.Instance.ShouldRetry = false;
+                if (review == null)
+                {
+                    // 可以在落盘前返回。榜单读取排在保存之后，成功后再按单局 ID 标记。
+                    GameContext.Instance.RecentScore = currentResult?.localScore;
+                    GameContext.Instance.ClearResult();
+                    GameContext.Instance.ShouldRetry = false;
+                }
 
                 // 跳转到菜单场景
                 VRSceneTransitionManager.Instance.TransitionToScene(

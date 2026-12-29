@@ -19,6 +19,8 @@ namespace OsuVR
         private TMP_FontAsset font;
         private TMP_InputField search;
         private TextMeshProUGUI count;
+        private TextMeshProUGUI session;
+        private int shownMinutes = -1;
         private TextMeshProUGUI metadata;
         private int bpmStart;
         private int bpmEnd;
@@ -33,6 +35,10 @@ namespace OsuVR
         private Button clearFilters;
         private Button resetFilters;
         private Button clearEmptyFilters;
+        private Button retryLibrary;
+        private Button openPlaylists;
+        private string loadingCaption;
+        private bool loadFailed;
         private Button importEmptyLibrary;
         private Button selectedFavorite;
         private Button direction;
@@ -50,6 +56,7 @@ namespace OsuVR
         private ScrollRect difficultyScroll;
         private SongSearchKeyboard keyboard;
         private PlaylistMenu playlists;
+        private LocalScorePanel scores;
         private RectTransform libraryHeader;
         private Button addToPlaylist;
         private TextMeshProUGUI playLabel;
@@ -61,6 +68,8 @@ namespace OsuVR
         private string shownMapPath;
         private MenuReveal statReveal;
         private MenuReveal difficultyReveal;
+
+        internal static readonly Color SecondarySurface = new Color32(23, 19, 32, 168);
 
         private readonly Dictionary<TextMeshProUGUI, string> labels =
             new Dictionary<TextMeshProUGUI, string>();
@@ -120,7 +129,7 @@ namespace OsuVR
             title.color = MainMenuStyle.Foreground;
             Bind(title, "ui_library_title");
             playlists = new PlaylistMenu(owner, area, font);
-            playlists.BuildModeSwitch(left, () => ShowPlaylists(false), false);
+            openPlaylists = playlists.BuildModeSwitch(left, () => ShowPlaylists(false), false);
             randomSong = LocalButton(
                 left,
                 "LibraryRandom",
@@ -133,6 +142,7 @@ namespace OsuVR
                 15,
                 MenuCue.None
             );
+            StyleSecondaryButton(randomSong);
             MainMenuStyle.HeaderSeam(left, 46, 14, 0.61f);
             BuildSearch(left);
             all = LocalButton(
@@ -180,6 +190,7 @@ namespace OsuVR
                 14,
                 MenuCue.None
             );
+            StyleSecondaryButton(sort);
             filter = LocalButton(
                 left,
                 "LibraryFilter",
@@ -192,6 +203,7 @@ namespace OsuVR
                 14,
                 MenuCue.None
             );
+            StyleSecondaryButton(filter);
             sortIcon = MenuControlIcon.Beside(sort, MenuSymbol.Ascending);
             filterDot = MenuControlIcon.Create(
                 filter.transform,
@@ -215,6 +227,7 @@ namespace OsuVR
                 13,
                 MenuCue.Reset
             );
+            StyleSecondaryButton(clearFilters);
 
             var scrollRect = (RectTransform)scroll.transform;
             scrollRect.anchorMin = Vector2.zero;
@@ -254,6 +267,15 @@ namespace OsuVR
             BuildSortMenu(area);
             BuildFilterMenu(area);
             StyleDetails(info);
+            scores = new LocalScorePanel(
+                info,
+                ShowScores,
+                owner.ReviewScore,
+                difficultyScroll.transform,
+                info.Find("StatsContainer"),
+                info.Find("Divider2"),
+                owner.difficultyText.transform.parent
+            );
             StyleMods();
             StyleActions();
             var keyboardRoot = SongSelectionStyle.Rect(
@@ -333,7 +355,7 @@ namespace OsuVR
                 MenuCue.Deselect
             );
             MenuControlIcon.Create(clear.transform, MenuSymbol.Close, MainMenuStyle.Foreground);
-            LocalButton(
+            var openKeys = LocalButton(
                 left,
                 "OpenSearchKeyboard",
                 "ui_library_keys",
@@ -345,22 +367,39 @@ namespace OsuVR
                 13,
                 MenuCue.Open
             );
+            StyleSecondaryButton(openKeys);
         }
 
         private void Update()
         {
+            scores?.Update();
+            RefreshSession();
             if (pendingSearch != null && Time.unscaledTime >= searchDeadline)
                 FlushSearch();
         }
 
         private void OnDisable()
         {
+            scores?.Close();
             playlists?.Close();
             keyboard?.Close();
         }
 
+        internal void RestoreScores(GameContext.ScoreReview review) => scores?.Restore(review);
+
+        private void ShowScores()
+        {
+            FlushSearch();
+            sortMenu.gameObject.SetActive(false);
+            filterMenu.gameObject.SetActive(false);
+            keyboard?.Close();
+            scores.Open();
+        }
+
         private void ShowPlaylists(bool add)
         {
+            if (!owner.CatalogReady)
+                return;
             FlushSearch();
             sortMenu.gameObject.SetActive(false);
             filterMenu.gameObject.SetActive(false);
@@ -495,7 +534,8 @@ namespace OsuVR
 
         private void BuildFilterMenu(RectTransform left)
         {
-            filterMenu = Menu(left, "SongFilterMenu", "ui_library_filter", 406);
+            // 高度与下方列表区一致（760 - 188 - 60 = 512），完整遮住被裁开的残行。
+            filterMenu = Menu(left, "SongFilterMenu", "ui_library_filter", 512);
             BuildFilterRow(
                 0,
                 "ui_library_bpm",
@@ -538,13 +578,14 @@ namespace OsuVR
                         !owner.LibraryQuery.WithVideo
                     )
             );
+            MainMenuStyle.HorizontalRule(filterMenu, 442, MainMenuStyle.DimRule, 14);
             resetFilters = LocalButton(
                 filterMenu,
                 "ResetFilters",
                 "ui_library_clear",
                 owner.ClearLibraryFilters,
                 14,
-                356,
+                458,
                 338,
                 36,
                 14,
@@ -661,6 +702,19 @@ namespace OsuVR
                 15,
                 MenuCue.Open
             );
+            retryLibrary = LocalButton(
+                empty,
+                "RetryLibrary",
+                "ui_library_retry",
+                owner.RefreshSongList,
+                74,
+                210,
+                194,
+                42,
+                15,
+                MenuCue.Tap
+            );
+            retryLibrary.gameObject.SetActive(false);
             empty.gameObject.SetActive(false);
         }
 
@@ -684,6 +738,9 @@ namespace OsuVR
             SongSelectionStyle.Place(owner.titleText.rectTransform, 24, 16, 702, 54);
             SongSelectionStyle.ConfigureText(owner.titleText, 31);
             owner.titleText.color = MainMenuStyle.Foreground;
+            var hover = SongSelectionStyle.Rect(info, "TitleHover", 24, 16, 702, 54);
+            SongSelectionStyle.Fill(hover, Color.clear, true);
+            hover.gameObject.AddComponent<SongTitleScroll>().Bind(owner.titleText);
             SongSelectionStyle.Place(owner.artistText.rectTransform, 24, 71, 386, 38);
             SongSelectionStyle.ConfigureText(owner.artistText, 20);
             owner.artistText.color = MainMenuStyle.Muted;
@@ -699,6 +756,7 @@ namespace OsuVR
                 14,
                 MenuCue.Open
             );
+            StyleSecondaryButton(addToPlaylist);
             selectedFavorite = LocalButton(
                 info,
                 "SelectedSongFavorite",
@@ -711,6 +769,7 @@ namespace OsuVR
                 14,
                 MenuCue.None
             );
+            StyleSecondaryButton(selectedFavorite);
             favoriteIcon = MenuControlIcon.Beside(selectedFavorite, MenuSymbol.Favorite, true);
             var stats = (RectTransform)info.Find("StatsContainer");
             SongSelectionStyle.Place(stats, 24, 156, 702, 80);
@@ -751,9 +810,9 @@ namespace OsuVR
                     value.font = MainMenuStyle.DisplayFont;
             }
             PlaceDivider(info.Find("Divider1"), 146, joint: 0.57f);
-            PlaceDivider(info.Find("Divider2"), 248, 0.54f);
+            PlaceDivider(info.Find("Divider2"), 326, 0.54f);
             var selector = (RectTransform)owner.difficultyText.transform.parent;
-            SongSelectionStyle.Place(selector, 24, 258, 702, 36);
+            SongSelectionStyle.Place(selector, 24, 334, 702, 36);
             SongSelectionStyle.Fill(selector, Color.clear);
             SongSelectionStyle.Place(owner.difficultyText.rectTransform, 174, 0, 528, 36);
             SongSelectionStyle.ConfigureText(
@@ -769,9 +828,9 @@ namespace OsuVR
                 (RectTransform)owner.difficultyDropdownContainer,
                 "Difficulty",
                 24,
-                306,
+                378,
                 702,
-                270,
+                202,
                 new Vector2(334, 44)
             );
             owner.difficultyDropdownContainer = difficultyScroll.content;
@@ -934,6 +993,14 @@ namespace OsuVR
                 );
                 text.color = MainMenuStyle.Foreground;
             }
+            // 与右侧 Mod 提示共用一行，满一分钟才显示，避免刚进选歌就出现零分钟。
+            session = SongSelectionStyle.Label(panel, "SessionLength", font, 14);
+            session.color = MainMenuStyle.Muted;
+            var rectSession = session.rectTransform;
+            rectSession.anchorMin = rectSession.anchorMax = new Vector2(0, .5f);
+            rectSession.pivot = Vector2.zero;
+            rectSession.anchoredPosition = new Vector2(24, 50);
+            rectSession.sizeDelta = new Vector2(286, 30);
             playLabel = owner.playButton.GetComponentInChildren<TextMeshProUGUI>();
             RefreshPlayAction();
             if (owner.modStatusText != null)
@@ -945,6 +1012,25 @@ namespace OsuVR
                 );
                 owner.modStatusText.color = MainMenuStyle.Cyan;
             }
+        }
+
+        private void RefreshSession()
+        {
+            if (session == null || GameContext.Instance == null)
+                return;
+            int minutes = (int)(GameContext.Instance.SessionSeconds / 60);
+            if (minutes == shownMinutes)
+                return;
+            shownMinutes = minutes;
+            session.text =
+                minutes == 0 ? ""
+                : minutes < 60
+                    ? string.Format(LocalizationManager.GetText("ui_session_minutes"), minutes)
+                : string.Format(
+                    LocalizationManager.GetText("ui_session_hours"),
+                    minutes / 60,
+                    minutes % 60
+                );
         }
 
         internal void RefreshPlayAction()
@@ -1072,6 +1158,13 @@ namespace OsuVR
 
         private void LateUpdate()
         {
+            // 长曲库不要让滑块缩到射线无法命中的尺寸，保留整条轨道和原有方向。
+            if (libraryScrollbar != null && libraryScrollbar.gameObject.activeInHierarchy)
+            {
+                float height = ((RectTransform)libraryScrollbar.handleRect.parent).rect.height;
+                if (height > 36f && libraryScrollbar.size * height < 36f)
+                    libraryScrollbar.size = 36f / height;
+            }
             if (
                 pendingDifficulty == null
                 || difficultyScroll == null
@@ -1098,9 +1191,16 @@ namespace OsuVR
             visibleCount = visible;
             totalCount = total;
             RefreshQueryControls();
-            // Permanent 模式下 ScrollRect 会重新启用已绑定的滚动条。
-            libraryScroll.verticalScrollbar = visible > 0 ? libraryScrollbar : null;
-            libraryScrollbar.gameObject.SetActive(visible > 0);
+            // 0 条时立即隐藏；非 0 条的溢出显隐由 AddScrollbar 的原生 AutoHide 管理。
+            if (visible == 0)
+            {
+                libraryScroll.verticalScrollbar = null;
+                libraryScrollbar.gameObject.SetActive(false);
+            }
+            else
+            {
+                libraryScroll.verticalScrollbar = libraryScrollbar;
+            }
             RefreshDifficultyVisibility();
         }
 
@@ -1112,11 +1212,34 @@ namespace OsuVR
                 visibleCount > 0 && (keyboard == null || !keyboard.gameObject.activeSelf);
             if (!visible)
                 difficultyScroll.StopMovement();
-            difficultyScroll.gameObject.SetActive(visible);
+            scores?.SetVisible(visible);
+        }
+
+        internal void SetLibraryStatus(string caption, bool failed = false)
+        {
+            if (empty == null || (loadingCaption == caption && loadFailed == failed))
+                return;
+            bool changed = (loadingCaption == null) != (caption == null) || loadFailed != failed;
+            loadFailed = failed;
+            loadingCaption = caption;
+            if (changed)
+                RefreshQueryControls();
+            else if (caption != null)
+                emptyMessage.text = caption;
         }
 
         private void RefreshEmptyState()
         {
+            if (loadingCaption != null)
+            {
+                empty.gameObject.SetActive(true);
+                clearEmptyFilters.gameObject.SetActive(false);
+                importEmptyLibrary.gameObject.SetActive(false);
+                retryLibrary.gameObject.SetActive(loadFailed);
+                emptyMessage.text = loadingCaption;
+                return;
+            }
+            retryLibrary.gameObject.SetActive(false);
             empty.gameObject.SetActive(visibleCount == 0);
             clearEmptyFilters.gameObject.SetActive(!owner.InPlaylist && totalCount > 0);
             importEmptyLibrary.gameObject.SetActive(!owner.InPlaylist && totalCount == 0);
@@ -1140,6 +1263,7 @@ namespace OsuVR
         public void RefreshSelected(BeatmapMetadata map)
         {
             playlists?.RefreshSelection();
+            scores?.Select(map);
             addToPlaylist.gameObject.SetActive(!owner.InPlaylist);
             addToPlaylist.interactable = map != null;
             owner.artistText.rectTransform.SetSizeWithCurrentAnchors(
@@ -1167,7 +1291,7 @@ namespace OsuVR
                 : MainMenuStyle.Muted;
             MainMenuStyle.StyleButton(
                 selectedFavorite,
-                favorite ? MainMenuStyle.RoseSurface : MainMenuStyle.Control,
+                favorite ? MainMenuStyle.RoseSurface : SecondarySurface,
                 favorite ? MainMenuStyle.Rose : (Color?)null
             );
             if (map == null)
@@ -1247,8 +1371,18 @@ namespace OsuVR
             foreach (var entry in labels)
                 if (entry.Key != null)
                     entry.Key.text = LocalizationManager.GetText(entry.Value);
+            shownMinutes = -1;
+            RefreshSession();
             keyboard?.RefreshLanguage();
             playlists?.RefreshLanguage();
+            // 扫描期间没有选中曲目，语言切换也要同步刷新详情区的提示。
+            if (loadingCaption != null)
+            {
+                metadata.text = LocalizationManager.GetText("ui_library_pick_hint");
+                if (loadFailed)
+                    loadingCaption = LocalizationManager.GetText("ui_library_read_failed");
+            }
+            scores?.Refresh();
             RefreshQueryControls();
             if (owner != null && owner.openModButton != null)
                 owner.openModButton.GetComponentInChildren<TextMeshProUGUI>().color =
@@ -1259,6 +1393,7 @@ namespace OsuVR
         {
             if (count == null)
                 return;
+            openPlaylists.interactable = owner.CatalogReady;
             libraryHeader.gameObject.SetActive(!owner.InPlaylist);
             RefreshPlayAction();
             playlists.RefreshSelection();
@@ -1275,13 +1410,15 @@ namespace OsuVR
                 visibleCount,
                 totalCount
             );
+            if (loadingCaption != null)
+                count.text = "";
             keyboard?.SetResultCount(pendingSearch == null ? count.text : null);
             clearFilters.gameObject.SetActive(visibleCount > 0 && query.HasFilters);
             resetFilters.gameObject.SetActive(totalCount > 0);
             RefreshEmptyState();
-            randomSong.interactable = visibleCount > 0;
+            randomSong.interactable = visibleCount > 0 && loadingCaption == null;
             randomSong.GetComponentInChildren<TextMeshProUGUI>().color =
-                visibleCount > 0 ? MainMenuStyle.Cyan : MainMenuStyle.Muted;
+                visibleCount > 0 ? MainMenuStyle.Foreground : MainMenuStyle.Muted;
             MainMenuStyle.StyleTab(all, !query.FavoritesOnly && !query.RecentOnly);
             MainMenuStyle.StyleTab(favorites, query.FavoritesOnly);
             MainMenuStyle.StyleTab(recent, query.RecentOnly);
@@ -1358,6 +1495,25 @@ namespace OsuVR
             if (localized != null)
                 localized.localizationKey = key;
             text.text = LocalizationManager.GetText(key);
+        }
+
+        // 外围次操作改为低饱和深紫底衬配底部细线，保留整块热区并让位给主操作和青色导航。
+        internal static void StyleSecondaryButton(Button button)
+        {
+            if (button == null)
+                return;
+            MainMenuStyle.StyleButton(button, SecondarySurface);
+            var rect = (RectTransform)button.transform;
+            if (rect.Find("SecondaryRule") != null)
+                return;
+            var rule = MainMenuStyle.HorizontalRule(
+                rect,
+                rect.sizeDelta.y - MainMenuStyle.LineThickness,
+                MainMenuStyle.DimRule,
+                8f,
+                end: 0.92f
+            );
+            rule.name = "SecondaryRule";
         }
 
         private static string SortKey(SongSortMode mode) =>

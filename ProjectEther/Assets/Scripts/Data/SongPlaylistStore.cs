@@ -204,6 +204,16 @@ namespace OsuVR
             return lists[index].maps.Exists(previous => Paths.Equals(previous, key));
         }
 
+        // 打开歌单浏览器时按当前曲库索引匹配一次。滚动复用行时不用逐个检查磁盘文件。
+        internal Dictionary<string, float> Lengths(IReadOnlyList<BeatmapSet> catalog)
+        {
+            var lengths = new Dictionary<string, float>(Paths);
+            foreach (var set in catalog)
+            foreach (var map in set.Difficulties)
+                lengths[Key(map.OsuFilePath)] = map.Length;
+            return lengths;
+        }
+
         // 歌单按难度展开。失效的条目仍占原位置，只允许编辑，不替换成同曲别的难度。
         internal List<BeatmapSet> Rows(int index, IReadOnlyList<BeatmapSet> catalog)
         {

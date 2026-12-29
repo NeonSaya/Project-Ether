@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Threading;
 using UnityEngine;
 using UnityEngine.Scripting;
 
@@ -76,6 +77,14 @@ namespace OsuVR
                 Storyboard.MediaAssetScanner.HasVideoFile(FolderPath, map.VideoFilename)
             );
 
+        internal void CacheMedia(bool? storyboard, bool? video)
+        {
+            if (storyboard.HasValue)
+                hasStoryboard = storyboard;
+            if (video.HasValue)
+                hasVideo = video;
+        }
+
         public BeatmapMetadata GetDefaultDifficulty()
         {
             if (Difficulties.Count == 0)
@@ -123,7 +132,7 @@ namespace OsuVR
         }
 
         private const int IndexCacheVersion = 6; // 同时识别 Background 和 0，缓存仍只保存声明。
-        private static string IndexCachePath =>
+        internal static string IndexCachePath =>
             Path.Combine(Application.persistentDataPath, "song_index.json");
 
         private enum Section
@@ -156,38 +165,48 @@ namespace OsuVR
 
         public static List<BeatmapMetadata> ScanSongFolder()
         {
-            return ScanAllWithCache();
+            return ScanAllWithCache(BeatmapImporter.SongsDirectory, IndexCachePath, null, default);
         }
 
         /// <summary>
         /// 全库扫描（带缓存）：只有新增/变更的 .osu 才重新解析，
         /// 命中缓存的复用元数据，删除的文件自动从缓存剔除。
         /// </summary>
-        private static List<BeatmapMetadata> ScanAllWithCache()
+        private static List<BeatmapMetadata> ScanAllWithCache(
+            string rootPath,
+            string indexPath,
+            LibraryProgress progress,
+            CancellationToken token
+        )
         {
             var result = new List<BeatmapMetadata>();
-            string rootPath = BeatmapImporter.SongsDirectory;
+            token.ThrowIfCancellationRequested();
 
             if (!Directory.Exists(rootPath))
                 return result;
 
-            var cache = LoadIndexCache();
-            var cacheMap = new Dictionary<string, SongIndexEntry>();
+            var cache = LoadIndexCache(indexPath);
+            var cacheMap = new Dictionary<string, SongIndexEntry>(cache.entries.Count);
             foreach (var e in cache.entries)
             {
                 if (e != null && !string.IsNullOrEmpty(e.path))
                     cacheMap[e.path] = e;
             }
 
-            var newEntries = new List<SongIndexEntry>();
+            var newEntries = new List<SongIndexEntry>(cache.entries.Count);
             bool dirty = false;
 
             string[] songDirs = Directory.GetDirectories(rootPath);
+            progress?.Begin("ui_library_indexing", songDirs.Length);
             foreach (var dir in songDirs)
             {
-                foreach (var osuFile in MapFiles(dir))
+                token.ThrowIfCancellationRequested();
+                // 直接复用目录枚举返回的时间戳和大小。索引路径保持原来的分隔符。
+                foreach (var fi in new DirectoryInfo(dir).EnumerateFiles())
                 {
-                    var fi = new FileInfo(osuFile);
+                    if (!fi.Name.EndsWith(".osu", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    string osuFile = Path.Combine(dir, fi.Name);
 
                     bool hit =
                         cacheMap.TryGetValue(osuFile, out SongIndexEntry entry)
@@ -196,7 +215,8 @@ namespace OsuVR
 
                     if (!hit)
                     {
-                        var metadata = ParseHeader(osuFile);
+                        token.ThrowIfCancellationRequested();
+                        var metadata = ReadHeader(osuFile, token);
                         entry = new SongIndexEntry
                         {
                             path = osuFile,
@@ -217,25 +237,27 @@ namespace OsuVR
                     entry.meta.OsuFilePath = osuFile;
                     result.Add(entry.meta);
                 }
+                progress?.Advance();
             }
 
             // 文件被删除（newEntries 变少）或有新增/变更时，回写缓存
             if (dirty || newEntries.Count != cache.entries.Count)
             {
                 cache.entries = newEntries;
-                SaveIndexCache(cache);
+                token.ThrowIfCancellationRequested();
+                SaveIndexCache(cache, indexPath);
             }
 
             return result;
         }
 
-        private static SongIndexCache LoadIndexCache()
+        private static SongIndexCache LoadIndexCache(string indexPath)
         {
             try
             {
-                if (File.Exists(IndexCachePath))
+                if (File.Exists(indexPath))
                 {
-                    string json = File.ReadAllText(IndexCachePath);
+                    string json = File.ReadAllText(indexPath);
                     var cache = JsonUtility.FromJson<SongIndexCache>(json);
                     if (
                         cache != null
@@ -252,11 +274,28 @@ namespace OsuVR
             return new SongIndexCache { version = IndexCacheVersion };
         }
 
-        private static void SaveIndexCache(SongIndexCache cache)
+        private static void SaveIndexCache(SongIndexCache cache, string indexPath)
         {
             try
             {
-                File.WriteAllText(IndexCachePath, JsonUtility.ToJson(cache));
+                // 完整序列化后才发布，避免中途退出截断上一版缓存。
+                string temporary = indexPath + ".tmp";
+                File.WriteAllText(temporary, JsonUtility.ToJson(cache));
+                if (!File.Exists(indexPath))
+                {
+                    File.Move(temporary, indexPath);
+                    return;
+                }
+                try
+                {
+                    File.Replace(temporary, indexPath, null);
+                }
+                catch (PlatformNotSupportedException)
+                {
+                    // 部分存储后端没有原子替换。只复制已写完的可重建索引，不预删旧文件。
+                    File.Copy(temporary, indexPath, true);
+                    File.Delete(temporary);
+                }
             }
             catch (Exception e)
             {
@@ -264,14 +303,24 @@ namespace OsuVR
             }
         }
 
-        public static List<BeatmapSet> ScanSongFolderGrouped()
+        public static List<BeatmapSet> ScanSongFolderGrouped() =>
+            ScanGrouped(BeatmapImporter.SongsDirectory, IndexCachePath, null, default);
+
+        internal static List<BeatmapSet> ScanGrouped(
+            string rootPath,
+            string indexPath,
+            LibraryProgress progress,
+            CancellationToken token
+        )
         {
             List<BeatmapSet> sets = new List<BeatmapSet>();
             var setMap = new Dictionary<string, BeatmapSet>();
 
-            var metas = ScanAllWithCache();
+            var metas = ScanAllWithCache(rootPath, indexPath, progress, token);
+            progress?.Begin("ui_library_grouping", metas.Count);
             foreach (var meta in metas)
             {
+                token.ThrowIfCancellationRequested();
                 if (!setMap.TryGetValue(meta.FolderPath, out BeatmapSet set))
                 {
                     set = new BeatmapSet { FolderPath = meta.FolderPath };
@@ -293,6 +342,7 @@ namespace OsuVR
                         meta.FolderPath,
                         meta.BackgroundFilename
                     );
+                progress?.Advance();
             }
 
             foreach (var set in sets)
@@ -302,7 +352,10 @@ namespace OsuVR
             return sets;
         }
 
-        private static BeatmapMetadata ParseHeader(string filePath)
+        private static BeatmapMetadata ParseHeader(string filePath) =>
+            ReadHeader(filePath, default);
+
+        private static BeatmapMetadata ReadHeader(string filePath, CancellationToken token)
         {
             BeatmapMetadata meta = new BeatmapMetadata();
             Section section = Section.None;
@@ -322,6 +375,7 @@ namespace OsuVR
             {
                 foreach (var rawLine in File.ReadLines(filePath))
                 {
+                    token.ThrowIfCancellationRequested();
                     string line = rawLine.Trim();
                     if (string.IsNullOrEmpty(line) || line.StartsWith("//"))
                         continue;
@@ -384,7 +438,7 @@ namespace OsuVR
                 meta.Length = (float)lastHitObjectTime;
                 return FinalizeMetadata(meta, hasExplicitAR, redLines, lastHitObjectTime);
             }
-            catch (Exception e)
+            catch (Exception e) when (!(e is OperationCanceledException))
             {
                 // 坏谱不再静默丢失：记录文件名与原因，便于排查库中问题谱面
                 Debug.LogWarning(

@@ -75,6 +75,10 @@ namespace OsuVR
         private MeshCollider meshCollider;
         private GameObject followBall;
         private Renderer followBallRenderer; // 缓存球体渲染器
+        private GameObject followBallRing;
+        private Renderer followBallRingRenderer;
+        private bool hasAppliedRingColor;
+        private Color lastAppliedRingColor;
         private Mesh combinedMesh;
         private Mesh generatedBorderMesh;
         private Material generatedBodyMaterial;
@@ -598,6 +602,7 @@ namespace OsuVR
                 headInstance.SetActive(false);
             if (followBall)
                 followBall.SetActive(false);
+            ResetFollowBallRing();
 
             // 5. 清理 Mesh
             if (combinedMesh != null)
@@ -991,10 +996,21 @@ namespace OsuVR
                             // 根据 Tick 时间计算在路径上的位置
                             Vector3 tickPos = GetPositionAtTime(nested.Time);
                             tickObj.transform.localPosition = tickPos;
+                            var tickFilter = tickObj.GetComponent<MeshFilter>();
+                            if (tickFilter != null)
+                                tickFilter.sharedMesh = HitObjectFactory.GetSliderTickMesh();
                             var tickRenderer = tickObj.GetComponent<Renderer>();
-                            // 只重置本次借出的 Tick，避免将上一轮淡出的 alpha 缓存为新基色。
-                            tickRenderer.SetPropertyBlock(null);
-                            tickRenderer.material.renderQueue = this.cachedBaseQueue + 3;
+                            if (tickRenderer != null)
+                            {
+                                // 只重置本次借出的 Tick，避免将上一轮淡出的 alpha 缓存为新基色。
+                                tickRenderer.SetPropertyBlock(null);
+                                tickRenderer.enabled = true;
+                                var tickMat = HitObjectFactory.GetTickMaterial(
+                                    this.cachedBaseQueue + 3
+                                );
+                                if (tickMat != null)
+                                    tickRenderer.sharedMaterial = tickMat;
+                            }
 
                             tickVisuals.Add(
                                 new TickVisualInfo { data = nested, gameObject = tickObj }
@@ -1223,6 +1239,22 @@ namespace OsuVR
                         if (ballMat != null)
                             ballMat.renderQueue = this.cachedBaseQueue + 7;
                     }
+                    followBallRing = HitObjectFactory.EnsureFollowBallRing(followBall);
+                    if (followBallRing != null)
+                    {
+                        followBallRingRenderer = followBallRing.GetComponent<Renderer>();
+                        if (followBallRingRenderer != null)
+                        {
+                            Material ringMat = HitObjectFactory.GetFollowRingMaterial(
+                                this.cachedBaseQueue + 7
+                            );
+                            if (ringMat != null)
+                                followBallRingRenderer.sharedMaterial = ringMat;
+                            followBallRingRenderer.SetPropertyBlock(null);
+                        }
+                        hasAppliedRingColor = false;
+                        followBallRing.SetActive(false);
+                    }
                     ballCollider = followBall.GetComponent<SphereCollider>();
                     if (ballCollider == null)
                         ballCollider = followBall.AddComponent<SphereCollider>();
@@ -1267,6 +1299,9 @@ namespace OsuVR
                 if (followBall.activeSelf)
                     followBall.SetActive(false);
             }
+
+            // 球位置或显隐变化后同帧刷新外环，避免与 RayController 执行顺序错位。
+            UpdateFollowBallRing();
         }
 
         /// <summary>
@@ -1315,6 +1350,7 @@ namespace OsuVR
         {
             isFadingOut = true;
             fadeOutStartTime = Time.time;
+            UpdateFollowBallRing();
 
             // 隐藏折返标记
             if (headReversePS)
@@ -1399,6 +1435,8 @@ namespace OsuVR
                 _propBlock.SetColor(ColorPropertyId, ballColor);
                 followBallRenderer.SetPropertyBlock(_propBlock);
             }
+
+            UpdateFollowBallRing();
         }
 
         void Update()
@@ -1489,25 +1527,18 @@ namespace OsuVR
             if (followBall == null || !headHit)
                 return;
 
-            float allowedRadius = (sliderWidth * 0.5f) * followRadiusMultiplier;
+            float allowedRadius = GetFollowAllowedRadius();
+            Vector3 ballPos = followBall.transform.position;
             float dt = Time.deltaTime;
             bool anyHandEffective = false;
 
             // 处理左手
-            if (isLeftHandTracking)
+            if (IsHandInFollowRadius(false, ballPos, allowedRadius, out _))
             {
-                float dist = Vector3.Distance(leftHandPos, followBall.transform.position);
-                if (dist <= allowedRadius)
-                {
-                    leftHandGraceTimer = GRACE_PERIOD_SECONDS;
-                    anyHandEffective = true;
-                    effectiveTrackingHandMask |= 1;
-                    RayHitFeedback.NotifyTracking(false);
-                }
-                else
-                {
-                    leftHandGraceTimer -= dt;
-                }
+                leftHandGraceTimer = GRACE_PERIOD_SECONDS;
+                anyHandEffective = true;
+                effectiveTrackingHandMask |= 1;
+                RayHitFeedback.NotifyTracking(false);
             }
             else
             {
@@ -1515,20 +1546,12 @@ namespace OsuVR
             }
 
             // 处理右手
-            if (isRightHandTracking)
+            if (IsHandInFollowRadius(true, ballPos, allowedRadius, out _))
             {
-                float dist = Vector3.Distance(rightHandPos, followBall.transform.position);
-                if (dist <= allowedRadius)
-                {
-                    rightHandGraceTimer = GRACE_PERIOD_SECONDS;
-                    anyHandEffective = true;
-                    effectiveTrackingHandMask |= 2;
-                    RayHitFeedback.NotifyTracking(true);
-                }
-                else
-                {
-                    rightHandGraceTimer -= dt;
-                }
+                rightHandGraceTimer = GRACE_PERIOD_SECONDS;
+                anyHandEffective = true;
+                effectiveTrackingHandMask |= 2;
+                RayHitFeedback.NotifyTracking(true);
             }
             else
             {
@@ -1555,21 +1578,6 @@ namespace OsuVR
                 RayHitFeedback.NotifyHit(true, transform);
         }
 
-        /// <summary>
-        /// 检查手是否在有效跟踪状态（考虑容错期）
-        /// </summary>
-        private bool IsHandEffectivelyTracking(bool isRightHand)
-        {
-            if (isRightHand)
-            {
-                return isRightHandTracking || rightHandGraceTimer > 0;
-            }
-            else
-            {
-                return isLeftHandTracking || leftHandGraceTimer > 0;
-            }
-        }
-
         public void OnRayExit(bool isRightHand)
         {
             // 只重置对应手柄的状态
@@ -1577,6 +1585,7 @@ namespace OsuVR
                 isRightHandTracking = false;
             else
                 isLeftHandTracking = false;
+            UpdateFollowBallRing();
         }
 
         void OnDestroy()
@@ -1614,6 +1623,9 @@ namespace OsuVR
             {
                 TryHitHead(isRightHand, hitPosition);
             }
+
+            // 无论进入还是已持有手移出有效半径，均在本帧立即同步外环。
+            UpdateFollowBallRing();
         }
 
         // 必须由池在父对象 SetActive(false) 之前调用，也可在已停用后显式回收。
@@ -1629,6 +1641,7 @@ namespace OsuVR
             isRightHandTracking = false;
             // 保留暂停前的容错余量和得分，恢复后由新射线重新建立跟踪。
             StopTrackingAudio();
+            UpdateFollowBallRing();
         }
 
         void StopTrackingAudio()
@@ -1645,6 +1658,8 @@ namespace OsuVR
             pulseCoroutine = null;
             if (followBall != null)
                 followBall.transform.localScale = Vector3.one * baseBallScale;
+            if (followBallRing != null)
+                followBallRing.SetActive(false);
             // 此时父级可能正在激活/停用：禁止 SetParent 或释放任何子对象池。
             // 外部禁用保留资源，下一次 Initialize/显式回池清理；销毁走 OnDestroy。
         }
@@ -1710,6 +1725,7 @@ namespace OsuVR
                     followBall.transform.localPosition = GetPositionAtTime(hitTimeMs);
                     followBall.SetActive(true);
                     PulseFollowBall();
+                    UpdateFollowBallRing();
                 }
                 // Head 使用节点索引 0 的音效
                 if (AudioManager.Instance != null)
@@ -1846,41 +1862,24 @@ namespace OsuVR
                 // 出场前的节点沿用下方漏击计数，不触发追踪与尾判容错。
                 if (nestedObject.Time >= earliestNodeTime && followBall != null)
                 {
-                    float allowedRadius = (sliderWidth * 0.5f) * followRadiusMultiplier;
+                    float allowedRadius = GetFollowAllowedRadius();
+                    Vector3 ballPos = followBall.transform.position;
                     float minDist = float.MaxValue;
 
-                    // 检查左手（考虑容错期）
-                    bool leftEffective = IsHandEffectivelyTracking(false);
-                    if (leftEffective && isLeftHandTracking)
+                    // 普通跟随需原始跟踪且距离 <= allowedRadius，与追踪反馈和外环共用判断。
+                    if (IsHandInFollowRadius(false, ballPos, allowedRadius, out float leftDist))
                     {
-                        minDist = Mathf.Min(
-                            minDist,
-                            Vector3.Distance(leftHandPos, followBall.transform.position)
-                        );
-                        if (
-                            Vector3.Distance(leftHandPos, followBall.transform.position)
-                            <= allowedRadius
-                        )
-                            hitHandMask |= 1;
+                        minDist = Mathf.Min(minDist, leftDist);
+                        hitHandMask |= 1;
                     }
 
-                    // 检查右手（考虑容错期）
-                    bool rightEffective = IsHandEffectivelyTracking(true);
-                    if (rightEffective && isRightHandTracking)
+                    if (IsHandInFollowRadius(true, ballPos, allowedRadius, out float rightDist))
                     {
-                        minDist = Mathf.Min(
-                            minDist,
-                            Vector3.Distance(rightHandPos, followBall.transform.position)
-                        );
-                        if (
-                            Vector3.Distance(rightHandPos, followBall.transform.position)
-                            <= allowedRadius
-                        )
-                            hitHandMask |= 2;
+                        minDist = Mathf.Min(minDist, rightDist);
+                        hitHandMask |= 2;
                     }
 
-                    // 只要任意手在容错期内且距离有效，就算hit
-                    if ((leftEffective || rightEffective) && minDist <= allowedRadius)
+                    if (hitHandMask != 0 && minDist <= allowedRadius)
                     {
                         hit = true;
                     }
@@ -2138,6 +2137,9 @@ namespace OsuVR
         /// </summary>
         private void UpdateVisuals()
         {
+            // 零 Tick 短滑条也要同步跟随球外环，避免在下面的空列表分支提前返回。
+            UpdateFollowBallRing();
+
             if (tickVisuals == null || tickVisuals.Count == 0)
                 return;
 
@@ -2189,6 +2191,100 @@ namespace OsuVR
             _propBlock.SetColor(ColorPropertyId, targetColor);
 
             followBallRenderer.SetPropertyBlock(_propBlock);
+        }
+
+        private float GetFollowAllowedRadius()
+        {
+            return (sliderWidth * 0.5f) * followRadiusMultiplier;
+        }
+
+        /// <summary>
+        /// 逐手检查原始跟踪与跟随判定半径（<= allowedRadius），不含宽限期续命。
+        /// 供追踪反馈、普通跟随判定与外圆环显隐共用同一距离公式与边界。
+        /// </summary>
+        private bool IsHandInFollowRadius(
+            bool isRightHand,
+            Vector3 ballPos,
+            float allowedRadius,
+            out float distance
+        )
+        {
+            bool isRawTracking = isRightHand ? isRightHandTracking : isLeftHandTracking;
+            if (!isRawTracking)
+            {
+                distance = float.MaxValue;
+                return false;
+            }
+
+            Vector3 handPos = isRightHand ? rightHandPos : leftHandPos;
+            distance = Vector3.Distance(handPos, ballPos);
+            return distance <= allowedRadius;
+        }
+
+        private bool IsAnyHandInFollowRadius()
+        {
+            if (followBall == null || (!isLeftHandTracking && !isRightHandTracking))
+                return false;
+            float allowedRadius = GetFollowAllowedRadius();
+            Vector3 ballPos = followBall.transform.position;
+            return IsHandInFollowRadius(false, ballPos, allowedRadius, out _)
+                || IsHandInFollowRadius(true, ballPos, allowedRadius, out _);
+        }
+
+        private bool ShouldShowFollowBallRing()
+        {
+            if (
+                !isActive
+                || finished
+                || isFadingOut
+                || currentAlpha <= 0f
+                || followBall == null
+                || !followBall.activeSelf
+                || !headHit
+            )
+                return false;
+            if (gameManager != null && gameManager.IsPaused)
+                return false;
+            return IsAnyHandInFollowRadius();
+        }
+
+        private void ResetFollowBallRing()
+        {
+            hasAppliedRingColor = false;
+            if (followBallRingRenderer != null)
+                followBallRingRenderer.SetPropertyBlock(null);
+            if (followBallRing != null)
+                followBallRing.SetActive(false);
+        }
+
+        private void UpdateFollowBallRing()
+        {
+            if (followBallRing == null)
+                return;
+
+            bool visible = ShouldShowFollowBallRing();
+            if (followBallRing.activeSelf != visible)
+                followBallRing.SetActive(visible);
+
+            if (!visible || followBallRingRenderer == null)
+                return;
+
+            // 轻微抬升同色 RGB 亮度触发克制 Bloom，Alpha 不随增益放大。
+            Color ringColor = currentComboColor * HitObjectFactory.FollowBallRingHdrGain;
+            ringColor.a = currentComboColor.a * currentAlpha;
+            if (hasAppliedRingColor && lastAppliedRingColor == ringColor)
+                return;
+
+            if (_propBlock == null)
+                _propBlock = new MaterialPropertyBlock();
+
+            // 该 Renderer 的 MPB 仅由本方法维护，直接 Clear+Set 省去回读并避免同帧重复写入。
+            _propBlock.Clear();
+            _propBlock.SetColor(ColorPropertyId, ringColor);
+            _propBlock.SetColor(PropBaseColor, ringColor);
+            followBallRingRenderer.SetPropertyBlock(_propBlock);
+            lastAppliedRingColor = ringColor;
+            hasAppliedRingColor = true;
         }
 
         private void PulseFollowBall()
@@ -2363,14 +2459,23 @@ namespace OsuVR
             pulseCoroutine = null;
             GameObject oldHead = headInstance;
             GameObject oldBall = followBall;
+            GameObject oldBallRing = followBallRing;
+            Renderer oldBallRingRenderer = followBallRingRenderer;
             NotePoolManager oldHeadPool = headPoolOwner;
             NotePoolManager oldBallPool = followBallPoolOwner;
             headInstance = null;
             followBall = null;
+            followBallRing = null;
+            followBallRingRenderer = null;
             headPoolOwner = null;
             followBallPoolOwner = null;
             followBallRenderer = null;
             ballCollider = null;
+            hasAppliedRingColor = false;
+            if (oldBallRingRenderer != null)
+                oldBallRingRenderer.SetPropertyBlock(null);
+            if (oldBallRing != null)
+                oldBallRing.SetActive(false);
 
             // Renderer.material 不会保留可自动恢复的原材质，释放副本前显式还原。
             foreach (var entry in originalMaterials)

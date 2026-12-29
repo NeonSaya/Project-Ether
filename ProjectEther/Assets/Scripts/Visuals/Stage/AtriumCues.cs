@@ -46,6 +46,10 @@ namespace OsuVR
         private readonly float[] samples = new float[512];
         private float sampleTime;
         private float rankTime = -1;
+        private bool departing,
+            carried;
+        private float entered;
+        private StageTones carry;
 
         internal void Enter(Scene previous, Scene scene)
         {
@@ -61,6 +65,69 @@ namespace OsuVR
             Energy = sampleTime = 0f;
             rankTime = -1f;
             System.Array.Clear(Bands, 0, Bands.Length);
+            departing = false;
+            // 只有刚结束的演出进入正式结算才保留余色，历史回看一律不用。
+            var context = GameContext.Instance;
+            if (
+                !carried
+                || Current != Page.Result
+                || context == null
+                || context.Review != null
+                || context.LastResult == null
+            )
+                carry = default;
+            carried = false;
+            entered = Time.unscaledTime;
+        }
+
+        // 曲库确认开演并已开始转场后调用。
+        internal void Depart()
+        {
+            var transition = VRSceneTransitionManager.Instance;
+            departing = Current == Page.Library && transition != null && transition.IsTransitioning;
+        }
+
+        // 跟随原有黑幕；转场失败或结束即复原。
+        internal float Departure
+        {
+            get
+            {
+                if (!departing)
+                    return 0f;
+                var transition = VRSceneTransitionManager.Instance;
+                if (transition == null || !transition.IsTransitioning)
+                {
+                    departing = false;
+                    return 0f;
+                }
+                return transition.Curtain;
+            }
+        }
+
+        internal void Carry(StageTones tones)
+        {
+            carry = tones;
+            carried = tones.Active;
+        }
+
+        internal Color CarryColor(int side) => carry.Side(side);
+
+        // 评级揭晓后按大厅换色的节奏交回；未能揭晓时也会自行退去。
+        internal float Afterglow
+        {
+            get
+            {
+                if (!carry.Active || carried || Current != Page.Result)
+                    return 0f;
+                float now = Time.unscaledTime;
+                float held = 1f - Mathf.SmoothStep(0f, 1f, (now - entered - 2.4f) / .6f);
+                if (rankTime >= 0f)
+                    held = Mathf.Min(held, Mathf.Exp(-4.6f * (now - rankTime)));
+                if (held > .01f)
+                    return held;
+                carry = default;
+                return 0f;
+            }
         }
 
         internal void ShowControllers(bool open)

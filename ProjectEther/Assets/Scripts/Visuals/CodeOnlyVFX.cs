@@ -47,6 +47,12 @@ namespace OsuVR
         private ObjectPool<ParticleSystem> pool;
         private Mesh cubeMesh;
         private Material particleMat;
+        private ParticleSystem.MinMaxCurve lateShrinkSize;
+
+        // Activity 由 InverseLerp(2, 8, 每秒物件数) 归一化，2/3 正好对应 6 个物件每谱秒。
+        private const float DenseActivityThreshold = 2f / 3f;
+        private int lastDensityRevision = int.MinValue;
+        private float lastDensityAnimTime = -1f;
 
         void Awake()
         {
@@ -97,6 +103,8 @@ namespace OsuVR
 
         void PrepareResources()
         {
+            lateShrinkSize = new ParticleSystem.MinMaxCurve(1f, BuildLateShrinkCurve());
+
             // 1. 网格（Mesh）
             GameObject tempCube = GameObject.CreatePrimitive(PrimitiveType.Cube);
             cubeMesh = tempCube.GetComponent<MeshFilter>().sharedMesh;
@@ -252,10 +260,74 @@ namespace OsuVR
                 main.startSize = new ParticleSystem.MinMaxCurve(cubeSize * 1.0f, cubeSize * 1.6f);
             }
 
+            // 手动 Emit 的残渣从高密段回池后，关闭尺寸模块会让网格沿用旧尺寸，
+            // 甚至把毫米级方块放大到覆盖双眼。残渣始终开启模块，普通段用 1 倍。
+            var sizeOverLife = ps.sizeOverLifetime;
+            sizeOverLife.size = isDebris ? 1f : lateShrinkSize;
+            sizeOverLife.enabled = isDebris;
+
             var em = ps.emission;
             em.enabled = true;
             em.rateOverTime = 0;
             em.SetBursts(new ParticleSystem.Burst[] { new ParticleSystem.Burst(0f, 0) });
+        }
+
+        private static AnimationCurve BuildLateShrinkCurve()
+        {
+            const float slope = -1f / 0.6f; // (0 - 1) / (1.0 - 0.4)，首尾线性无过冲
+            return new AnimationCurve(
+                new Keyframe(0f, 1f, 0f, 0f),
+                new Keyframe(0.4f, 1f, 0f, slope),
+                new Keyframe(1f, 0f, slope, 0f)
+            );
+        }
+
+        private void SetSizeShrink(ParticleSystem ps, bool shrink, bool isDebris)
+        {
+            if (ps == null)
+                return;
+            var sizeOverLife = ps.sizeOverLifetime;
+            if (isDebris)
+                sizeOverLife.size = shrink ? lateShrinkSize : 1f;
+            else
+                sizeOverLife.enabled = shrink;
+        }
+
+        private bool ShouldShrinkForDensity()
+        {
+            var stage = StageLightingSystem.Instance;
+            if (stage == null)
+                return false;
+
+            var r = stage.Response;
+            // 非游玩场景、开场预热和暂停冻结帧不参与高密收小。
+            if (!r.InGameplay || r.IsPaused || r.IsOpening)
+                return false;
+
+            float activity = r.Activity;
+            if (
+                float.IsNaN(activity)
+                || float.IsInfinity(activity)
+                || activity < 0f
+                || activity > 1f
+                || float.IsNaN(r.AnimationTime)
+                || float.IsInfinity(r.AnimationTime)
+            )
+                return false;
+
+            // 时间轴刚重置但舞台尚未发布新样本，或谱面时钟回退时视为旧时序输入。
+            if (r.Spectrum != null && r.TimelineRevision != r.Spectrum.TimelineRevision)
+                return false;
+            if (
+                r.TimelineRevision == lastDensityRevision
+                && lastDensityAnimTime >= 0f
+                && r.AnimationTime < lastDensityAnimTime - 0.05f
+            )
+                return false;
+
+            lastDensityRevision = r.TimelineRevision;
+            lastDensityAnimTime = r.AnimationTime;
+            return activity >= DenseActivityThreshold;
         }
 
         // ======================= 🚀 接口与逻辑 =======================
@@ -355,6 +427,11 @@ namespace OsuVR
             ParticleSystem psDebris = rootTrans.GetChild(1).GetComponent<ParticleSystem>();
             // 残渣不需要设置 Emission，全靠手动 Emit
 
+            // 只在高密段收小，前 40% 寿命保持原尺寸。
+            bool shrink = ShouldShrinkForDensity();
+            SetSizeShrink(psFloating, shrink, isDebris: false);
+            SetSizeShrink(psDebris, shrink, isDebris: true);
+
             // 🛑 [保险措施 3] 启动播放
             // 必须先 Play，让系统进入"运行态"，随后的 Emit 才会生效
             rootPS.Play(true);
@@ -415,8 +492,12 @@ namespace OsuVR
                 if (ps == rootPS)
                     continue;
 
+                // 转盘清除使用原尺寸，不继承上次命中的收小曲线。
+                string emitter = ps.name;
+                SetSizeShrink(ps, false, isDebris: emitter == "Burst_Debris");
+
                 // A. 主爆破 (Burst_Floating)
-                if (ps.name == "Burst_Floating")
+                if (emitter == "Burst_Floating")
                 {
                     main.startColor = whiteHdr;
 
@@ -441,7 +522,7 @@ namespace OsuVR
                     ps.Play();
                 }
                 // B. 残渣 (Burst_Debris) - 核心修改
-                else if (ps.name == "Burst_Debris")
+                else if (emitter == "Burst_Debris")
                 {
                     // 数量：普通是 debrisMin~debrisMax (3-5)
                     // 转盘：稍微多一点 (比如 6-10 个)，不要太多太乱

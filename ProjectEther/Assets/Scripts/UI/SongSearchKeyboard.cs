@@ -4,13 +4,14 @@ using UnityEngine;
 
 namespace OsuVR
 {
-    /// <summary>曲库搜索与歌单命名共用的射线键盘，不依赖平台软键盘。</summary>
+    /// <summary>曲库、歌单与玩家昵称共用的射线键盘，不依赖平台软键盘。</summary>
     public sealed class SongSearchKeyboard : MonoBehaviour
     {
         private TMP_InputField input;
         private TextMeshProUGUI heading;
         private TextMeshProUGUI preview;
         private TextMeshProUGUI results;
+        private bool uppercase;
         private string lastText;
         private int lastCaret;
         private string headingKey;
@@ -77,7 +78,7 @@ namespace OsuVR
                     "Key_" + key,
                     key,
                     font,
-                    () => Insert(key),
+                    () => Insert(uppercase ? key.ToUpperInvariant() : key),
                     14 + column * 68,
                     44 + row * 44,
                     62,
@@ -154,6 +155,70 @@ namespace OsuVR
             RefreshLanguage();
             gameObject.SetActive(false);
             MenuReveal.Fade(rect, duration: 0.17f);
+        }
+
+        internal static TMP_InputField CreateField(
+            Transform panel,
+            TMP_FontAsset font,
+            string name,
+            float y,
+            float width,
+            float textWidth,
+            string value,
+            int limit
+        )
+        {
+            var root = SongSelectionStyle.Rect(panel, name, 24, y, width, 46);
+            var image = SongSelectionStyle.Fill(root, MainMenuStyle.Control, true);
+            var viewport = SongSelectionStyle.Rect(root, "Viewport", 12, 0, textWidth, 46);
+            viewport.gameObject.AddComponent<UnityEngine.UI.RectMask2D>();
+            var text = SongSelectionStyle.Label(viewport, "Value", font, 18);
+            SongSelectionStyle.Place(text.rectTransform, 0, 0, textWidth, 46);
+            text.overflowMode = TextOverflowModes.Overflow;
+            var input = root.gameObject.AddComponent<TMP_InputField>();
+            input.targetGraphic = image;
+            input.textViewport = viewport;
+            input.textComponent = text;
+            input.characterLimit = limit;
+            input.lineType = TMP_InputField.LineType.SingleLine;
+            input.richText = false;
+            input.shouldHideSoftKeyboard = true;
+            input.onFocusSelectAll = false;
+            input.resetOnDeActivation = false;
+            input.SetTextWithoutNotify(value);
+            input.stringPosition = input.text.Length;
+            MenuControlSound.Input(input);
+            return input;
+        }
+
+        internal void EnableCaseSwitch()
+        {
+            results.gameObject.SetActive(false);
+            SongSelectionStyle.Button(
+                transform,
+                "ChangeCase",
+                "Aa",
+                heading.font,
+                () =>
+                {
+                    uppercase = !uppercase;
+                    foreach (Transform child in transform)
+                    {
+                        if (!child.name.StartsWith("Key_", System.StringComparison.Ordinal))
+                            continue;
+                        string key = child.name.Substring(4);
+                        child.GetComponentInChildren<TextMeshProUGUI>().text = uppercase
+                            ? key.ToUpperInvariant()
+                            : key;
+                    }
+                },
+                566,
+                4,
+                122,
+                32,
+                16,
+                MenuCue.Key
+            );
         }
 
         public void Show()

@@ -174,7 +174,8 @@ namespace OsuVR
             scrollbar.colors = colors;
             scrollbar.navigation = new Navigation { mode = Navigation.Mode.None };
             scroll.verticalScrollbar = scrollbar;
-            scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.Permanent;
+            // 原生 AutoHide 仅控制滚动条显隐，保留视口右侧 24 单位槽位不跳动。
+            scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
             scroll.viewport.offsetMin = Vector2.zero;
             scroll.viewport.offsetMax = new Vector2(-24, 0);
             return scrollbar;

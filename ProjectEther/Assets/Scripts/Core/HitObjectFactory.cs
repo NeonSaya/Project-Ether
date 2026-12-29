@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace OsuVR
@@ -18,12 +19,29 @@ namespace OsuVR
     /// </summary>
     public static class HitObjectFactory
     {
+        public const string FollowBallRingName = "FollowBall_ComboRing";
+        public const float FollowBallRingInnerRatio = 1.05f;
+        public const float FollowBallRingOuterRatio = 1.23f;
+        public const float FollowBallRingHdrGain = 1.15f;
+        public static readonly Color SliderTickColor = new Color(0.94f, 0.86f, 1f, 1f);
+
+        private const int TickCircleSegments = 24;
+        private const int FollowBallRingSegments = 48;
+        private const int FollowBallRingTexWidth = 4;
+        private const int FollowBallRingTexHeight = 64;
+        private const float FollowBallRingInnerZeroV = 0.05f;
+        private const float FollowBallRingInnerPeakV = 0.24f;
+        private const float FollowBallRingOuterPeakV = 0.39f;
+        private const float FollowBallRingOuterZeroV = 0.96f;
+        private const float FollowBallRingPeakAlpha = 0.95f;
+        private const int DefaultTickRenderQueue = 3903;
+        private const int DefaultFollowRingRenderQueue = 3907;
+
         private static bool isInitialized = false;
 
         #region 缓存资源
 
         // 外部传入的材质引用（可选）
-        private static Material cachedBodyMaterial;
         private static Material cachedApproachMaterial;
 
         // 程序化生成的光晕材质（全局唯一）
@@ -35,6 +53,14 @@ namespace OsuVR
         // 基础 Mesh 缓存
         private static Mesh cachedQuadMesh;
         private static Mesh cachedSphereMesh;
+        private static Mesh cachedTickCircleMesh;
+        private static Mesh cachedFollowRingMesh;
+
+        // 按 renderQueue 缓存 Tick 与跟随球外环共享材质，避免池内每实例克隆
+        private static readonly Dictionary<int, Material> cachedTickMaterials =
+            new Dictionary<int, Material>();
+        private static readonly Dictionary<int, Material> cachedFollowRingMaterials =
+            new Dictionary<int, Material>();
 
         // 程序化生成的纹理
         private static Texture2D cachedGlowTexture;
@@ -42,6 +68,7 @@ namespace OsuVR
         private static Texture2D cachedBodyTexture; // 实心圆形贴图
 
         private static Texture2D cachedSolidTexture; // 【新增】实心圆贴图
+        private static Texture2D cachedFollowRingTexture; // 共享窄幅径向渐变纹理（沿 V 方向羽化）
         #endregion
 
         #region 初始化
@@ -69,7 +96,7 @@ namespace OsuVR
                 if (cachedSolidTexture == null)
                     cachedSolidTexture = CreateSolidCircleTexture();
 
-                cachedBodyMaterial = bodyMaterial;
+                // Tick 改用共享浅紫圆点材质，不再保存外部 bodyMaterial 供 Tick 克隆
                 cachedApproachMaterial = approachMaterial;
 
                 CreateCachedMeshes();
@@ -107,6 +134,105 @@ namespace OsuVR
                 cachedSphereMesh = tempSphere.GetComponent<MeshFilter>().sharedMesh;
                 Object.DestroyImmediate(tempSphere);
             }
+
+            if (cachedTickCircleMesh == null)
+                cachedTickCircleMesh = CreateTickCircleMesh();
+
+            if (cachedFollowRingMesh == null)
+                cachedFollowRingMesh = CreateFollowRingMesh();
+        }
+
+        /// <summary>
+        /// 生成直径为 1 的 24 边同向三角扇（XY 平面，法线朝 -Z），供所有 Tick 静态共用。
+        /// </summary>
+        private static Mesh CreateTickCircleMesh()
+        {
+            const float radius = 0.5f;
+            var mesh = new Mesh { name = "SliderTick_Circle24" };
+            var vertices = new Vector3[TickCircleSegments + 1];
+            var normals = new Vector3[TickCircleSegments + 1];
+            var uvs = new Vector2[TickCircleSegments + 1];
+            var triangles = new int[TickCircleSegments * 3];
+
+            vertices[0] = Vector3.zero;
+            normals[0] = Vector3.back;
+            uvs[0] = new Vector2(0.5f, 0.5f);
+
+            for (int i = 0; i < TickCircleSegments; i++)
+            {
+                float angle = (i / (float)TickCircleSegments) * Mathf.PI * 2f;
+                float cos = Mathf.Cos(angle);
+                float sin = Mathf.Sin(angle);
+                int vIdx = i + 1;
+                vertices[vIdx] = new Vector3(cos * radius, sin * radius, 0f);
+                normals[vIdx] = Vector3.back;
+                uvs[vIdx] = new Vector2(0.5f + cos * 0.5f, 0.5f + sin * 0.5f);
+
+                int nextIdx = ((i + 1) % TickCircleSegments) + 1;
+                int tIdx = i * 3;
+                // 与 SliderMeshGenerator.AddCircle 同向，确保正面朝向相机 (-Z)
+                triangles[tIdx] = 0;
+                triangles[tIdx + 1] = nextIdx;
+                triangles[tIdx + 2] = vIdx;
+            }
+
+            mesh.vertices = vertices;
+            mesh.normals = normals;
+            mesh.uv = uvs;
+            mesh.triangles = triangles;
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>
+        /// 生成跟随球外围窄圆环（球半径为 0.5，内外径按比例缩放，法线朝 -Z）。
+        /// </summary>
+        private static Mesh CreateFollowRingMesh()
+        {
+            float innerRadius = 0.5f * FollowBallRingInnerRatio;
+            float outerRadius = 0.5f * FollowBallRingOuterRatio;
+            var mesh = new Mesh { name = "FollowBall_ComboRingMesh" };
+            int vertexCount = FollowBallRingSegments * 2;
+            var vertices = new Vector3[vertexCount];
+            var normals = new Vector3[vertexCount];
+            var uvs = new Vector2[vertexCount];
+            var triangles = new int[FollowBallRingSegments * 6];
+
+            for (int i = 0; i < FollowBallRingSegments; i++)
+            {
+                float u = i / (float)FollowBallRingSegments;
+                float angle = u * Mathf.PI * 2f;
+                float cos = Mathf.Cos(angle);
+                float sin = Mathf.Sin(angle);
+
+                int i0 = i * 2;
+                int o0 = i0 + 1;
+                vertices[i0] = new Vector3(cos * innerRadius, sin * innerRadius, 0f);
+                vertices[o0] = new Vector3(cos * outerRadius, sin * outerRadius, 0f);
+                normals[i0] = Vector3.back;
+                normals[o0] = Vector3.back;
+                uvs[i0] = new Vector2(u, 0f);
+                uvs[o0] = new Vector2(u, 1f);
+
+                int next = (i + 1) % FollowBallRingSegments;
+                int i1 = next * 2;
+                int o1 = i1 + 1;
+                int tIdx = i * 6;
+                // XY 平面逆时针递增角度时，(i0, i1, o0) 与 (o0, i1, o1) 法线朝向 -Z
+                triangles[tIdx] = i0;
+                triangles[tIdx + 1] = i1;
+                triangles[tIdx + 2] = o0;
+                triangles[tIdx + 3] = o0;
+                triangles[tIdx + 4] = i1;
+                triangles[tIdx + 5] = o1;
+            }
+
+            mesh.vertices = vertices;
+            mesh.normals = normals;
+            mesh.uv = uvs;
+            mesh.triangles = triangles;
+            mesh.RecalculateBounds();
+            return mesh;
         }
 
         /// <summary>
@@ -127,6 +253,11 @@ namespace OsuVR
             if (cachedBodyTexture == null)
             {
                 cachedBodyTexture = CreateBodyTexture();
+            }
+
+            if (cachedFollowRingTexture == null)
+            {
+                cachedFollowRingTexture = CreateFollowRingTexture();
             }
         }
 
@@ -415,6 +546,66 @@ namespace OsuVR
             return tex;
         }
 
+        /// <summary>
+        /// 生成跟随球外圆环共享径向渐变纹理（沿 V 从内缘 0 映射到外缘 1）。
+        /// 内外边界留零透明度安全边，中间亮芯较原硬边略粗，外缘用混合衰减模拟柔和光学光晕。
+        /// </summary>
+        private static Texture2D CreateFollowRingTexture()
+        {
+            var tex = new Texture2D(
+                FollowBallRingTexWidth,
+                FollowBallRingTexHeight,
+                TextureFormat.RGBA32,
+                false,
+                true
+            )
+            {
+                name = "FollowBall_ComboRingTex",
+                wrapModeU = TextureWrapMode.Repeat,
+                wrapModeV = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                anisoLevel = 0,
+            };
+
+            var colors = new Color[FollowBallRingTexWidth * FollowBallRingTexHeight];
+            for (int y = 0; y < FollowBallRingTexHeight; y++)
+            {
+                float v = (y + 0.5f) / FollowBallRingTexHeight;
+                float alpha = EvaluateFollowRingAlpha(v);
+                var rowColor = new Color(1f, 1f, 1f, alpha);
+                int rowStart = y * FollowBallRingTexWidth;
+                for (int x = 0; x < FollowBallRingTexWidth; x++)
+                    colors[rowStart + x] = rowColor;
+            }
+
+            tex.SetPixels(colors);
+            tex.Apply(false, false);
+            return tex;
+        }
+
+        private static float EvaluateFollowRingAlpha(float v)
+        {
+            if (v <= FollowBallRingInnerZeroV || v >= FollowBallRingOuterZeroV)
+                return 0f;
+
+            if (v < FollowBallRingInnerPeakV)
+            {
+                float t =
+                    (v - FollowBallRingInnerZeroV)
+                    / (FollowBallRingInnerPeakV - FollowBallRingInnerZeroV);
+                return FollowBallRingPeakAlpha * (t * t * (3f - 2f * t));
+            }
+
+            if (v <= FollowBallRingOuterPeakV)
+                return FollowBallRingPeakAlpha;
+
+            float fadeT =
+                (v - FollowBallRingOuterPeakV)
+                / (FollowBallRingOuterZeroV - FollowBallRingOuterPeakV);
+            float u = 1f - Mathf.Clamp01(fadeT);
+            return FollowBallRingPeakAlpha * (0.72f * u * u * u + 0.28f * u * u);
+        }
+
         #endregion
 
         #region 公共工厂方法
@@ -557,7 +748,7 @@ namespace OsuVR
 
         /// <summary>
         /// 创建滑条 Tick 小点
-        /// 简单的 Quad + 材质，用于滑条路径上的小点
+        /// 使用共享的 24 边浅紫圆点网格与按队列缓存的透明材质，避免逐实例分配
         /// </summary>
         public static GameObject CreateSliderTick()
         {
@@ -566,19 +757,16 @@ namespace OsuVR
             GameObject tick = new GameObject("SliderTick_Procedural");
 
             var mf = tick.AddComponent<MeshFilter>();
-            mf.sharedMesh = cachedQuadMesh;
+            mf.sharedMesh = GetSliderTickMesh();
 
             var mr = tick.AddComponent<MeshRenderer>();
-            if (cachedBodyMaterial != null)
-            {
-                mr.material = cachedBodyMaterial;
-            }
-            else
-            {
-                var tickMat = CreateDefaultTickMaterial();
-                RuntimeMaterialTracker.GetOrAdd(tick).Track(tickMat);
-                mr.material = tickMat;
-            }
+            var tickMat = GetTickMaterial(DefaultTickRenderQueue);
+            if (tickMat != null)
+                mr.sharedMaterial = tickMat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            mr.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
+            mr.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
 
             tick.layer = 6;
 
@@ -587,7 +775,7 @@ namespace OsuVR
 
         /// <summary>
         /// 创建跟随球对象
-        /// 玩家在滑条上滑动时显示的跟踪球
+        /// 玩家在滑条上滑动时显示的跟踪球（保留原球体并附着不接射线的外圆环装饰）
         /// </summary>
         public static GameObject CreateFollowBall()
         {
@@ -610,7 +798,55 @@ namespace OsuVR
 
             ball.layer = 6;
 
+            var ring = EnsureFollowBallRing(ball);
+            if (ring != null)
+                ring.SetActive(false);
+
             return ball;
+        }
+
+        /// <summary>
+        /// 确保跟随球下存在唯一的 Combo 色外圆环装饰（兼容预制体备用路径，不加碰撞体）。
+        /// </summary>
+        public static GameObject EnsureFollowBallRing(GameObject ball)
+        {
+            if (ball == null)
+                return null;
+
+            Transform existing = ball.transform.Find(FollowBallRingName);
+            GameObject ring = existing != null ? existing.gameObject : null;
+            if (ring == null)
+            {
+                ring = new GameObject(FollowBallRingName);
+                ring.transform.SetParent(ball.transform, false);
+                // 装饰层保持 Default，避免进入音符射线层 (layer 6)
+                ring.layer = 0;
+            }
+
+            ring.transform.localPosition = Vector3.zero;
+            ring.transform.localRotation = Quaternion.identity;
+            ring.transform.localScale = Vector3.one;
+
+            var mf = ring.GetComponent<MeshFilter>();
+            if (mf == null)
+                mf = ring.AddComponent<MeshFilter>();
+            mf.sharedMesh = GetFollowRingMesh();
+
+            var mr = ring.GetComponent<MeshRenderer>();
+            if (mr == null)
+                mr = ring.AddComponent<MeshRenderer>();
+            if (mr.sharedMaterial == null)
+            {
+                var ringMat = GetFollowRingMaterial(DefaultFollowRingRenderQueue);
+                if (ringMat != null)
+                    mr.sharedMaterial = ringMat;
+            }
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            mr.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
+            mr.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+
+            return ring;
         }
 
         #endregion
@@ -841,8 +1077,17 @@ namespace OsuVR
             return mat;
         }
 
-        private static Material CreateDefaultTickMaterial()
+        private static Material GetOrCreateSharedUnlitMaterial(
+            Dictionary<int, Material> cache,
+            Color baseColor,
+            int renderQueue,
+            string debugLabel,
+            Texture2D mainTexture = null
+        )
         {
+            if (cache.TryGetValue(renderQueue, out var cached) && cached != null)
+                return cached;
+
             Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
             if (shader == null)
                 shader = Shader.Find("Universal Render Pipeline/Lit");
@@ -850,16 +1095,86 @@ namespace OsuVR
                 shader = Shader.Find("Standard");
             if (shader == null)
             {
-                Debug.LogError("[HitObjectFactory] Tick Shader 不可用!");
+                Debug.LogError($"[HitObjectFactory] {debugLabel} Shader 不可用!");
                 return null;
             }
 
             var mat = new Material(shader);
-            if (mat.HasProperty("_BaseColor"))
-                mat.SetColor("_BaseColor", Color.yellow);
-            else
-                mat.color = Color.yellow;
+            ConfigureTransparentUnlitMaterial(mat, baseColor, renderQueue, mainTexture);
+            cache[renderQueue] = mat;
             return mat;
+        }
+
+        private static void ConfigureTransparentUnlitMaterial(
+            Material mat,
+            Color baseColor,
+            int renderQueue,
+            Texture2D mainTexture = null
+        )
+        {
+            if (mat.HasProperty("_Surface"))
+            {
+                mat.SetFloat("_Surface", 1.0f);
+                mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                mat.DisableKeyword("_ALPHATEST_ON");
+                mat.DisableKeyword("_ALPHAMODULATE_ON");
+                mat.SetOverrideTag("RenderType", "Transparent");
+            }
+            else if (mat.HasProperty("_Mode"))
+            {
+                // Built-in Standard 兜底设为 Fade 模式
+                mat.SetFloat("_Mode", 2.0f);
+                mat.SetOverrideTag("RenderType", "Transparent");
+                mat.EnableKeyword("_ALPHABLEND_ON");
+                mat.DisableKeyword("_ALPHATEST_ON");
+                mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+            }
+
+            if (mat.HasProperty("_Blend"))
+                mat.SetFloat("_Blend", 0.0f);
+            if (mat.HasProperty("_Cull"))
+                mat.SetFloat("_Cull", (float)UnityEngine.Rendering.CullMode.Off);
+            if (mat.HasProperty("_SrcBlend"))
+                mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            if (mat.HasProperty("_DstBlend"))
+                mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            if (mat.HasProperty("_SrcBlendAlpha"))
+                mat.SetInt("_SrcBlendAlpha", (int)UnityEngine.Rendering.BlendMode.One);
+            if (mat.HasProperty("_DstBlendAlpha"))
+                mat.SetInt("_DstBlendAlpha", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            if (mat.HasProperty("_ZWrite"))
+                mat.SetInt("_ZWrite", 0);
+
+            if (mat.HasProperty("_BaseColor"))
+                mat.SetColor("_BaseColor", baseColor);
+            if (mat.HasProperty("_Color"))
+                mat.SetColor("_Color", baseColor);
+            if (mainTexture != null)
+            {
+                if (mat.HasProperty("_BaseMap"))
+                    mat.SetTexture("_BaseMap", mainTexture);
+                if (mat.HasProperty("_MainTex"))
+                    mat.SetTexture("_MainTex", mainTexture);
+                mat.mainTexture = mainTexture;
+            }
+            mat.renderQueue = renderQueue;
+        }
+
+        private static void DestroyRuntimeObject(Object value)
+        {
+            if (value == null)
+                return;
+            if (Application.isPlaying)
+                Object.Destroy(value);
+            else
+                Object.DestroyImmediate(value);
+        }
+
+        private static void DestroyMaterialCache(Dictionary<int, Material> cache)
+        {
+            foreach (var pair in cache)
+                DestroyRuntimeObject(pair.Value);
+            cache.Clear();
         }
 
         private static Material CreateFollowBallMaterial()
@@ -915,6 +1230,68 @@ namespace OsuVR
             return cachedQuadMesh;
         }
 
+        /// <summary>
+        /// 获取缓存的滑条 Tick 圆点 Mesh（直径 1，24 边同向三角扇）。
+        /// </summary>
+        public static Mesh GetSliderTickMesh()
+        {
+            EnsureInitialized();
+            if (cachedTickCircleMesh == null)
+                cachedTickCircleMesh = CreateTickCircleMesh();
+            return cachedTickCircleMesh;
+        }
+
+        /// <summary>
+        /// 按渲染队列获取共享的浅紫 Tick 透明材质。
+        /// </summary>
+        public static Material GetTickMaterial(int renderQueue)
+        {
+            EnsureInitialized();
+            return GetOrCreateSharedUnlitMaterial(
+                cachedTickMaterials,
+                SliderTickColor,
+                renderQueue,
+                "Tick"
+            );
+        }
+
+        /// <summary>
+        /// 获取缓存的跟随球外圆环 Mesh。
+        /// </summary>
+        public static Mesh GetFollowRingMesh()
+        {
+            EnsureInitialized();
+            if (cachedFollowRingMesh == null)
+                cachedFollowRingMesh = CreateFollowRingMesh();
+            return cachedFollowRingMesh;
+        }
+
+        /// <summary>
+        /// 获取缓存的跟随球外圆环共享径向渐变纹理。
+        /// </summary>
+        public static Texture2D GetFollowRingTexture()
+        {
+            EnsureInitialized();
+            if (cachedFollowRingTexture == null)
+                cachedFollowRingTexture = CreateFollowRingTexture();
+            return cachedFollowRingTexture;
+        }
+
+        /// <summary>
+        /// 按渲染队列获取共享的跟随球外圆环透明材质（实际 Combo 色通过 MPB 写入）。
+        /// </summary>
+        public static Material GetFollowRingMaterial(int renderQueue)
+        {
+            EnsureInitialized();
+            return GetOrCreateSharedUnlitMaterial(
+                cachedFollowRingMaterials,
+                Color.white,
+                renderQueue,
+                "FollowBallRing",
+                GetFollowRingTexture()
+            );
+        }
+
         #endregion
 
         #region 清理
@@ -961,6 +1338,27 @@ namespace OsuVR
                 Object.Destroy(cachedBodyTexture);
                 cachedBodyTexture = null;
             }
+
+            if (cachedFollowRingTexture != null)
+            {
+                DestroyRuntimeObject(cachedFollowRingTexture);
+                cachedFollowRingTexture = null;
+            }
+
+            if (cachedTickCircleMesh != null)
+            {
+                DestroyRuntimeObject(cachedTickCircleMesh);
+                cachedTickCircleMesh = null;
+            }
+
+            if (cachedFollowRingMesh != null)
+            {
+                DestroyRuntimeObject(cachedFollowRingMesh);
+                cachedFollowRingMesh = null;
+            }
+
+            DestroyMaterialCache(cachedTickMaterials);
+            DestroyMaterialCache(cachedFollowRingMaterials);
             isInitialized = false;
         }
 

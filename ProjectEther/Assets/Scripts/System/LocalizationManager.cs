@@ -29,6 +29,45 @@ namespace OsuVR
         {
             localizationDict = new Dictionary<string, string[]>
             {
+                { "ui_greeting_morning", new[] { "Good morning", "早上好", "おはようございます" } },
+                { "ui_greeting_day", new[] { "Good afternoon", "下午好", "こんにちは" } },
+                { "ui_greeting_evening", new[] { "Good evening", "晚上好", "こんばんは" } },
+                {
+                    "ui_greeting_late",
+                    new[] { "One last song?", "夜深了，来首轻松的吧", "夜更けに、ゆったり一曲" }
+                },
+                {
+                    "ui_greeting_anniversary",
+                    new[]
+                    {
+                        "{0} years of Ether · Thank you!",
+                        "Ether {0} 周年，感谢相伴",
+                        "Ether {0} 周年、ありがとう",
+                    }
+                },
+                {
+                    "ui_greeting_first_year",
+                    new[]
+                    {
+                        "One year of Ether · Thank you!",
+                        "Ether 一周年，感谢相伴",
+                        "Ether 1 周年、ありがとう",
+                    }
+                },
+                {
+                    "ui_session_minutes",
+                    new[] { "Session   {0} min", "本次游玩   {0} 分钟", "プレイ時間   {0} 分" }
+                },
+                {
+                    "ui_session_hours",
+                    new[]
+                    {
+                        "Session   {0} h {1} min",
+                        "本次游玩   {0} 小时 {1} 分",
+                        "プレイ時間   {0} 時間 {1} 分",
+                    }
+                },
+                { "ui_full_combo_short", new[] { "FC", "FC", "FC" } },
                 { "ui_beatmaps", new[] { "BEATMAPS", "曲目列表", "ビートマップ" } },
                 { "ui_mods", new[] { "MODS", "玩法修改", "モッド" } },
                 { "ui_confirm_mods", new[] { "CONFIRM MODS", "确认修改", "モッド確定" } },
@@ -159,6 +198,107 @@ namespace OsuVR
                 { "ui_hit100", new[] { "100", "100", "100" } },
                 { "ui_hit50", new[] { "50", "50", "50" } },
                 { "ui_miss", new[] { "Miss", "Miss", "Miss" } },
+                { "ui_score_back", new[] { "Difficulties", "选择难度", "難易度選択" } },
+                { "ui_record_entry", new[] { "My scores", "个人记录", "自己記録" } },
+                { "ui_scores", new[] { "Local ranking", "本地排名", "ローカル順位" } },
+                { "ui_scores_count", new[] { "{0} scores", "共 {0} 局", "{0} 回" } },
+                { "ui_score_best", new[] { "Best score", "最佳纪录", "ベスト" } },
+                {
+                    "ui_scores_empty",
+                    new[] { "No scores yet", "暂无个人记录", "自己記録はまだありません" }
+                },
+                {
+                    "ui_score_unavailable",
+                    new[] { "Scores unavailable", "成绩暂时无法读取", "スコアを読み込めません" }
+                },
+                { "ui_score_delete", new[] { "Delete score", "删除这条成绩", "この記録を削除" } },
+                {
+                    "ui_score_confirm",
+                    new[]
+                    {
+                        "Delete permanently?",
+                        "删除这条成绩？此操作无法撤销。",
+                        "この記録を完全に削除しますか？",
+                    }
+                },
+                { "ui_score_confirm_delete", new[] { "Delete", "确认删除", "削除する" } },
+                {
+                    "ui_score_delete_error",
+                    new[]
+                    {
+                        "Deletion incomplete. Check storage.",
+                        "删除未完成，请检查存储空间和权限",
+                        "削除できませんでした。保存先をご確認ください",
+                    }
+                },
+                { "ui_score_name", new[] { "Nickname", "玩家昵称", "ニックネーム" } },
+                { "ui_score_edit", new[] { "Edit nickname", "修改昵称", "名前を変更" } },
+                {
+                    "ui_score_hint",
+                    new[]
+                    {
+                        "Up to {0} characters. Leave blank for Ether. Past scores keep their names.",
+                        "最多 {0} 个字符，留空恢复 Ether。旧成绩保留原昵称。",
+                        "{0} 文字まで。空欄で Ether に戻ります。過去の記録の名前は変わりません。",
+                    }
+                },
+                {
+                    "ui_score_invalid_name",
+                    new[]
+                    {
+                        "Remove control characters.",
+                        "昵称不能包含控制字符",
+                        "制御文字は使えません",
+                    }
+                },
+                {
+                    "ui_scores_clear",
+                    new[]
+                    {
+                        "Clear all local scores",
+                        "清空全部本地成绩",
+                        "ローカルスコアを全て消去",
+                    }
+                },
+                {
+                    "ui_scores_clear_warning",
+                    new[]
+                    {
+                        "Permanently delete scores for every difficulty and player?",
+                        "确定清空所有难度、所有昵称的本地成绩吗？此操作无法撤销。",
+                        "全難易度、全プレイヤーの記録を消去しますか？元に戻せません。",
+                    }
+                },
+                {
+                    "ui_scores_preserve",
+                    new[]
+                    {
+                        "Nickname, settings, songs, favourites and playlists will be kept.",
+                        "昵称、设置、曲库、收藏和歌单都会保留。",
+                        "名前、設定、楽曲、お気に入り、プレイリストは残ります。",
+                    }
+                },
+                {
+                    "ui_scores_confirm",
+                    new[] { "Clear all scores", "确认清空成绩", "全て消去する" }
+                },
+                {
+                    "ui_scores_cleared",
+                    new[]
+                    {
+                        "All local scores cleared",
+                        "全部本地成绩已清空",
+                        "全てのローカルスコアを消去しました",
+                    }
+                },
+                {
+                    "ui_score_unsaved",
+                    new[] { "Score not saved", "成绩未能保存", "スコアを保存できません" }
+                },
+                { "ui_score_first", new[] { "FIRST SCORE", "首次记录", "初記録" } },
+                { "ui_score_record", new[] { "NEW RECORD", "新纪录", "新記録" } },
+                { "ui_score_tie", new[] { "BEST MATCHED", "追平最佳", "ベストタイ" } },
+                { "ui_score_gap", new[] { "BEST GAP", "距最佳", "ベストとの差" } },
                 { "ui_result_title", new[] { "RESULT", "结算", "リザルト" } },
                 { "ui_length", new[] { "Length", "时长", "長さ" } },
                 { "ui_mapper", new[] { "Mapper", "谱师", "マッパー" } },
@@ -312,6 +452,65 @@ namespace OsuVR
                     "ui_import_cancelled",
                     new[] { "Import cancelled", "导入已取消", "キャンセルされました" }
                 },
+                {
+                    "ui_library_loading",
+                    new[] { "Reading library…", "正在读取曲库…", "ライブラリを読み込み中…" }
+                },
+                {
+                    "ui_library_indexing",
+                    new[]
+                    {
+                        "Scanning folders  {0} / {1}",
+                        "扫描文件夹  {0} / {1}",
+                        "フォルダーを確認中  {0} / {1}",
+                    }
+                },
+                {
+                    "ui_library_grouping",
+                    new[]
+                    {
+                        "Organizing maps  {0} / {1}",
+                        "整理谱面  {0} / {1}",
+                        "譜面を整理中  {0} / {1}",
+                    }
+                },
+                {
+                    "ui_library_importing",
+                    new[]
+                    {
+                        "Importing  {0} / {1}",
+                        "正在导入  {0} / {1}",
+                        "インポート中  {0} / {1}",
+                    }
+                },
+                {
+                    "ui_library_media",
+                    new[]
+                    {
+                        "Checking media  {0} / {1}",
+                        "检查媒体  {0} / {1}",
+                        "メディアを確認中  {0} / {1}",
+                    }
+                },
+                {
+                    "ui_library_read_failed",
+                    new[]
+                    {
+                        "Couldn’t read the library",
+                        "未能读取曲库",
+                        "ライブラリを読み込めません",
+                    }
+                },
+                { "ui_library_retry", new[] { "Retry", "重新读取", "再読み込み" } },
+                {
+                    "ui_import_summary",
+                    new[]
+                    {
+                        "Imported {0}   ·   Duplicates {1}   ·   Failed {2}",
+                        "导入 {0}   ·   重复 {1}   ·   失败 {2}",
+                        "追加 {0}   ·   重複 {1}   ·   失敗 {2}",
+                    }
+                },
                 { "ui_import_error", new[] { "Import failed", "导入失败", "インポート失敗" } },
                 {
                     "ui_import_partial_error",
@@ -386,6 +585,15 @@ namespace OsuVR
                     }
                 },
                 {
+                    "ui_import_folder_failed",
+                    new[]
+                    {
+                        "Could not open the Songs folder.",
+                        "无法打开 Songs 文件夹，请检查目录权限。",
+                        "Songs フォルダを開けませんでした。",
+                    }
+                },
+                {
                     "ui_import_folder_opened",
                     new[]
                     {
@@ -396,50 +604,69 @@ namespace OsuVR
                 },
                 {
                     "ui_left_controller_z_offset",
-                    new[]
-                    {
-                        "Left Controller Z Offset",
-                        "左手控制器Z轴偏移",
-                        "左コントローラーZオフセット",
-                    }
+                    new[] { "Left Hand Fwd/Back", "左手前后偏移", "左手前後オフセット" }
                 },
                 {
                     "ui_right_controller_z_offset",
-                    new[]
-                    {
-                        "Right Controller Z Offset",
-                        "右手控制器Z轴偏移",
-                        "右コントローラーZオフセット",
-                    }
+                    new[] { "Right Hand Fwd/Back", "右手前后偏移", "右手前後オフセット" }
                 },
                 {
                     "ui_left_controller_y_offset",
-                    new[]
-                    {
-                        "Left Controller Y Offset",
-                        "左手控制器Y轴偏移",
-                        "左コントローラーYオフセット",
-                    }
+                    new[] { "Left Hand Up/Down", "左手上下偏移", "左手上下オフセット" }
                 },
                 {
                     "ui_right_controller_y_offset",
-                    new[]
-                    {
-                        "Right Controller Y Offset",
-                        "右手控制器Y轴偏移",
-                        "右コントローラーYオフセット",
-                    }
+                    new[] { "Right Hand Up/Down", "右手上下偏移", "右手上下オフセット" }
                 },
                 {
                     "ui_controller_rotation_offset",
-                    new[]
-                    {
-                        "Controller Rotation",
-                        "控制器旋转偏移",
-                        "コントローラー回転オフセット",
-                    }
+                    new[] { "Ray Angle Offset", "射线角度偏移", "レーザー角度補正" }
                 },
                 { "ui_reset", new[] { "RESET", "重置", "リセット" } },
+                {
+                    "ui_reset_all",
+                    new[] { "Reset All Settings", "重置全部设置", "すべての設定をリセット" }
+                },
+                {
+                    "ui_reset_all_warning",
+                    new[]
+                    {
+                        "Restore the default settings? This cannot be undone.",
+                        "确定恢复默认设置吗？此操作无法撤销。",
+                        "初期設定に戻しますか？この操作は取り消せません。",
+                    }
+                },
+                {
+                    "ui_reset_all_scope",
+                    new[]
+                    {
+                        "Volume, audio offset, graphics and stage lighting will reset.",
+                        "音量、音频偏移、画质和舞台效果将恢复默认值。",
+                        "音量、音ズレ補正、画質、ステージ演出が初期値に戻ります。",
+                    }
+                },
+                {
+                    "ui_reset_all_scope_more",
+                    new[]
+                    {
+                        "Haptics, controller offsets, ray angle and display options will also reset.",
+                        "震动、手柄偏移、射线角度和显示选项也会重置。",
+                        "振動、手の位置補正、レーザーの角度、表示設定もリセットされます。",
+                    }
+                },
+                {
+                    "ui_reset_all_preserve",
+                    new[]
+                    {
+                        "You keep your language, nickname, controller style and scores.\nYour songs, favorites and playlists stay on this device.",
+                        "游戏语言、昵称、手柄外观和本地成绩保持不变。\n曲库、收藏和歌单也会保留。",
+                        "言語、ニックネーム、コントローラーの外観、スコアはそのままです。\n楽曲、お気に入り、プレイリストも残ります。",
+                    }
+                },
+                {
+                    "ui_reset_all_confirm",
+                    new[] { "Reset all settings", "确认重置全部设置", "設定をすべてリセット" }
+                },
                 { "ui_resume", new[] { "RESUME", "继续", "再開" } },
                 { "ui_pause", new[] { "PAUSE", "暂停", "一時停止" } },
                 { "ui_song_select", new[] { "BACK", "返回选歌", "選曲へ" } },
@@ -628,7 +855,7 @@ namespace OsuVR
                 { "ui_playlist_auto", new[] { "AUTO-PLAY LIST", "歌单连播", "連続再生" } },
                 {
                     "ui_playlist_open_row",
-                    new[] { "{0}   ·   Open", "{0} 首   ·   进入", "{0} 曲   ·   開く" }
+                    new[] { "{0}   ·   {1}", "{0} 首   ·   {1}", "{0} 曲   ·   {1}" }
                 },
                 {
                     "ui_playlist_add_row",

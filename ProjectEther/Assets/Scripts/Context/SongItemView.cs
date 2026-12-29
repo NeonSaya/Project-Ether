@@ -6,7 +6,7 @@ using UnityEngine.UI;
 
 namespace OsuVR
 {
-    public class SongItemView : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
+    public class SongItemView : MonoBehaviour
     {
         [Header("UI 组件")]
         public TextMeshProUGUI titleText;
@@ -104,15 +104,9 @@ namespace OsuVR
 
         public bool IsSelected => _isSelected;
 
-        public void OnPointerEnter(PointerEventData eventData)
+        internal void SetHovered(bool value)
         {
-            hovered = true;
-            SetSelected(_isSelected);
-        }
-
-        public void OnPointerExit(PointerEventData eventData)
-        {
-            hovered = false;
+            hovered = value;
             SetSelected(_isSelected);
         }
 
@@ -138,6 +132,7 @@ namespace OsuVR
             titleText.fontSizeMin = 17;
             titleText.fontSizeMax = 20;
             titleText.enableAutoSizing = true;
+            gameObject.AddComponent<SongTitleScroll>().Bind(titleText, this);
             StyleRowText(artistText, 36, 30, 16);
             if (difficultyCountText != null)
                 difficultyCountText.gameObject.SetActive(false);
@@ -198,6 +193,21 @@ namespace OsuVR
             SongSelectionStyle.ConfigureText(text, size);
         }
 
+        internal void ProtectRecycledButtons()
+        {
+            myButton.gameObject.AddComponent<RecycledRowPress>();
+            favoriteButton.gameObject.AddComponent<RecycledRowPress>();
+        }
+
+        internal void RebindFavorite(bool favorite, System.Action toggle)
+        {
+            favoriteButton.onClick.RemoveAllListeners();
+            favoriteButton.onClick.AddListener(() => toggle());
+            MenuControlSound.Watch(favoriteButton, $"Favorite/{_metadata?.OsuFilePath}");
+            SetFavorite(favorite);
+            RefreshDisplay();
+        }
+
         public void SetFavorite(bool value)
         {
             if (favoriteIcon == null)
@@ -255,6 +265,23 @@ namespace OsuVR
             missing = unavailable;
             favoriteButton.gameObject.SetActive(!missing);
             RefreshDisplay();
+        }
+    }
+
+    // 射线按下即消费，普通指针在抬起时才产生点击。行被复用时只取消该行尚未消费的按压。
+    internal sealed class RecycledRowPress : MonoBehaviour, IPointerDownHandler, IPointerUpHandler
+    {
+        private readonly System.Collections.Generic.HashSet<PointerEventData> presses = new();
+
+        public void OnPointerDown(PointerEventData data) => presses.Add(data);
+
+        public void OnPointerUp(PointerEventData data) => presses.Remove(data);
+
+        private void OnDisable()
+        {
+            foreach (var press in presses)
+                press.eligibleForClick = false;
+            presses.Clear();
         }
     }
 }

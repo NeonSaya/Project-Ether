@@ -102,9 +102,10 @@ namespace OsuVR
                 background.color = WithAlpha(MainMenuStyle.Surface, 0.94f);
             MenuReveal.Fade(panel, duration: 0.20f);
 
-            var title = panel.Find("Title")?.GetComponent<TMP_Text>();
+            var title = panel.Find("Title")?.GetComponent<TextMeshProUGUI>();
             // 本地化组件会记住英文用的字体，并按语言切回已有的思源黑体。
             Display(title, MainMenuStyle.Foreground, 0.65f);
+            AttachPauseOutline(title);
             MainMenuStyle.Stroke(panel, 15, 34, 15, 16, MainMenuStyle.DimRule);
             MainMenuStyle.Stroke(panel, 15, 16, 57, 16, MainMenuStyle.DimRule);
             MainMenuStyle.HeaderSeam(panel, 69, 36, 0.64f);
@@ -140,6 +141,7 @@ namespace OsuVR
                 menu.countdownText,
                 Color.Lerp(MainMenuStyle.Foreground, MainMenuStyle.Cyan, 0.18f)
             );
+            AttachPauseOutline(menu.countdownText);
             if (menu.countdownPanel != null)
             {
                 var clock = menu.countdownPanel.transform;
@@ -176,17 +178,38 @@ namespace OsuVR
             text.characterSpacing = spacing;
         }
 
+        private static void AttachPauseOutline(TextMeshProUGUI text)
+        {
+            if (text == null)
+                return;
+            var outline = text.GetComponent<PauseTextOutline>();
+            if (outline == null)
+                outline = text.gameObject.AddComponent<PauseTextOutline>();
+            outline.Bind(text);
+        }
+
         // 只强化字形边缘，浅色幕布上也可读。调用方负责释放这份显示材质。
         internal static Material OutlineHint(TextMeshProUGUI text)
         {
+            return OutlineHint(text, 0.44f, 0.34f);
+        }
+
+        internal static Material OutlineHint(
+            TextMeshProUGUI text,
+            float outlineWidth,
+            float faceDilate
+        )
+        {
+            if (text == null)
+                return null;
             var source = text.fontSharedMaterial;
             if (source == null || !source.HasProperty(ShaderUtilities.ID_OutlineWidth))
                 return null;
 
             var material = new Material(source);
             material.SetColor(ShaderUtilities.ID_OutlineColor, MainMenuStyle.Surface);
-            material.SetFloat(ShaderUtilities.ID_OutlineWidth, 0.44f);
-            material.SetFloat(ShaderUtilities.ID_FaceDilate, 0.34f);
+            material.SetFloat(ShaderUtilities.ID_OutlineWidth, outlineWidth);
+            material.SetFloat(ShaderUtilities.ID_FaceDilate, faceDilate);
             var keyword = material.shader.keywordSpace.FindKeyword(ShaderUtilities.Keyword_Outline);
             if (keyword.isValid)
                 material.EnableKeyword(keyword);
@@ -197,5 +220,78 @@ namespace OsuVR
 
         private static Color WithAlpha(Color color, float alpha) =>
             new Color(color.r, color.g, color.b, alpha);
+    }
+
+    /// <summary>
+    /// 暂停标题与倒计时的独立深紫描边：不动字号、位置、颜色和队列；字体或材质被本地化替换后重建，
+    /// 且只释放本组件持有的材质副本，不改动全局共享字体材质。
+    /// </summary>
+    internal sealed class PauseTextOutline : MonoBehaviour
+    {
+        // 只加薄暗边、不加 FaceDilate，避免把数字笔画撑粗改变字形观感。
+        private const float OutlineWidth = 0.2f;
+        private const float FaceDilate = 0f;
+
+        private TextMeshProUGUI text;
+        private Material ownedMaterial;
+        private Material lastSourceMaterial;
+        private TMP_FontAsset lastFont;
+        private bool attempted;
+
+        internal void Bind(TextMeshProUGUI target)
+        {
+            text = target;
+            RefreshIfNeeded();
+        }
+
+        private void OnEnable()
+        {
+            RefreshIfNeeded();
+        }
+
+        private void LateUpdate()
+        {
+            RefreshIfNeeded();
+        }
+
+        private void OnDestroy()
+        {
+            ReleaseMaterial(ownedMaterial);
+            ownedMaterial = null;
+        }
+
+        private void RefreshIfNeeded()
+        {
+            if (text == null)
+                return;
+            if (ownedMaterial != null && text.fontSharedMaterial == ownedMaterial)
+                return;
+            if (
+                ownedMaterial == null
+                && attempted
+                && lastFont == text.font
+                && lastSourceMaterial == text.fontSharedMaterial
+            )
+                return;
+
+            lastFont = text.font;
+            lastSourceMaterial = text.fontSharedMaterial;
+            attempted = true;
+            var oldMaterial = ownedMaterial;
+            ownedMaterial = GameplayUiStyle.OutlineHint(text, OutlineWidth, FaceDilate);
+            // 文本已不再引用旧副本时才销毁，避免 TMP 渲染器短暂指向已销毁材质。
+            if (oldMaterial != null && text.fontSharedMaterial != oldMaterial)
+                ReleaseMaterial(oldMaterial);
+        }
+
+        private static void ReleaseMaterial(Material material)
+        {
+            if (material == null)
+                return;
+            if (Application.isPlaying)
+                Destroy(material);
+            else
+                DestroyImmediate(material);
+        }
     }
 }

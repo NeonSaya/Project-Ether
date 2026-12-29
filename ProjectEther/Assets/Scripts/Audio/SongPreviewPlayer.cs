@@ -30,6 +30,25 @@ namespace OsuVR
         private float fadeGain;
         private bool previewPlaying;
         private double previewEndDspTime;
+        private float exitFadeDuration;
+        private float exitFadeElapsed;
+        private float exitFadeFrom;
+        private bool exitingScene;
+
+        internal bool IsExiting
+        {
+            get
+            {
+                if (exitFadeDuration > 0f)
+                    return true;
+                if (!exitingScene)
+                    return false;
+                if (IsTransitionActive(VRSceneTransitionManager.Instance) && !AudioListener.pause)
+                    return true;
+                exitingScene = false;
+                return false;
+            }
+        }
 
         private void Awake()
         {
@@ -70,7 +89,7 @@ namespace OsuVR
         /// </summary>
         public void RequestPreview(BeatmapMetadata metadata)
         {
-            if (!isActiveAndEnabled)
+            if (!isActiveAndEnabled || IsExiting)
                 return;
 
             string audioPath = ResolveAudioPath(metadata);
@@ -100,6 +119,7 @@ namespace OsuVR
         /// </summary>
         public void StopPreview()
         {
+            exitingScene = false;
             CancelSelection();
             ReleaseClip();
             requestedAudioPath = null;
@@ -107,6 +127,90 @@ namespace OsuVR
             if (previewSource != null)
                 previewSource.volume = 0f;
         }
+
+        /// <summary>
+        /// 确认开演后取消未完成的试听请求，并在黑幕转暗期间短淡出后释放。
+        /// 没有可淡出的试听或转场不可用时立即停止。
+        /// </summary>
+        internal void FadeOutPreview()
+        {
+            if (IsExiting)
+                return;
+
+            var transition = VRSceneTransitionManager.Instance;
+            float duration =
+                transition != null && transition.isActiveAndEnabled
+                    ? Mathf.Min(FadeOutDuration, transition.fadeDuration)
+                    : 0f;
+            if (
+                !isActiveAndEnabled
+                || !(duration > 0f)
+                || !previewPlaying
+                || previewClip == null
+                || previewSource == null
+                || !previewSource.isActiveAndEnabled
+                || fadeGain <= 0f
+                || AudioListener.pause
+            )
+            {
+                StopPreview();
+                // 确认开演时即使正在去抖或加载，也要在离场转场期间阻止再次起音。
+                if (isActiveAndEnabled && duration > 0f && !AudioListener.pause)
+                    exitingScene = true;
+                return;
+            }
+
+            CancelSelection();
+            requestedAudioPath = null;
+            exitFadeFrom = fadeGain;
+            exitFadeElapsed = 0f;
+            exitFadeDuration = duration;
+            exitingScene = true;
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused && (exitFadeDuration > 0f || exitingScene))
+                StopPreview();
+        }
+
+        private void OnApplicationFocus(bool focused)
+        {
+            if (!focused && (exitFadeDuration > 0f || exitingScene))
+                StopPreview();
+        }
+
+        private void UpdateExitFade()
+        {
+            var transition = VRSceneTransitionManager.Instance;
+            bool transitionActive = IsTransitionActive(transition);
+            float remaining = (float)(previewEndDspTime - AudioSettings.dspTime);
+            exitFadeElapsed += Time.unscaledDeltaTime;
+            if (
+                !previewPlaying
+                || previewSource == null
+                || !previewSource.isActiveAndEnabled
+                || remaining <= 0f
+                || exitFadeElapsed >= exitFadeDuration
+                || !transitionActive
+                || AudioListener.pause
+            )
+            {
+                // 淡出完成后释放音频，但保留离场保护直到转场结束。
+                bool keepGuard = transitionActive && !AudioListener.pause;
+                StopPreview();
+                exitingScene = keepGuard;
+                return;
+            }
+
+            float progress = Mathf.SmoothStep(0f, 1f, exitFadeElapsed / exitFadeDuration);
+            // 片段临近自然结束时沿用更低的收尾音量，避免回弹。
+            fadeGain = Mathf.Min(exitFadeFrom * (1f - progress), remaining / FadeOutDuration);
+            ApplyVolume();
+        }
+
+        private static bool IsTransitionActive(VRSceneTransitionManager transition) =>
+            transition != null && transition.isActiveAndEnabled && transition.IsTransitioning;
 
         private IEnumerator PlaySelection(string audioPath, float previewTimeMs, uint version)
         {
@@ -191,6 +295,13 @@ namespace OsuVR
 
         private void Update()
         {
+            if (exitFadeDuration > 0f)
+            {
+                UpdateExitFade();
+                return;
+            }
+            if (exitingScene && !IsExiting)
+                exitingScene = false;
             if (previewPlaying)
             {
                 float remaining = (float)(previewEndDspTime - AudioSettings.dspTime);
@@ -227,6 +338,7 @@ namespace OsuVR
         private void CancelSelection()
         {
             requestVersion++;
+            exitFadeDuration = 0f;
             if (selectionRoutine != null)
             {
                 StopCoroutine(selectionRoutine);

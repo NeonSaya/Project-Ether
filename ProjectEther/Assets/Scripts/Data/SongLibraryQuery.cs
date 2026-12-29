@@ -81,6 +81,10 @@ namespace OsuVR
         )
         {
             var result = new List<BeatmapSet>();
+            // 每个筛选后的谱包只选一次排序用的难度，避免比较器反复扫描并转换难度名。
+            var sortable = RecentOnly
+                ? null
+                : new List<(BeatmapSet set, BeatmapMetadata key)>(catalog.Count);
             string[] words = Normalize(SearchText)
                 .Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
             foreach (var source in catalog)
@@ -104,12 +108,32 @@ namespace OsuVR
                 foreach (var difficulty in source.Difficulties)
                     if (Matches(difficulty, words))
                         visible.Difficulties.Add(difficulty);
-                if (visible.Difficulties.Count > 0)
+                if (visible.Difficulties.Count == 0)
+                    continue;
+                if (RecentOnly)
                     result.Add(visible);
+                else
+                    sortable.Add((visible, visible.GetDefaultDifficulty()));
             }
             // 最近游玩的输入已经按开播时间排列，保留其他页原来的排序偏好。
             if (!RecentOnly)
-                result.Sort((left, right) => Compare(left, right, originalLanguage));
+            {
+                sortable.Sort(
+                    (left, right) =>
+                    {
+                        int order = CompareTracks(left.key, right.key, SortMode, originalLanguage);
+                        if (order != 0)
+                            return Descending ? -order : order;
+                        return StringComparer.Ordinal.Compare(
+                            left.set.FolderPath,
+                            right.set.FolderPath
+                        );
+                    }
+                );
+                result.Capacity = sortable.Count;
+                foreach (var entry in sortable)
+                    result.Add(entry.set);
+            }
             else if (OldestFirst)
                 result.Reverse();
             return result;
@@ -159,19 +183,6 @@ namespace OsuVR
                 if (!text.Contains(word))
                     return false;
             return true;
-        }
-
-        private int Compare(BeatmapSet left, BeatmapSet right, bool originalLanguage)
-        {
-            int primary = CompareTracks(
-                left.GetDefaultDifficulty(),
-                right.GetDefaultDifficulty(),
-                SortMode,
-                originalLanguage
-            );
-            if (primary != 0)
-                return Descending ? -primary : primary;
-            return StringComparer.Ordinal.Compare(left.FolderPath, right.FolderPath);
         }
 
         internal static int CompareTracks(
