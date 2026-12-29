@@ -235,8 +235,8 @@ Whether you play each note or turn on AutoPlay, the stage should feel like it be
 - [x] **Song selection and previews** — Search, sort, filter, browse Favorites or Recent, or pick a random song. The library remembers your position when you return.
 - [x] **Media filters** — Find beatmap sets with a Storyboard or video. Selecting both includes sets with either.
 - [x] **Custom playlists** — Add and sort individual difficulties. Only playlists offer Next Song and carry Mods over. AutoPlay continues after a five-second countdown on the results screen. You can cancel it, and playback stops at the last song.
-- [ ] **Large libraries (awaiting release)** — Imports, scans and media checks run in the background. Pages overlap by one row in long lists. “Random song” picks each song once per round. Sorting keeps your place. If filters change which songs appear, the round starts over.
-- [ ] **Local scores (awaiting release)** — Each difficulty has one ranking across all Mods, highest score first and newest first on ties. Scores live in `LocalScores` alongside the `Songs` folder. Resetting settings keeps your scores, favourites and playlists.
+- [x] **Large libraries** — Imports, scans and media checks run in the background. Pages overlap by one row in long lists. “Random song” picks each song once per round. Sorting keeps your place. If filters change which songs appear, the round starts over.
+- [x] **Local scores** — Each difficulty has one ranking across all Mods, highest score first and newest first on ties. Scores live in `LocalScores` alongside the `Songs` folder. Resetting settings keeps your scores, favourites and playlists.
 
 ### Phase ???: Beyond the Stars — 🔭 Unity 6
 
