@@ -14,6 +14,7 @@ namespace OsuVR
         private readonly SimpleSongSelection owner;
         private readonly TMP_FontAsset font;
         private readonly RectTransform header;
+        private readonly CanvasGroup headerGroup;
         private readonly TextMeshProUGUI title;
         private readonly TextMeshProUGUI position;
         private readonly TextMeshProUGUI duration;
@@ -37,6 +38,7 @@ namespace OsuVR
             this.owner = owner;
             this.font = font;
             header = SongSelectionStyle.Rect(area, "PlaylistHeader", 0, 0, 390, 188);
+            headerGroup = header.gameObject.AddComponent<CanvasGroup>();
             var mode = Label(header, "PlaylistMode", 14, 6, 116, 38, 19);
             mode.color = MainMenuStyle.Cyan;
             mode.gameObject.AddComponent<LocalizedText>().SetKey("ui_playlist_mode");
@@ -115,7 +117,7 @@ namespace OsuVR
         }
 
         // 两个模式的切换键共用位置和大小，玩家可以在原处返回曲库。
-        internal void BuildModeSwitch(RectTransform parent, UnityAction action, bool exit)
+        internal Button BuildModeSwitch(RectTransform parent, UnityAction action, bool exit)
         {
             var button = ActionButton(
                 parent,
@@ -136,6 +138,7 @@ namespace OsuVR
             );
             button.GetComponentInChildren<TextMeshProUGUI>().color = MainMenuStyle.Cyan;
             MenuControlIcon.Beside(button, exit ? MenuSymbol.Return : MenuSymbol.Enter, exit);
+            return button;
         }
 
         private TextMeshProUGUI Label(
@@ -198,6 +201,7 @@ namespace OsuVR
         internal void RefreshSelection()
         {
             int index = owner.PlaylistIndex;
+            headerGroup.interactable = owner.CatalogReady;
             header.gameObject.SetActive(index >= 0);
             if (index < 0)
                 return;

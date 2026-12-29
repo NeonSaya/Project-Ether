@@ -1,6 +1,7 @@
 using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace OsuVR
@@ -192,6 +193,21 @@ namespace OsuVR
             SongSelectionStyle.ConfigureText(text, size);
         }
 
+        internal void ProtectRecycledButtons()
+        {
+            myButton.gameObject.AddComponent<RecycledRowPress>();
+            favoriteButton.gameObject.AddComponent<RecycledRowPress>();
+        }
+
+        internal void RebindFavorite(bool favorite, System.Action toggle)
+        {
+            favoriteButton.onClick.RemoveAllListeners();
+            favoriteButton.onClick.AddListener(() => toggle());
+            MenuControlSound.Watch(favoriteButton, $"Favorite/{_metadata?.OsuFilePath}");
+            SetFavorite(favorite);
+            RefreshDisplay();
+        }
+
         public void SetFavorite(bool value)
         {
             if (favoriteIcon == null)
@@ -249,6 +265,23 @@ namespace OsuVR
             missing = unavailable;
             favoriteButton.gameObject.SetActive(!missing);
             RefreshDisplay();
+        }
+    }
+
+    // 射线按下即消费，普通指针在抬起时才产生点击。行被复用时只取消该行尚未消费的按压。
+    internal sealed class RecycledRowPress : MonoBehaviour, IPointerDownHandler, IPointerUpHandler
+    {
+        private readonly System.Collections.Generic.HashSet<PointerEventData> presses = new();
+
+        public void OnPointerDown(PointerEventData data) => presses.Add(data);
+
+        public void OnPointerUp(PointerEventData data) => presses.Remove(data);
+
+        private void OnDisable()
+        {
+            foreach (var press in presses)
+                press.eligibleForClick = false;
+            presses.Clear();
         }
     }
 }
