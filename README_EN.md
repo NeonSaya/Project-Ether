@@ -17,9 +17,9 @@ What we want is to **fuse the exhilarating hit feedback of Beat Saber with the t
 
 With virtual ray pointers resting in your hands, every high-quality osu! beatmap becomes an audiovisual feast of pure sound waves and dazzling light.
 
-> 🟠 **Unity 6 beta · v0.8.3**
+> 🟠 **Unity 6 beta · v0.8.4**
 >
-> With shared 6DoF tracking, the stage stays in place from song selection through results. Hard Rock (HR) now flips the entire slider path with the map. Image-heavy Storyboards load frames as you play. We also fixed a bug that could leave you waiting minutes for results after a song ended.
+> Pick a difficulty to see your best score, then open “My scores” to revisit past results. You can track imports and scans on the song selection screen. Scrolling and switching songs are smoother in large libraries.
 
 > This branch brings the same gameplay to Unity 6 for testing. Play circles, sliders and spinners yourself, or let AutoPlay run through a playlist. The hall and stage share a star field. A preview lights up both sides of the hall, and the lights change colour with your grade on the results screen.
 >
@@ -144,7 +144,7 @@ Start with the data flow; it explains how the rest of the project fits together:
    * On a standalone headset, choose “Import Beatmap” in Settings and select one or more `.osz` files in the system file picker. For manual copies, use the paths below.
      - **PC**: `C:/Users/<YourUsername>/AppData/LocalLow/Nyaon/ProjectEther/Songs/`
      - **Android**: `Internal Storage/Android/data/com.Nyaon.ProjectEther/files/Songs/`
-   * Restart the game after copying files manually. Ether scans and extracts the archives and lists the available Standard difficulties on the song selection screen.
+   * After copying the files, go to song selection. Ether extracts `.osz` files and scans your library in the background. You can follow the progress there. After a batch import, you’ll see the number of imports, duplicates and failures. If the library fails to load, select “Retry”.
 
    > **Import tips** — When copying an extracted map, keep the `.osu` files, audio and images in their original folders. If you move the map folder out of `Songs`, you can import the original `.osz` again. If a new archive has the same name as an existing folder but different contents, Ether keeps both. Rename the new archive and import it again.
 
@@ -164,15 +164,17 @@ Start at the main menu. In the editor, run `MainMenuScene` first so the game can
 
 **Positioning the stage** — When you start the game, look straight ahead where you want the stage to appear. Once tracking is ready, you can lean in to read a title or step to one side. To change direction, use your headset’s recenter control.
 
-1. `MainMenuScene` (Main Interface): Adjust language, screen brightness, and most importantly, fine-tune audio latency based on your VR streaming situation.
-2. `SongSelectScene` (Song selection) — Search osu! Standard difficulties, filter by Storyboard or Video, browse Favorites or Recent, build playlists or preview a random song. Pick a difficulty, then turn on AutoPlay to watch or choose your Mods and play. BPM and duration reflect the selected speed. Both turn red for DT and green for HT.
+1. `MainMenuScene` (Main menu) — Choose your language or open Settings to adjust screen brightness and audio offset. You can edit your nickname on the Game tab. With haptics on, adjust the intensity and release the trigger to feel a short pulse in that controller.
+2. `SongSelectScene` (Song selection) — Search osu! Standard difficulties, filter by Storyboard or Video, or pick a song from Favorites, Recent or a playlist. Pick a difficulty and open Mods to turn on AutoPlay or choose other Mods. BPM and duration reflect the selected speed. Both turn red for DT and green for HT.
 3. `GameScene` (Gameplay Core): Need a break? Press `X` on the left controller or `A` on the right to open the pause panel. Press again to resume after a three-second countdown. You can also use `Menu` or `Options` where supported, or `Esc` on the keyboard. When Storyboard events or beatmap sounds still play out after the last note, a “Skip Outro” prompt appears at the bottom right. Selecting it goes straight to the results screen while the music keeps playing.
-4. `ResultScene` (Results Lobby) — Check your grade, score, accuracy, max combo and judgement counts. Retry the beatmap or return to song selection. Playlists add “Next Song” to keep going, and AutoPlay counts down five seconds before continuing unless you cancel it.
+4. `ResultScene` (Results) — Check your grade, score, accuracy, max combo and judgement counts. When you play the map yourself, you can see how your score compares with your previous best. Retry, return to song selection or choose “Next Song” in a playlist. AutoPlay continues after a five-second countdown unless you cancel it.
 
-**Tips for the Relax interaction mechanism**:
-* Throughout the entire gameplay, **you never need to press any physical buttons on the controllers** (trigger pulling is only needed for menu selection).
-* **It's all about "spatial hover"**: When the continuously shrinking approach circle on the incoming note perfectly overlaps with the note body, as long as your red-blue ray is pointing at the note area, the system registers a perfect judgement automatically!
-* **Slider** — Aim at the head, follow the slider ball and reverse direction at each repeat. A perfect slider requires the head, every tick and repeat, and the tail.
+**My scores** — Select a difficulty and open “My scores” to see the local ranking. Select a score to view the results and Mods for that play. Past scores keep the nickname you used at the time. AutoPlay and unfinished plays don’t count towards the ranking.
+
+**Playing a map** — Use the trigger to select menu items. During a song, aim with your rays to hit notes. You don’t need to press a button for each hit.
+
+* **Circle** — Aim either ray at the note as the approach circle shrinks to meet its edge.
+* **Slider** — Aim at the head, follow the ball and change direction at each repeat. A soft ring in the current combo colour lights up around the ball while you’re in range. For a perfect slider, catch the head, every light purple tick, each repeat and the tail. Hard Rock (HR) flips the entire slider path with the map.
 * **Handling Spinners**: When a large spinner appears, frantically draw circles within the spinner area with your ray like stirring coffee to rack up points!
 
 ---
@@ -213,7 +215,7 @@ Whether you play each note or turn on AutoPlay, the stage should feel like it be
 - [x] **Gameplay stage** — A 128-point spectrum runs along the floor lights and twin arcs. Higher graphics presets add realtime lighting and Effekseer particles that respond to the beat, hits and Kiai.
 - [x] **Circular hall** — The menus and results share a star field and a dark reflective floor. Previews light up both sides of the hall, and the colours change with your grade.
 - [x] **Dynamic stage** — Manual play and AutoPlay share the same stage. Timbre and harmony shape the palette. Distant lights spread out in layers from the opening trend and the song’s bass and treble balance, while the floor rails, near arcs, far arcs and side wings take turns leading. Beams fan out as a melody returns. Charts without media get the full show. Reflections use only the final composite of the video and Storyboard.
-- [ ] **Storyboard transitions** — Dim the side lights as the outro fades. Let a few particles catch the light along the outer arc during transitions, keeping the centre clear for notes.
+- [ ] **Storyboard transitions** — As the results screen comes in, the side lights fade from the far end of the stage towards you. We’re considering a few particles along the outer arc, away from the notes.
 - [x] **Stage alternatives** — Compared songs from fixed viewpoints for visuals, occlusion and frame time. Adopted Sonosthesia-style multi-band shaping and StageLightManeuver-style group handoffs in our own code and kept our local volumetric beams; Unity Splines is deferred, and neither the URP Volumetric Light package nor UnitySSGIURP is integrated.
 
 ### Phase 3: Classic osu! Features in VR
@@ -234,7 +236,8 @@ Whether you play each note or turn on AutoPlay, the stage should feel like it be
 - [x] **Song selection and previews** — Search, sort, filter, browse Favorites or Recent, or pick a random song. The library remembers your position when you return.
 - [x] **Media filters** — Find beatmap sets with a Storyboard or video. Selecting both includes sets with either.
 - [x] **Custom playlists** — Add and sort individual difficulties. Only playlists offer Next Song and carry Mods over. AutoPlay continues after a five-second countdown on the results screen. You can cancel it, and playback stops at the last song.
-- [ ] **Local scores (in development)** — Select “My scores” on the song selection screen to see every play you finished yourself on that difficulty. Scores with different Mods share one list, highest score first and newest first on ties. AutoPlay stays off the list. You can change your nickname in Settings. Past scores keep the name you used at the time.
+- [ ] **Large libraries (awaiting release)** — Imports, scans and media checks run in the background. Pages overlap by one row in long lists. “Random song” picks each song once per round. Sorting keeps your place. If filters change which songs appear, the round starts over.
+- [ ] **Local scores (awaiting release)** — Each difficulty has one ranking across all Mods, highest score first and newest first on ties. Scores live in `LocalScores` alongside the `Songs` folder. Resetting settings keeps your scores, favourites and playlists.
 
 ### Phase ???: Beyond the Stars — 🔭 Unity 6
 
