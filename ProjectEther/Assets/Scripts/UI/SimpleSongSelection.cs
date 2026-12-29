@@ -7,7 +7,7 @@ using UnityEngine.UI;
 
 namespace OsuVR
 {
-    public class SimpleSongSelection : MonoBehaviour
+    public partial class SimpleSongSelection : MonoBehaviour
     {
         [Header("UI 引用 - 列表区")]
         public Transform listContent;
@@ -65,6 +65,11 @@ namespace OsuVR
         private readonly List<SongItemView> songItemViews = new List<SongItemView>();
         private SongItemView currentSelectedView = null;
         private bool songListInitialized;
+        private bool windowed;
+        private int firstVisible = -1;
+        private const int WindowLimit = 50;
+        private const float RowHeight = 92f;
+        private const float RowStride = 96f;
         private bool restoringScrollPosition;
         private bool revealSelectedRow;
         private float pendingScrollPosition;
@@ -107,19 +112,13 @@ namespace OsuVR
         void Start()
         {
             AutoAttachLocalizedTexts();
-            Debug.Log($"[SimpleSongSelection] 歌曲文件夹: {BeatmapImporter.SongsDirectory}");
-            // Android: 拉取 Java 侧可能未送达的导入结果（Activity 重建/Unity 重启兜底），
-            // 内部会触发解压；随后 ImportNewOszFiles 再扫一遍剩余 .osz
             BeatmapImporter.PullPendingImports();
-            BeatmapImporter.ImportNewOszFiles();
 
             SetupButtonReferences();
             EnsureGameContext();
             libraryView =
                 GetComponent<SongSelectionView>() ?? gameObject.AddComponent<SongSelectionView>();
             libraryView.Build(this);
-            RefreshSongList();
-            BeatmapImporter.HasNewImport = false;
             GenerateModButtons();
 
             SetupButtonListeners();
@@ -132,8 +131,13 @@ namespace OsuVR
 
             UpdateToggleModsButtonText();
             LocalizationManager.ReloadAndNotify();
+            RefreshSongList();
+        }
+
+        private void RestoreReview()
+        {
             var context = GameContext.Instance;
-            if (context?.Review != null)
+            if (context?.Review != null && media == null && CatalogReady)
             {
                 libraryView.RestoreScores(context.Review);
                 context.Review = null;
@@ -143,18 +147,11 @@ namespace OsuVR
         void OnEnable()
         {
             LocalizationManager.OnLanguageChanged += OnLanguageChanged;
-            // 首次启用时由 Start 统一导入和建表，避免在引用接线前重复刷新。
-            if (!songListInitialized)
+            // 首次由 Start 接线。若在扫描中途离开，回来后重新取得完整快照。
+            if (libraryView == null && !songListInitialized && !refreshOnEnable)
                 return;
-
-            // 从设置返回时，检测是否有新歌曲导入并刷新列表
-            if (BeatmapImporter.HasNewImport)
-            {
-                BeatmapImporter.HasNewImport = false;
-                BeatmapImporter.ImportNewOszFiles();
+            if (refreshOnEnable || BeatmapImporter.HasNewImport)
                 RefreshSongList();
-                Debug.Log("[SimpleSongSelection] 检测到新导入，歌曲列表已刷新");
-            }
             else if (refreshQueryOnEnable)
             {
                 ApplyLibraryQuery(true);
@@ -168,6 +165,7 @@ namespace OsuVR
 
         void OnDisable()
         {
+            StopLibraryRead();
             string pending = libraryView?.TakePendingSearch();
             if (pending != null && GameContext.Instance != null)
             {
@@ -191,7 +189,7 @@ namespace OsuVR
 
         void LateUpdate()
         {
-            if (!restoringScrollPosition)
+            if (media != null || refreshQueryOnEnable || !restoringScrollPosition)
                 return;
 
             // 条目高度与 ContentSizeFitter 更新后再定位，避免首帧被布局重置到顶部。
@@ -202,7 +200,21 @@ namespace OsuVR
             {
                 cachedScrollRect.StopMovement();
                 cachedScrollRect.verticalNormalizedPosition = pendingScrollPosition;
-                if (revealSelectedRow && currentSelectedView != null)
+                UpdateVisibleWindow();
+                if (revealSelectedRow && windowed && selectedSet != null)
+                {
+                    int index = visibleSets.IndexOf(selectedSet);
+                    float height = cachedScrollRect.viewport.rect.height;
+                    float travel = cachedScrollRect.content.rect.height - height;
+                    if (index >= 0 && travel > 0)
+                        cachedScrollRect.verticalNormalizedPosition =
+                            1f
+                            - Mathf.Clamp01(
+                                (index * RowStride + (RowHeight - height) * 0.5f) / travel
+                            );
+                    UpdateVisibleWindow();
+                }
+                else if (revealSelectedRow && currentSelectedView != null)
                 {
                     var viewport = cachedScrollRect.viewport;
                     float travel = cachedScrollRect.content.rect.height - viewport.rect.height;
@@ -238,7 +250,13 @@ namespace OsuVR
 
         private void OnSongListScrolled(Vector2 position)
         {
-            if (songListInitialized && !restoringScrollPosition && GameContext.Instance != null)
+            UpdateVisibleWindow();
+            if (
+                songListInitialized
+                && media == null
+                && !restoringScrollPosition
+                && GameContext.Instance != null
+            )
                 SaveScroll(position.y);
         }
 
@@ -263,7 +281,7 @@ namespace OsuVR
                 context.SongSelectionBeatmapPath = selectedDifficulty?.OsuFilePath;
                 context.SongSelectionFolderPath = selectedSet?.FolderPath;
             }
-            if (!restoringScrollPosition && cachedScrollRect != null)
+            if (media == null && !restoringScrollPosition && cachedScrollRect != null)
                 SaveScroll(cachedScrollRect.verticalNormalizedPosition);
         }
 
@@ -407,11 +425,21 @@ namespace OsuVR
             }
         }
 
+        // 长列表的翻页按视口移动，避免万首时一次跨过几千首。
+        private float ScrollStep()
+        {
+            if (!windowed)
+                return scrollAmount / 1000f * 3f;
+            float height = cachedScrollRect.viewport.rect.height;
+            return Mathf.Max(RowStride, height - RowStride)
+                / Mathf.Max(1, cachedScrollRect.content.rect.height - height);
+        }
+
         public void ScrollUp()
         {
             if (cachedScrollRect == null)
                 return;
-            cachedScrollRect.verticalNormalizedPosition += scrollAmount / 1000f * 3f;
+            cachedScrollRect.verticalNormalizedPosition += ScrollStep();
             cachedScrollRect.verticalNormalizedPosition = Mathf.Clamp01(
                 cachedScrollRect.verticalNormalizedPosition
             );
@@ -421,7 +449,7 @@ namespace OsuVR
         {
             if (cachedScrollRect == null)
                 return;
-            cachedScrollRect.verticalNormalizedPosition -= scrollAmount / 1000f * 3f;
+            cachedScrollRect.verticalNormalizedPosition -= ScrollStep();
             cachedScrollRect.verticalNormalizedPosition = Mathf.Clamp01(
                 cachedScrollRect.verticalNormalizedPosition
             );
@@ -436,36 +464,29 @@ namespace OsuVR
             }
         }
 
-        public void RefreshSongList()
-        {
-            if (listContent == null)
-            {
-                Debug.LogError("[SimpleSongSelection] listContent 未设置！");
-                return;
-            }
-
-            if (songItemPrefab == null)
-            {
-                Debug.LogError("[SimpleSongSelection] songItemPrefab 未设置！请先创建预制体。");
-                return;
-            }
-
-            RebuildSongList(SongMetaLoader.ScanSongFolderGrouped());
-        }
-
         private void RebuildSongList(List<BeatmapSet> sets)
         {
             EnsureGameContext();
             CacheScrollRect();
             SaveSongSelectionState();
+            CancelRead(ref scan);
+            CancelRead(ref media);
+            progress = null;
+            videoReady = storyboardReady = false;
             beatmapSets = sets;
             RenderLibrary(false, true);
+            RestoreReview();
         }
 
         private void ApplyLibraryQuery(bool resetScroll, bool preferLastPlayed = false)
         {
             if (!songListInitialized)
+            {
+                if (resetScroll && GameContext.Instance != null)
+                    GameContext.Instance.SongSelectionScrollPosition = 1f;
+                libraryView?.RefreshLibrary(0, 0);
                 return;
+            }
             SaveSongSelectionState();
             RenderLibrary(resetScroll, false, preferLastPlayed);
         }
@@ -506,6 +527,7 @@ namespace OsuVR
             beatmapPath = remembered?.OsuFilePath;
             folderPath = remembered?.FolderPath;
 
+            firstVisible = -1;
             foreach (Transform child in listContent)
             {
                 // Destroy 延迟到帧末，先停用旧条目，使本帧布局只计算新列表。
@@ -521,6 +543,14 @@ namespace OsuVR
                 SettingsManager.Instance != null
                 && SettingsManager.Instance.Settings != null
                 && SettingsManager.Instance.Settings.displayOriginalLanguage;
+            if (WaitForMedia(closeMods, preferLastPlayed))
+            {
+                visibleSets = new List<BeatmapSet>();
+                selectionHiddenByQuery = remembered != null;
+                ClearSelection();
+                libraryView?.RefreshLibrary(0, beatmapSets.Count);
+                return;
+            }
             if (InPlaylist)
                 visibleSets = Playlists.Rows(listIndex, beatmapSets);
             else
@@ -536,8 +566,40 @@ namespace OsuVR
                 Debug.LogWarning("[SimpleSongSelection] 未找到歌曲");
             }
 
-            foreach (var set in visibleSets)
+            // 大曲库仅保留视口和上下缓冲区，内容高度仍按整个查询结果计算。
+            var layout = listContent.GetComponent<VerticalLayoutGroup>();
+            var fitter = listContent.GetComponent<ContentSizeFitter>();
+            bool useWindow =
+                visibleSets.Count > WindowLimit
+                && cachedScrollRect != null
+                && cachedScrollRect.viewport != null
+                && layout != null
+                && fitter != null;
+            if (windowed != useWindow)
             {
+                layout.enabled = !useWindow;
+                fitter.enabled = !useWindow;
+                windowed = useWindow;
+            }
+            int rowCount = visibleSets.Count;
+            if (windowed)
+            {
+                var rect = (RectTransform)listContent;
+                rect.SetSizeWithCurrentAnchors(
+                    RectTransform.Axis.Vertical,
+                    (rowCount - 1) * RowStride + RowHeight
+                );
+                rowCount = Mathf.Min(
+                    rowCount,
+                    Mathf.Max(
+                        12,
+                        Mathf.CeilToInt(cachedScrollRect.viewport.rect.height / RowStride) + 5
+                    )
+                );
+            }
+            for (int i = 0; i < rowCount; i++)
+            {
+                var set = visibleSets[i];
                 GameObject obj = Instantiate(songItemPrefab, listContent);
                 obj.transform.localScale = Vector3.one;
                 obj.transform.localPosition = Vector3.zero;
@@ -557,6 +619,8 @@ namespace OsuVR
                         () => ToggleFavorite(set.FolderPath),
                         titleText != null ? titleText.font : null
                     );
+                    if (windowed)
+                        view.ProtectRecycledButtons();
                     if (InPlaylist)
                         view.ShowPlaylistPosition(songItemViews.Count + 1, set.Missing);
                     songItemViews.Add(view);
@@ -567,6 +631,12 @@ namespace OsuVR
                 }
             }
 
+            if (windowed)
+            {
+                firstVisible = 0;
+                for (int i = 0; i < songItemViews.Count; i++)
+                    PlaceSong(songItemViews[i], i);
+            }
             libraryView?.RefreshLibrary(visibleSets.Count, beatmapSets.Count);
             if (InPlaylist)
             {
@@ -611,11 +681,67 @@ namespace OsuVR
             SaveSongSelectionState();
         }
 
+        private static void PlaceSong(SongItemView view, int index)
+        {
+            var rect = (RectTransform)view.transform;
+            rect.pivot = rect.anchorMin = new Vector2(0, 1);
+            rect.anchorMax = Vector2.one;
+            rect.sizeDelta = new Vector2(0, RowHeight);
+            rect.anchoredPosition = new Vector2(0, -index * RowStride);
+        }
+
+        private void UpdateVisibleWindow()
+        {
+            if (!windowed || firstVisible < 0 || songItemViews.Count == 0)
+                return;
+            var rect = (RectTransform)listContent;
+            int count = songItemViews.Count;
+            int next = Mathf.Clamp(
+                Mathf.FloorToInt(rect.anchoredPosition.y / RowStride) - 2,
+                0,
+                visibleSets.Count - count
+            );
+            if (next == firstVisible)
+                return;
+            // 已经在视口内的行保持对象身份，不重置悬停和两手指向。
+            for (int i = next; i < next + count; i++)
+            {
+                if (i >= firstVisible && i < firstVisible + count)
+                    continue;
+                var view = songItemViews[i % count];
+                var set = visibleSets[i];
+                if (currentSelectedView == view)
+                    currentSelectedView = null;
+                view.gameObject.SetActive(false);
+                view.Setup(
+                    DefaultDifficulty(set),
+                    set.Difficulties.Count,
+                    _ => OnBeatmapSetSelected(set)
+                );
+                view.RebindFavorite(
+                    IsFavorite(set.FolderPath),
+                    () => ToggleFavorite(set.FolderPath)
+                );
+                PlaceSong(view, i);
+                if (InPlaylist)
+                    view.ShowPlaylistPosition(i + 1, set.Missing);
+                if (selectedSet == set)
+                {
+                    view.SetSelected(true);
+                    currentSelectedView = view;
+                }
+                view.gameObject.SetActive(true);
+            }
+            firstVisible = next;
+        }
+
         internal void PlaylistAdded() =>
             ShowToast(LocalizationManager.GetText("ui_playlist_added"));
 
         internal void OpenPlaylist(int index)
         {
+            if (!CatalogReady)
+                return;
             if (!InPlaylist)
                 CommitPendingSearch();
             SaveSongSelectionState();
@@ -876,6 +1002,7 @@ namespace OsuVR
             if (currentSelectedView != null)
             {
                 currentSelectedView.SetSelected(false);
+                currentSelectedView = null;
             }
 
             foreach (var view in songItemViews)
@@ -1417,6 +1544,7 @@ namespace OsuVR
 
         public void GoBack()
         {
+            StopLibraryRead();
             MenuSounds.Play(MenuCue.Back, "Song/Back");
             SaveSongSelectionState();
             if (songPreviewPlayer != null)
@@ -1432,6 +1560,7 @@ namespace OsuVR
 
             EnsureGameContext();
             var context = GameContext.Instance;
+            StopLibraryRead();
             context.OpenSettingsForImport = true;
             if (transition != null)
                 transition.TransitionToScene(context.SettingsSceneName);

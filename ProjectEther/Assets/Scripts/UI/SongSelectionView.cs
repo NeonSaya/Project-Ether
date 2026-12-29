@@ -35,6 +35,10 @@ namespace OsuVR
         private Button clearFilters;
         private Button resetFilters;
         private Button clearEmptyFilters;
+        private Button retryLibrary;
+        private Button openPlaylists;
+        private string loadingCaption;
+        private bool loadFailed;
         private Button importEmptyLibrary;
         private Button selectedFavorite;
         private Button direction;
@@ -125,7 +129,7 @@ namespace OsuVR
             title.color = MainMenuStyle.Foreground;
             Bind(title, "ui_library_title");
             playlists = new PlaylistMenu(owner, area, font);
-            playlists.BuildModeSwitch(left, () => ShowPlaylists(false), false);
+            openPlaylists = playlists.BuildModeSwitch(left, () => ShowPlaylists(false), false);
             randomSong = LocalButton(
                 left,
                 "LibraryRandom",
@@ -394,6 +398,8 @@ namespace OsuVR
 
         private void ShowPlaylists(bool add)
         {
+            if (!owner.CatalogReady)
+                return;
             FlushSearch();
             sortMenu.gameObject.SetActive(false);
             filterMenu.gameObject.SetActive(false);
@@ -696,6 +702,19 @@ namespace OsuVR
                 15,
                 MenuCue.Open
             );
+            retryLibrary = LocalButton(
+                empty,
+                "RetryLibrary",
+                "ui_library_retry",
+                owner.RefreshSongList,
+                74,
+                210,
+                194,
+                42,
+                15,
+                MenuCue.Tap
+            );
+            retryLibrary.gameObject.SetActive(false);
             empty.gameObject.SetActive(false);
         }
 
@@ -1139,6 +1158,13 @@ namespace OsuVR
 
         private void LateUpdate()
         {
+            // 长曲库不要让滑块缩到射线无法命中的尺寸，保留整条轨道和原有方向。
+            if (libraryScrollbar != null && libraryScrollbar.gameObject.activeInHierarchy)
+            {
+                float height = ((RectTransform)libraryScrollbar.handleRect.parent).rect.height;
+                if (height > 36f && libraryScrollbar.size * height < 36f)
+                    libraryScrollbar.size = 36f / height;
+            }
             if (
                 pendingDifficulty == null
                 || difficultyScroll == null
@@ -1189,8 +1215,31 @@ namespace OsuVR
             scores?.SetVisible(visible);
         }
 
+        internal void SetLibraryStatus(string caption, bool failed = false)
+        {
+            if (empty == null || (loadingCaption == caption && loadFailed == failed))
+                return;
+            bool changed = (loadingCaption == null) != (caption == null) || loadFailed != failed;
+            loadFailed = failed;
+            loadingCaption = caption;
+            if (changed)
+                RefreshQueryControls();
+            else if (caption != null)
+                emptyMessage.text = caption;
+        }
+
         private void RefreshEmptyState()
         {
+            if (loadingCaption != null)
+            {
+                empty.gameObject.SetActive(true);
+                clearEmptyFilters.gameObject.SetActive(false);
+                importEmptyLibrary.gameObject.SetActive(false);
+                retryLibrary.gameObject.SetActive(loadFailed);
+                emptyMessage.text = loadingCaption;
+                return;
+            }
+            retryLibrary.gameObject.SetActive(false);
             empty.gameObject.SetActive(visibleCount == 0);
             clearEmptyFilters.gameObject.SetActive(!owner.InPlaylist && totalCount > 0);
             importEmptyLibrary.gameObject.SetActive(!owner.InPlaylist && totalCount == 0);
@@ -1326,6 +1375,13 @@ namespace OsuVR
             RefreshSession();
             keyboard?.RefreshLanguage();
             playlists?.RefreshLanguage();
+            // 扫描期间没有选中曲目，语言切换也要同步刷新详情区的提示。
+            if (loadingCaption != null)
+            {
+                metadata.text = LocalizationManager.GetText("ui_library_pick_hint");
+                if (loadFailed)
+                    loadingCaption = LocalizationManager.GetText("ui_library_read_failed");
+            }
             scores?.Refresh();
             RefreshQueryControls();
             if (owner != null && owner.openModButton != null)
@@ -1337,6 +1393,7 @@ namespace OsuVR
         {
             if (count == null)
                 return;
+            openPlaylists.interactable = owner.CatalogReady;
             libraryHeader.gameObject.SetActive(!owner.InPlaylist);
             RefreshPlayAction();
             playlists.RefreshSelection();
@@ -1353,11 +1410,13 @@ namespace OsuVR
                 visibleCount,
                 totalCount
             );
+            if (loadingCaption != null)
+                count.text = "";
             keyboard?.SetResultCount(pendingSearch == null ? count.text : null);
             clearFilters.gameObject.SetActive(visibleCount > 0 && query.HasFilters);
             resetFilters.gameObject.SetActive(totalCount > 0);
             RefreshEmptyState();
-            randomSong.interactable = visibleCount > 0;
+            randomSong.interactable = visibleCount > 0 && loadingCaption == null;
             randomSong.GetComponentInChildren<TextMeshProUGUI>().color =
                 visibleCount > 0 ? MainMenuStyle.Foreground : MainMenuStyle.Muted;
             MainMenuStyle.StyleTab(all, !query.FavoritesOnly && !query.RecentOnly);

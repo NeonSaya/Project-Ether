@@ -77,6 +77,8 @@ namespace OsuVR
         private bool hasGameplaySurface;
         private GameObject currentUIHoverObject;
         private GameObject previousUIHoverObject;
+        private SongItemView hoveredSong;
+        private BeatmapMetadata hoveredMap;
 
         // --- UI 交互状态 (ExecuteEvents 方式) ---
         private PointerEventData pointerData;
@@ -767,7 +769,17 @@ namespace OsuVR
             if (hoverPointerData == null)
                 hoverPointerData = new PointerEventData(eventSystem);
 
-            if (currentUIHoverObject != null && currentUIHoverObject != previousUIHoverObject)
+            // 跳滚恰好落在同一个复用槽位时，两只手各自重新进入新曲目的悬停状态。
+            bool changed = currentUIHoverObject != previousUIHoverObject;
+            if (changed || currentUIHoverObject == null)
+                hoveredSong =
+                    currentUIHoverObject != null
+                        ? currentUIHoverObject.GetComponentInParent<SongItemView>()
+                        : null;
+            var map = hoveredSong != null ? hoveredSong.Metadata : null;
+            bool rebound = map != hoveredMap;
+            hoveredMap = map;
+            if (currentUIHoverObject != null && (changed || rebound))
             {
                 if (previousUIHoverObject != null)
                     ExecuteEvents.ExecuteHierarchy<IPointerExitHandler>(

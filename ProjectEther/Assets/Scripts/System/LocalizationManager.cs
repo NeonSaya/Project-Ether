@@ -452,6 +452,65 @@ namespace OsuVR
                     "ui_import_cancelled",
                     new[] { "Import cancelled", "导入已取消", "キャンセルされました" }
                 },
+                {
+                    "ui_library_loading",
+                    new[] { "Reading library…", "正在读取曲库…", "ライブラリを読み込み中…" }
+                },
+                {
+                    "ui_library_indexing",
+                    new[]
+                    {
+                        "Scanning folders  {0} / {1}",
+                        "扫描文件夹  {0} / {1}",
+                        "フォルダーを確認中  {0} / {1}",
+                    }
+                },
+                {
+                    "ui_library_grouping",
+                    new[]
+                    {
+                        "Organizing maps  {0} / {1}",
+                        "整理谱面  {0} / {1}",
+                        "譜面を整理中  {0} / {1}",
+                    }
+                },
+                {
+                    "ui_library_importing",
+                    new[]
+                    {
+                        "Importing  {0} / {1}",
+                        "正在导入  {0} / {1}",
+                        "インポート中  {0} / {1}",
+                    }
+                },
+                {
+                    "ui_library_media",
+                    new[]
+                    {
+                        "Checking media  {0} / {1}",
+                        "检查媒体  {0} / {1}",
+                        "メディアを確認中  {0} / {1}",
+                    }
+                },
+                {
+                    "ui_library_read_failed",
+                    new[]
+                    {
+                        "Couldn’t read the library",
+                        "未能读取曲库",
+                        "ライブラリを読み込めません",
+                    }
+                },
+                { "ui_library_retry", new[] { "Retry", "重新读取", "再読み込み" } },
+                {
+                    "ui_import_summary",
+                    new[]
+                    {
+                        "Imported {0}   ·   Duplicates {1}   ·   Failed {2}",
+                        "导入 {0}   ·   重复 {1}   ·   失败 {2}",
+                        "追加 {0}   ·   重複 {1}   ·   失敗 {2}",
+                    }
+                },
                 { "ui_import_error", new[] { "Import failed", "导入失败", "インポート失敗" } },
                 {
                     "ui_import_partial_error",

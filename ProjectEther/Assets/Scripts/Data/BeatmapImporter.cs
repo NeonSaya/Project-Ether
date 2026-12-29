@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Security.Cryptography;
+using System.Threading;
+using System.Threading.Tasks;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -125,6 +127,11 @@ namespace OsuVR
         )
         {
             PullPendingImports();
+            if (nativeProgress != null)
+            {
+                VRToast.Show(nativeProgress.Caption(), Color.white);
+                return;
+            }
             _onFilePicked = onComplete;
 
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -243,79 +250,9 @@ namespace OsuVR
                 return;
             }
 
-            if (message.StartsWith("ok:"))
+            if (message.StartsWith("ok:", StringComparison.Ordinal))
             {
-                var imported = new List<string>();
-                var duplicates = new List<string>();
-                var errors = new List<string>();
-                foreach (var token in message.Substring(3).Split('|'))
-                {
-                    if (token.StartsWith("err:"))
-                    {
-                        errors.Add(token.Substring(4));
-                        continue;
-                    }
-                    if (token.Length == 0)
-                        continue;
-                    if (
-                        token != Path.GetFileName(token)
-                        || token.Contains("\\")
-                        || !token.EndsWith(".osz", StringComparison.OrdinalIgnoreCase)
-                    )
-                    {
-                        errors.Add(LocalizationManager.GetText("ui_import_invalid_filename"));
-                        continue;
-                    }
-
-                    string name = Path.GetFileNameWithoutExtension(token);
-                    if (!IsFolderName(name))
-                    {
-                        errors.Add(LocalizationManager.GetText("ui_import_invalid_filename"));
-                        continue;
-                    }
-                    string path = Path.Combine(SongsDirectory, token);
-                    // 选歌启动扫描可能先完成解压，迟到的保存结果仍可正确报告已存在。
-                    if (!File.Exists(path) && Directory.Exists(Path.Combine(SongsDirectory, name)))
-                    {
-                        duplicates.Add(name);
-                        continue;
-                    }
-                    if (ImportOsz(path, out bool duplicate, out string error))
-                    {
-                        if (duplicate)
-                            duplicates.Add(name);
-                        else
-                            imported.Add(name);
-                    }
-                    else
-                        errors.Add($"{name}: {error}");
-                }
-
-                if (imported.Count == 0 && duplicates.Count == 0)
-                {
-                    CompleteImport(ImportResult.Error, string.Join("\n", errors));
-                    return;
-                }
-
-                if (imported.Count > 0)
-                    HasNewImport = true;
-                bool duplicatesOnly = imported.Count == 0;
-                string detail = string.Join(", ", duplicatesOnly ? duplicates : imported);
-                if (!duplicatesOnly && duplicates.Count > 0)
-                    detail +=
-                        "\n"
-                        + string.Format(
-                            LocalizationManager.GetText("ui_import_duplicate"),
-                            string.Join(", ", duplicates)
-                        );
-                if (errors.Count > 0)
-                    detail +=
-                        "\n"
-                        + string.Format(
-                            LocalizationManager.GetText("ui_import_partial_error"),
-                            string.Join("\n", errors)
-                        );
-                CompleteImport(ImportResult.Success, detail, duplicatesOnly);
+                ImportPicked(message.Substring(3).Split('|'));
             }
             else if (message.StartsWith("err:"))
             {
@@ -396,47 +333,175 @@ namespace OsuVR
         //  OSZ 解压
         // ============================================================
 
+        // 在主线程先取路径和初始化多语言字典。后台操作只处理文件，不能触发 PlayerPrefs。
+        // 给原同步调用方保留入口。选歌与 Android 文件选择器均使用下面的非阻塞路径。
         public static void ImportNewOszFiles()
         {
-            var oszFiles = Array.FindAll(
-                Directory.GetFiles(SongsDirectory),
-                path => path.EndsWith(".osz", StringComparison.OrdinalIgnoreCase)
-            );
-            if (oszFiles.Length == 0)
-                return;
+            var folder = SongsDirectory;
+            var status = new LibraryProgress();
+            var batch = LibraryProgress.Exclusive(() => ImportFromFolder(folder, status, default));
+            batch.Report(false);
+        }
 
-            Debug.Log($"[Importer] 发现 {oszFiles.Length} 个新 .osz 文件，准备解压...");
-            var duplicates = new List<string>();
-            var errors = new List<string>();
-            foreach (var oszPath in oszFiles)
+        internal static Task<Batch> ImportFromFolderAsync(
+            LibraryProgress progress,
+            CancellationToken token
+        )
+        {
+            string folder = SongsDirectory;
+            LocalizationManager.GetCurrentLanguage();
+            return LibraryProgress.Run(() => ImportFromFolder(folder, progress, token), token);
+        }
+
+        private static Batch ImportFromFolder(
+            string folder,
+            LibraryProgress progress,
+            CancellationToken token
+        )
+        {
+            var names = new List<string>();
+            foreach (string path in Directory.EnumerateFiles(folder))
             {
-                if (ImportOsz(oszPath, out bool duplicate, out string error))
+                token.ThrowIfCancellationRequested();
+                if (path.EndsWith(".osz", StringComparison.OrdinalIgnoreCase))
+                    names.Add(Path.GetFileName(path));
+            }
+            return ImportFiles(folder, names, progress, token);
+        }
+
+        private static LibraryProgress nativeProgress;
+        internal static string ImportStatus => nativeProgress?.Caption();
+
+        // 文件选择器的结果独立于设置页面，返回大厅后也必须完成已领取的批次。
+        private static async void ImportPicked(string[] names)
+        {
+            var progress = new LibraryProgress();
+            nativeProgress = progress;
+            try
+            {
+                string folder = SongsDirectory;
+                LocalizationManager.GetCurrentLanguage();
+                var batch = await LibraryProgress.Run(
+                    () => ImportFiles(folder, names, progress, default),
+                    default
+                );
+                if (batch.Added.Count > 0)
+                    HasNewImport = true;
+                batch.Report(true);
+            }
+            catch (Exception e)
+            {
+                CompleteImport(ImportResult.Error, e.Message);
+            }
+            finally
+            {
+                if (nativeProgress == progress)
+                    nativeProgress = null;
+            }
+        }
+
+        internal sealed class Batch
+        {
+            internal readonly List<string> Added = new();
+            internal readonly List<string> Duplicates = new();
+            internal readonly List<string> Errors = new();
+
+            internal void Report(bool native)
+            {
+                int total = Added.Count + Duplicates.Count + Errors.Count;
+                if (total == 0 && !native)
+                    return;
+                bool success = Added.Count + Duplicates.Count > 0;
+                bool duplicatesOnly = success && Added.Count == 0;
+                string detail = string.Join(", ", duplicatesOnly ? Duplicates : Added);
+                if (!duplicatesOnly && Duplicates.Count > 0)
+                    detail +=
+                        "\n"
+                        + string.Format(
+                            LocalizationManager.GetText("ui_import_duplicate"),
+                            string.Join(", ", Duplicates)
+                        );
+                if (Errors.Count > 0)
                 {
-                    if (duplicate)
-                        duplicates.Add(Path.GetFileNameWithoutExtension(oszPath));
+                    string errors = string.Join("\n", Errors);
+                    detail = success
+                        ? detail
+                            + "\n"
+                            + string.Format(
+                                LocalizationManager.GetText("ui_import_partial_error"),
+                                errors
+                            )
+                        : errors;
                 }
-                else
-                    errors.Add($"{Path.GetFileName(oszPath)}: {error}");
+                var result = success ? ImportResult.Success : ImportResult.Error;
+                if (native && total <= 1)
+                {
+                    CompleteImport(result, detail, duplicatesOnly);
+                    return;
+                }
+                string summary = string.Format(
+                    LocalizationManager.GetText("ui_import_summary"),
+                    Added.Count,
+                    Duplicates.Count,
+                    Errors.Count
+                );
+                if (Errors.Count > 0)
+                    summary += "\n" + Errors[0];
+                VRToast.Show(
+                    summary,
+                    !success ? Color.red
+                        : Errors.Count > 0 || duplicatesOnly ? new Color(1f, 0.85f, 0.3f)
+                        : Color.green,
+                    Errors.Count > 0 ? 8f : 5f
+                );
+                if (native)
+                    InvokeCallback(result, detail);
             }
+        }
 
-            if (duplicates.Count > 0)
+        private static Batch ImportFiles(
+            string folder,
+            IReadOnlyList<string> names,
+            LibraryProgress progress,
+            CancellationToken token
+        )
+        {
+            var batch = new Batch();
+            if (names.Count > 0)
+                progress.Begin("ui_library_importing", names.Count);
+            foreach (string name in names)
             {
-                string detail = string.Join(", ", duplicates);
-                Debug.Log($"[Importer] 跳过 {duplicates.Count} 个重复谱面: {detail}");
-                VRToast.Show(
-                    string.Format(LocalizationManager.GetText("ui_import_duplicate"), detail),
-                    new Color(1f, 0.85f, 0.3f),
-                    5f
-                );
+                // 当前包必须完成暂存、验证和发布。只在两个包之间响应离场取消。
+                token.ThrowIfCancellationRequested();
+                if (name.StartsWith("err:", StringComparison.Ordinal))
+                    batch.Errors.Add(name.Substring(4));
+                else if (name.Length != 0)
+                    ImportOne(folder, name, batch);
+                progress.Advance();
             }
-            if (errors.Count > 0)
-                VRToast.Show(
-                    LocalizationManager.GetText("ui_import_error")
-                        + "\n"
-                        + string.Join("\n", errors),
-                    Color.red,
-                    8f
-                );
+            return batch;
+        }
+
+        private static void ImportOne(string folder, string token, Batch batch)
+        {
+            if (
+                token != Path.GetFileName(token)
+                || token.Contains("\\")
+                || !token.EndsWith(".osz", StringComparison.OrdinalIgnoreCase)
+                || !IsFolderName(Path.GetFileNameWithoutExtension(token))
+            )
+            {
+                batch.Errors.Add(LocalizationManager.GetText("ui_import_invalid_filename"));
+                return;
+            }
+            string name = Path.GetFileNameWithoutExtension(token);
+            string path = Path.Combine(folder, token);
+            if (!File.Exists(path) && Directory.Exists(Path.Combine(folder, name)))
+                batch.Duplicates.Add(name);
+            else if (ImportOsz(path, out bool duplicate, out string error))
+                (duplicate ? batch.Duplicates : batch.Added).Add(name);
+            else
+                batch.Errors.Add($"{name}: {error}");
         }
 
         // 明确标作备份的子目录只随主谱包保存，不参与难度目录选择。
@@ -767,6 +832,18 @@ namespace OsuVR
         private void Start()
         {
             BeatmapImporter.PullPendingImports();
+        }
+
+        private float nextProgress;
+
+        private void Update()
+        {
+            if (Time.unscaledTime < nextProgress)
+                return;
+            nextProgress = Time.unscaledTime + 0.4f;
+            var status = BeatmapImporter.ImportStatus;
+            if (status != null)
+                VRToast.Show(status, Color.white, 1f);
         }
 
         private void OnApplicationPause(bool paused)

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using OsuVR.Storyboard.Data;
 using UnityEngine;
 
@@ -52,17 +53,17 @@ namespace OsuVR.Storyboard
         }
 
         // 只在首次启用筛选时检查。找到一张可用图就退出，不解析整条演出时间轴。
-        internal static bool HasVisualStoryboard(BeatmapSet set)
+        internal static bool HasVisualStoryboard(BeatmapSet set, CancellationToken token = default)
         {
             try
             {
                 var osb = FindStoryboard(set.FolderPath);
-                if (osb != null && ContainsVisual(set.FolderPath, osb, true))
+                if (osb != null && ContainsVisual(set.FolderPath, osb, true, token))
                     return true;
                 foreach (var map in set.Difficulties)
                     if (
                         map.HasInlineVisual
-                        && ContainsVisual(set.FolderPath, map.OsuFilePath, false)
+                        && ContainsVisual(set.FolderPath, map.OsuFilePath, false, token)
                     )
                         return true;
             }
@@ -77,7 +78,12 @@ namespace OsuVR.Storyboard
             return false;
         }
 
-        private static bool ContainsVisual(string folder, string path, bool shared)
+        private static bool ContainsVisual(
+            string folder,
+            string path,
+            bool shared,
+            CancellationToken token
+        )
         {
             var variables = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var missing = new HashSet<string>(StringComparer.Ordinal);
@@ -85,6 +91,7 @@ namespace OsuVR.Storyboard
             bool definitions = false;
             foreach (string line in File.ReadLines(path))
             {
+                token.ThrowIfCancellationRequested();
                 if (line.Length == 0 || line[0] == ' ' || line[0] == '_' || line[0] == '/')
                     continue;
                 if (line[0] == '[')
@@ -138,7 +145,7 @@ namespace OsuVR.Storyboard
                 return false;
             try
             {
-                return File.Exists(StoryboardRenderer.ResolveStoryboardAssetPath(folder, path));
+                return File.Exists(BeatmapAssetPath.ResolveMediaFile(folder, path));
             }
             catch (System.Exception ex)
                 when (ex is IOException
