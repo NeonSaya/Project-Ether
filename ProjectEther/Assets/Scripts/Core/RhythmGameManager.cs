@@ -123,6 +123,10 @@ namespace OsuVR
         [SerializeField]
         private double gameStartDspTime = 0;
 
+        private PerformanceClock performanceClock;
+        private bool performanceHasFocus;
+        private bool performanceApplicationPaused;
+
         private double pauseStartDspTime = 0; // 暂停时的 DSP 时间
 
         // 恢复倒计时结束前仍处于暂停；不要把开局缓冲期当作暂停。
@@ -349,6 +353,7 @@ namespace OsuVR
 
             if (!IsInOutro)
             {
+                performanceClock.Freeze(AudioSettings.dspTime);
                 IsInOutro = true;
                 OutroStartTimeMs = outroEndMs = currentMusicTimeMs;
                 var settings = SettingsManager.Instance?.Settings;
@@ -434,12 +439,16 @@ namespace OsuVR
                 );
 
                 ResultData result = scoreManager.GetResultData();
-                if (!useAutoPlay && scoreFile != null)
-                    result.localScore = LocalScoreStore.Current.Record(
-                        scoreFile,
-                        playerName,
-                        result
-                    );
+                if (!useAutoPlay)
+                {
+                    result.playTime = (float)performanceClock.Seconds;
+                    if (scoreFile != null)
+                        result.localScore = LocalScoreStore.Current.Record(
+                            scoreFile,
+                            playerName,
+                            result
+                        );
+                }
 
                 // 保存到全局上下文 (用于结算场景显示和重试)
                 if (GameContext.Instance != null)
@@ -488,6 +497,7 @@ namespace OsuVR
                 if (bufferStartDspTime > 0)
                 {
                     double currentDspTime = AudioSettings.dspTime;
+                    performanceClock.ReachScheduledStart(currentDspTime);
                     // 预约播放会提前报告 isPlaying，等音乐真正开始后才记入最近游玩。
                     if (
                         playedBeatmapPath == null
@@ -625,6 +635,7 @@ namespace OsuVR
             // 设置缓冲期状态（还未正式开始游戏）
             isPlaying = false; // 注意：这里先设置为false，等缓冲期结束再设为true
             isMusicPlaying = false;
+            UpdatePerformanceClock(currentDspTime);
 
             Debug.Log($"游戏计划设置完成:");
             Debug.Log($"当前DSP时间: {currentDspTime:F3}s");
@@ -714,6 +725,7 @@ namespace OsuVR
             isPlaying = true;
             isMusicPlaying = true;
             introSkipped = true;
+            UpdatePerformanceClock(now);
             playedBeatmapPath = currentBeatmapPath;
             EtherealEnvironment.Instance?.ResetBeatTiming(this);
             StoryboardRenderer.Instance?.SeekToMusicTime(currentMusicTimeMs);
@@ -732,6 +744,7 @@ namespace OsuVR
             Debug.Log($"正在从路径加载谱面: {absoluteOsuFilePath}");
 
             // 0. 停止之前的游戏状态
+            performanceClock = default;
             CancelInvoke(nameof(StartGame));
             StopAllCoroutines();
             preparingAudio = false;
@@ -1258,6 +1271,7 @@ namespace OsuVR
 
             isPlaying = true;
             bufferStartDspTime = 0; // 清除缓冲期开始时间
+            UpdatePerformanceClock(AudioSettings.dspTime);
 
             // 注意: 不重置 nextNoteIndex！缓冲期已正确推进了它。
             // 重置会导致早期生成的音符被重复生成并被误判为 miss。
@@ -1285,6 +1299,8 @@ namespace OsuVR
             OutroStartTimeMs = outroEndMs = 0d;
             pauseStartDspTime = 0;
             introSkipped = false;
+            performanceClock = default;
+            performanceHasFocus = Application.isFocused;
             EtherealEnvironment.Instance?.ResetBeatTiming(this);
 
             // 倒计时 = 缓冲总时长(2倍准备时间 + spawnOffset)
@@ -1346,6 +1362,7 @@ namespace OsuVR
             // 输入可能先于 Update 到达，先采样本次暂停所用的谱面时钟。
             UpdateCurrentTime();
             pauseStartDspTime = AudioSettings.dspTime;
+            performanceClock.Freeze(pauseStartDspTime);
             isPlaying = false;
 
             if (musicSource != null && musicSource.isPlaying)
@@ -1403,6 +1420,7 @@ namespace OsuVR
             if (musicSource != null)
                 musicSource.UnPause();
             fileSamples?.SetPaused(false);
+            UpdatePerformanceClock(AudioSettings.dspTime);
 
             Debug.Log("游戏已恢复");
         }
@@ -2253,6 +2271,7 @@ namespace OsuVR
         /// </summary>
         private void StopGame()
         {
+            performanceClock = default;
             isPlaying = false;
             isMusicPlaying = false;
             bufferStartDspTime = 0;
@@ -2284,8 +2303,79 @@ namespace OsuVR
 
         private void OnApplicationPause(bool paused)
         {
+            performanceApplicationPaused = paused;
+            UpdatePerformanceClock(AudioSettings.dspTime);
             if (paused)
                 SavePlayedSong();
+        }
+
+        private void OnApplicationFocus(bool focused)
+        {
+            performanceHasFocus = focused;
+            UpdatePerformanceClock(AudioSettings.dspTime);
+        }
+
+        private void UpdatePerformanceClock(double now)
+        {
+            if (
+                (isPlaying || isBufferPhase)
+                && !IsPaused
+                && !IsInOutro
+                && !isGameEnded
+                && !useAutoPlay
+                && performanceHasFocus
+                && !performanceApplicationPaused
+            )
+                performanceClock.Resume(now, introSkipped ? now : dspStartTime);
+            else
+                performanceClock.Freeze(now);
+        }
+
+        // 与判定时钟分开累计 DSP 实秒。倍速影响演奏完成的时刻，无须再乘除倍率。
+        private struct PerformanceClock
+        {
+            private double? scheduledStart;
+            private double? segmentStart;
+            internal double Seconds { get; private set; }
+
+            internal void Resume(double now, double audioStart)
+            {
+                if (segmentStart.HasValue)
+                    return;
+
+                if (now < audioStart)
+                {
+                    scheduledStart ??= audioStart;
+                    return;
+                }
+
+                ReachScheduledStart(now);
+                // 主动跳时可在原预约到期前开始，本次只从跳时时刻累计。
+                segmentStart ??= now;
+                scheduledStart = null;
+            }
+
+            internal void ReachScheduledStart(double now)
+            {
+                // 已交给 PlayScheduled 的音轨在 DSP 到点才进入有效演奏。
+                if (!scheduledStart.HasValue || now < scheduledStart.Value)
+                    return;
+
+                segmentStart = scheduledStart;
+                scheduledStart = null;
+            }
+
+            internal void Freeze(double now)
+            {
+                // 焦点或暂停事件可能在 DSP 到点后的首帧 Update 之前抵达。
+                ReachScheduledStart(now);
+                scheduledStart = null;
+                if (!segmentStart.HasValue)
+                    return;
+
+                Seconds += System.Math.Max(0d, now - segmentStart.Value);
+                segmentStart = null;
+            }
         }
 
         /// <summary>

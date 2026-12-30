@@ -7,7 +7,7 @@ namespace OsuVR
     public static class ControllerAppearance
     {
         public const int ModelCount = 3;
-        private const string PreferenceKey = "Settings_ControllerAppearance";
+        internal const string PreferenceKey = "Settings_ControllerAppearance";
         private static bool loaded;
         private static int selectedIndex;
 
@@ -43,6 +43,17 @@ namespace OsuVR
             PlayerPrefs.SetInt(PreferenceKey, selectedIndex);
             PlayerPrefs.Save();
             Changed?.Invoke(selectedIndex);
+        }
+
+        // 存档适配器已经提交偏好，重读缓存时无需再次保存或补写默认值。
+        internal static void ReloadAndNotify()
+        {
+            int previous = selectedIndex;
+            bool wasLoaded = loaded;
+            loaded = false;
+            int current = SelectedIndex;
+            if (wasLoaded && previous != current)
+                Changed?.Invoke(current);
         }
 
         public static Color GetHandColor(bool rightHand) =>

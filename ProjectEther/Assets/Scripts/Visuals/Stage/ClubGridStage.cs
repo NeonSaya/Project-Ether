@@ -159,10 +159,19 @@ namespace OsuVR
             probe.intensity = .56f;
             probe.cullingMask = 0;
             var lit = mirror != null ? Shader.Find("Universal Render Pipeline/Lit") : null;
-            MeshFilter Part(string name, bool glow, bool shaft = false, bool hall = false)
+            MeshFilter Part(
+                string name,
+                bool glow,
+                bool shaft = false,
+                bool hall = false,
+                Texture2D map = null
+            )
             {
                 var mesh = NewMesh(new Mesh { name = name, hideFlags = HideFlags.DontSave });
-                var palette = hall ? atriumPalette : stagePalette;
+                var palette =
+                    map != null ? map
+                    : hall ? atriumPalette
+                    : stagePalette;
                 var material = NewGlow(Color.white, glow, palette, name);
                 if (!glow && lit != null)
                 {
@@ -232,6 +241,16 @@ namespace OsuVR
                 probe,
                 stagePalette
             );
+            var unlit = Shader.Find("Universal Render Pipeline/Unlit");
+            if (unlit != null && unlit.isSupported)
+            {
+                var overture = OvertureRig.Load();
+                if (overture != null)
+                {
+                    overture.Attach(Part("OvertureLights", true, true, map: overture.Palette));
+                    spectrumStage.AttachOverture(overture);
+                }
+            }
             if (sky != null)
             {
                 atriumPalette = new Texture2D(
@@ -279,6 +298,11 @@ namespace OsuVR
                 );
             }
         }
+
+#if UNITY_EDITOR
+        internal void SetOvertureVisibleForCapture(bool show) =>
+            spectrumStage?.SetOvertureVisibleForCapture(show);
+#endif
 
         protected override void Build()
         {

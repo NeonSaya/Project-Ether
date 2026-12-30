@@ -86,6 +86,703 @@ namespace OsuVR
                 },
                 { "ui_unknown_title", new[] { "Unknown Title", "未知曲目", "不明なタイトル" } },
                 { "ui_normal", new[] { "Normal", "普通", "ノーマル" } },
+                { "ui_stats_short", new[] { "Statistics", "个人统计", "プレイ統計" } },
+                { "ui_backup_short", new[] { "Backups", "存档备份", "バックアップ" } },
+                { "ui_stats_title", new[] { "Play statistics", "个人统计", "プレイ統計" } },
+                {
+                    "ui_backups_title",
+                    new[] { "Save backups", "存档备份", "セーブデータのバックアップ" }
+                },
+                {
+                    "ui_stats_scope",
+                    new[]
+                    {
+                        "Completed manual plays on this device",
+                        "本机已完成的手打记录",
+                        "この端末で完走した手動プレイ",
+                    }
+                },
+                { "ui_stats_plays", new[] { "Plays", "演奏局数", "プレイ回数" } },
+                { "ui_stats_hits", new[] { "Hits", "累计击打", "ヒット数" } },
+                { "ui_stats_time", new[] { "Time played", "演奏时长", "プレイ時間" } },
+                { "ui_stats_fc", new[] { "Full combos", "全连局数", "フルコンボ" } },
+                { "ui_stats_ranks", new[] { "Grades", "评级分布", "評価の分布" } },
+                { "ui_stats_top", new[] { "Most played", "常玩曲目", "よく遊ぶ曲" } },
+                {
+                    "ui_stats_wait",
+                    new[] { "Reading your scores…", "正在读取本机成绩…", "スコアを読み込み中…" }
+                },
+                {
+                    "ui_stats_no_plays",
+                    new[] { "No plays recorded yet", "还没有手打记录", "まだ記録がありません" }
+                },
+                {
+                    "ui_stats_no_plays_hint",
+                    new[]
+                    {
+                        "Finish a song to see your stats here. AutoPlay doesn’t count.",
+                        "手打完成一首歌后就能在这里看到统计。AutoPlay 不计入。",
+                        "手動で1曲完走するとここに記録されます。AutoPlay は対象外です。",
+                    }
+                },
+                {
+                    "ui_stats_error",
+                    new[]
+                    {
+                        "Some scores couldn’t be read.",
+                        "部分成绩无法读取。",
+                        "一部のスコアを読み込めませんでした。",
+                    }
+                },
+                {
+                    "ui_stats_fallback",
+                    new[]
+                    {
+                        "Includes recovered scores.",
+                        "含从备份读取的成绩。",
+                        "予備データの記録を含みます。",
+                    }
+                },
+                {
+                    "ui_stats_time_old",
+                    new[]
+                    {
+                        "Time tracking starts with v0.8.5.",
+                        "演奏时长从 v0.8.5 起记录。",
+                        "プレイ時間は v0.8.5 以降の記録です。",
+                    }
+                },
+                {
+                    "ui_stats_time_part",
+                    new[]
+                    {
+                        "Time includes {0} plays",
+                        "演奏时长计入了 {0} 局",
+                        "プレイ時間は {0} 回分です",
+                    }
+                },
+                {
+                    "ui_stats_time_one",
+                    new[]
+                    {
+                        "Time includes 1 play",
+                        "演奏时长计入了 1 局",
+                        "プレイ時間は 1 回分です",
+                    }
+                },
+                {
+                    "ui_stats_maps",
+                    new[]
+                    {
+                        "{0} difficulties played",
+                        "已演奏 {0} 个难度",
+                        "プレイした譜面数  {0}",
+                    }
+                },
+                {
+                    "ui_stats_one_map",
+                    new[] { "1 difficulty played", "已演奏 1 个难度", "プレイした譜面数  1" }
+                },
+                {
+                    "ui_stats_unavailable",
+                    new[] { "No track details", "暂无曲目信息", "曲情報がありません" }
+                },
+                {
+                    "archive_other_instance",
+                    new[]
+                    {
+                        "Close other copies of Project Ether and try again.",
+                        "请关闭其他正在运行的 Project Ether 后重试。",
+                        "他の Project Ether を閉じてから、もう一度お試しください。",
+                    }
+                },
+                {
+                    "archive_in_use",
+                    new[]
+                    {
+                        "Another game is restoring your save",
+                        "另一窗口正在还原存档",
+                        "別のウィンドウで復元中です",
+                    }
+                },
+                {
+                    "archive_restart",
+                    new[]
+                    {
+                        "Quit this copy. Open the game again once the restore finishes.",
+                        "请先退出此窗口，等还原完成后再启动游戏。",
+                        "この画面を閉じて、復元が終わってからゲームを起動してください。",
+                    }
+                },
+                {
+                    "archive_invalid_help",
+                    new[]
+                    {
+                        "Check the ZIP file or try another backup.",
+                        "请检查 ZIP 文件是否完整，或选择另一份备份。",
+                        "ZIP ファイルを確認するか、別のバックアップを選んでください。",
+                    }
+                },
+                {
+                    "archive_scope",
+                    new[]
+                    {
+                        "Backups do not include songs or beatmaps.",
+                        "备份不含曲库里的歌曲和谱面文件。",
+                        "楽曲・譜面ファイルは含まれません。",
+                    }
+                },
+                {
+                    "archive_current_changed",
+                    new[]
+                    {
+                        "The save on this device changed. Please preview the backup again.",
+                        "本机存档已变化，请重新预览。",
+                        "この端末のセーブが変更されました。もう一度プレビューしてください。",
+                    }
+                },
+                {
+                    "archive_current_readable",
+                    new[] { "Local (readable only)", "本机（仅可读项）", "この端末（読取可能分）" }
+                },
+                {
+                    "archive_damaged_preview",
+                    new[]
+                    {
+                        "The selected backup will replace this save.\nDamaged originals will be kept separately.",
+                        "所选备份将替换本机存档。\n损坏原件会另存。",
+                        "選んだバックアップでセーブを置き換えます。\n破損した元のファイルは別に保存されます。",
+                    }
+                },
+                {
+                    "archive_damaged_preview_cross_platform",
+                    new[]
+                    {
+                        "This backup will replace this save. Damaged files will be kept separately.\nThis device keeps its graphics settings.",
+                        "所选备份将替换本机存档。损坏原件会另存。\n本机画质设置会保留。",
+                        "選んだバックアップでセーブを置き換え、破損した元ファイルは別に保存します。\nこの端末の画質設定は保持されます。",
+                    }
+                },
+                {
+                    "archive_damaged_confirm_warning",
+                    new[]
+                    {
+                        "The selected backup will replace the save on this device.\nDamaged originals will be kept separately and readable data will be backed up.",
+                        "确认后，所选备份将替换本机存档。\n损坏原件会另存，可读数据会另行备份。",
+                        "確認すると、この端末のセーブを選んだバックアップで置き換えます。\n破損した元のファイルは別に保存し、読めるデータもバックアップします。",
+                    }
+                },
+                {
+                    "archive_storage_unavailable",
+                    new[]
+                    {
+                        "Save storage unavailable",
+                        "暂时无法访问存档",
+                        "セーブデータにアクセスできません",
+                    }
+                },
+                {
+                    "archive_storage_help",
+                    new[]
+                    {
+                        "Check folder access and free space, then try again.",
+                        "请检查存档目录的访问权限和剩余空间，再重试。",
+                        "保存先のアクセス権と空き容量を確認してから、もう一度お試しください。",
+                    }
+                },
+                { "archive_create", new[] { "Create Backup", "创建本机备份", "バックアップ作成" } },
+                {
+                    "archive_folder",
+                    new[] { "Open backup folder", "打开备份目录", "保存先を開く" }
+                },
+                { "archive_refresh", new[] { "Refresh", "刷新", "更新" } },
+                { "archive_import", new[] { "Import", "导入备份", "読み込み" } },
+                { "archive_save_copy", new[] { "Save Copy", "另存备份", "別名で保存" } },
+                { "archive_page", new[] { "{0} / {1}", "{0} / {1}", "{0} / {1}" } },
+                {
+                    "archive_empty",
+                    new[] { "No backups here yet.", "还没有备份", "バックアップはまだありません" }
+                },
+                {
+                    "archive_pc_hint",
+                    new[]
+                    {
+                        "Copy a ZIP here, then refresh.",
+                        "将备份 ZIP 放入目录后，点击刷新。",
+                        "ZIP をフォルダーに入れて「更新」を押します。",
+                    }
+                },
+                {
+                    "archive_folder_failed",
+                    new[]
+                    {
+                        "The backup folder could not be opened.",
+                        "无法打开备份目录。",
+                        "バックアップフォルダーを開けませんでした。",
+                    }
+                },
+                {
+                    "archive_loading",
+                    new[]
+                    {
+                        "Reading backup folder and local data…",
+                        "正在读取备份目录和本机存档…",
+                        "バックアップフォルダーと端末のデータを読み込み中…",
+                    }
+                },
+                {
+                    "archive_creating",
+                    new[]
+                    {
+                        "Creating a local backup…",
+                        "正在创建本机备份…",
+                        "端末にバックアップを作成中…",
+                    }
+                },
+                {
+                    "archive_created",
+                    new[]
+                    {
+                        "Local backup created.",
+                        "已创建本机备份。",
+                        "端末にバックアップを作成しました。",
+                    }
+                },
+                {
+                    "archive_created_refresh_failed",
+                    new[]
+                    {
+                        "Backup created. Could not refresh the list.",
+                        "已创建备份，但列表刷新失败。",
+                        "バックアップは作成されました。一覧を更新できませんでした。",
+                    }
+                },
+                {
+                    "archive_never",
+                    new[]
+                    {
+                        "No local backup yet",
+                        "尚未创建本机备份",
+                        "端末のバックアップはまだありません",
+                    }
+                },
+                {
+                    "archive_latest",
+                    new[]
+                    {
+                        "Last local backup · {0}",
+                        "上次本机备份 · {0}",
+                        "前回の端末バックアップ · {0}",
+                    }
+                },
+                {
+                    "archive_summary",
+                    new[]
+                    {
+                        "{0} scores · {1} favorites · {2} playlists · Nickname & settings",
+                        "{0} 条成绩 · {1} 个收藏 · {2} 份歌单 · 昵称与设置",
+                        "スコア {0} 件 · お気に入り {1} 件 · プレイリスト {2} 件 · 名前と設定",
+                    }
+                },
+                {
+                    "archive_summary_unavailable",
+                    new[]
+                    {
+                        "Local save summary unavailable",
+                        "无法读取本机存档摘要",
+                        "端末のセーブ内容を表示できません",
+                    }
+                },
+                { "archive_manual", new[] { "Manual", "手动", "手動" } },
+                { "archive_automatic", new[] { "Auto", "自动", "自動" } },
+                { "archive_external", new[] { "File", "外部", "外部" } },
+                { "archive_platform_line", new[] { "{0} · {1}", "{0} · {1}", "{0} · {1}" } },
+                {
+                    "archive_external_line",
+                    new[] { "{0} · {1} · {2}", "{0} · {1} · {2}", "{0} · {1} · {2}" }
+                },
+                { "archive_windows", new[] { "PC", "PC", "PC" } },
+                { "archive_android", new[] { "Android", "Android", "Android" } },
+                {
+                    "archive_unchecked",
+                    new[]
+                    {
+                        "Preview to check the contents",
+                        "点击预览查看内容",
+                        "内容はプレビューで確認できます",
+                    }
+                },
+                {
+                    "archive_row_counts",
+                    new[]
+                    {
+                        "{0} scores · {1} favorites · {2} playlists",
+                        "{0} 条成绩 · {1} 个收藏 · {2} 份歌单",
+                        "スコア {0} 件 · お気に入り {1} 件 · プレイリスト {2} 件",
+                    }
+                },
+                {
+                    "archive_before_restore",
+                    new[]
+                    {
+                        "Saved automatically before restoring",
+                        "还原前自动备份",
+                        "復元前の自動バックアップ",
+                    }
+                },
+                { "archive_preview", new[] { "Preview Restore", "预览还原", "確認・復元" } },
+                { "archive_details", new[] { "Details", "详情", "詳細" } },
+                {
+                    "archive_preview_title",
+                    new[] { "Restore Preview", "还原预览", "復元内容の確認" }
+                },
+                {
+                    "archive_checking",
+                    new[] { "Checking the backup…", "正在检查备份…", "バックアップを確認中…" }
+                },
+                { "archive_on_device", new[] { "On this device", "本机存档", "この端末" } },
+                { "archive_in_backup", new[] { "In the backup", "备份存档", "バックアップ" } },
+                { "archive_scores", new[] { "Scores", "成绩", "スコア" } },
+                { "archive_favorites", new[] { "Favorites", "收藏", "お気に入り" } },
+                { "archive_playlists", new[] { "Playlists", "歌单", "プレイリスト" } },
+                { "archive_nickname", new[] { "Nickname", "昵称", "名前" } },
+                { "archive_language", new[] { "Language", "语言", "言語" } },
+                { "archive_default", new[] { "Default", "默认", "既定" } },
+                { "archive_language_en", new[] { "English", "英语", "英語" } },
+                {
+                    "archive_language_zh",
+                    new[] { "Simplified Chinese", "简体中文", "簡体字中国語" }
+                },
+                { "archive_language_ja", new[] { "Japanese", "日语", "日本語" } },
+                {
+                    "archive_cross_platform",
+                    new[]
+                    {
+                        "This backup is from another platform. This device keeps its graphics settings.",
+                        "此备份来自其他平台，将保留本机画质设置。",
+                        "別のプラットフォームのバックアップです。この端末の画質設定は保持されます。",
+                    }
+                },
+                {
+                    "archive_restore_hint",
+                    new[]
+                    {
+                        "Review both columns. Nothing changes until you confirm.",
+                        "请核对两列数据。最终确认前不会改动存档。",
+                        "左右の内容をご確認ください。最終確認までは変更されません。",
+                    }
+                },
+                {
+                    "archive_copy_hint",
+                    new[]
+                    {
+                        "Choose where to save a copy of this backup ZIP.",
+                        "请选择此备份 ZIP 的另存位置。",
+                        "このバックアップ ZIP の保存先を選択してください。",
+                    }
+                },
+                {
+                    "archive_choose_copy",
+                    new[]
+                    {
+                        "Select the backup you want to save as a copy.",
+                        "请选择要另存的备份。",
+                        "別名で保存するバックアップを選択してください。",
+                    }
+                },
+                { "archive_continue", new[] { "Continue to Restore", "继续还原", "復元へ進む" } },
+                {
+                    "archive_confirm_title",
+                    new[] { "Confirm Restore", "确认还原", "復元の最終確認" }
+                },
+                {
+                    "archive_replace_warning",
+                    new[]
+                    {
+                        "Your current save will be backed up first.\nRestoring will replace it with the selected backup.",
+                        "将用所选备份替换本机存档。\n替换前会自动备份当前数据。",
+                        "現在のセーブを自動でバックアップしてから、\n選択したデータで上書きします。",
+                    }
+                },
+                { "archive_restore", new[] { "Restore Save", "还原存档", "セーブを復元" } },
+                { "archive_cancel", new[] { "Cancel", "取消", "キャンセル" } },
+                { "archive_close", new[] { "Close", "关闭", "閉じる" } },
+                {
+                    "archive_restoring",
+                    new[]
+                    {
+                        "Restoring. Keep this page open.",
+                        "正在还原，请保持此页打开。",
+                        "復元中です。この画面を開いたままにしてください。",
+                    }
+                },
+                {
+                    "archive_restored",
+                    new[]
+                    {
+                        "Save restored. Safety backup kept.",
+                        "已还原存档，自动备份已保留。",
+                        "セーブを復元しました。自動バックアップは保持されています。",
+                    }
+                },
+                {
+                    "archive_restored_refresh_failed",
+                    new[]
+                    {
+                        "Save restored. Could not refresh the list.",
+                        "已还原存档，但列表刷新失败。",
+                        "セーブは復元されました。一覧を更新できませんでした。",
+                    }
+                },
+                {
+                    "archive_invalid",
+                    new[]
+                    {
+                        "Invalid, damaged, or changed backup.",
+                        "备份格式无效、已损坏或已更改。",
+                        "バックアップの形式が無効か、破損または変更されています。",
+                    }
+                },
+                {
+                    "archive_version",
+                    new[]
+                    {
+                        "This backup needs a newer game version.",
+                        "此备份需要更新版本的游戏。",
+                        "このバックアップには新しいバージョンが必要です。",
+                    }
+                },
+                {
+                    "archive_current_invalid",
+                    new[]
+                    {
+                        "The current save cannot be backed up safely.",
+                        "当前存档无法完整备份。",
+                        "現在のセーブを安全にバックアップできません。",
+                    }
+                },
+                {
+                    "archive_io_failed",
+                    new[]
+                    {
+                        "Unable to read or write the backup.",
+                        "无法读取或写入备份。",
+                        "バックアップを読み書きできません。",
+                    }
+                },
+                {
+                    "archive_settings_failed",
+                    new[]
+                    {
+                        "Unable to read or apply save settings.",
+                        "无法读取或应用存档设置。",
+                        "セーブの設定を読み込み、または適用できません。",
+                    }
+                },
+                {
+                    "archive_failed_protected",
+                    new[]
+                    {
+                        "Restore failed. The safety backup is kept.",
+                        "还原失败，自动备份已保留。",
+                        "復元に失敗しました。自動バックアップは保持されています。",
+                    }
+                },
+                {
+                    "archive_recovery_required",
+                    new[]
+                    {
+                        "The last restore did not finish.",
+                        "上次还原未完成。",
+                        "前回の復元が完了していません。",
+                    }
+                },
+                {
+                    "archive_recovery_help",
+                    new[]
+                    {
+                        "First try recovering your previous save. If that fails, you can choose a backup.",
+                        "请先尝试恢复还原前的存档。如果失败，可以另选一份备份。",
+                        "まず復元前のセーブを戻してください。失敗した場合は、別のバックアップを選べます。",
+                    }
+                },
+                {
+                    "archive_retry",
+                    new[] { "Try Automatic Recovery", "尝试自动恢复", "自動復旧を試す" }
+                },
+                {
+                    "archive_recovering",
+                    new[]
+                    {
+                        "Recovering your previous save…",
+                        "正在恢复还原前的存档…",
+                        "復元前のセーブを復旧中…",
+                    }
+                },
+                {
+                    "archive_recovered",
+                    new[]
+                    {
+                        "Previous save recovered.",
+                        "已恢复上次还原前的数据。",
+                        "復元前のセーブに戻しました。",
+                    }
+                },
+                {
+                    "archive_recovery_failed",
+                    new[]
+                    {
+                        "Automatic recovery failed. You can choose a backup.",
+                        "自动恢复失败，可以另选备份。",
+                        "自動復旧に失敗しました。別のバックアップを選べます。",
+                    }
+                },
+                {
+                    "archive_saf_waiting",
+                    new[]
+                    {
+                        "Waiting for the file operation. You can go back.",
+                        "正在等待文件操作，可以先返回。",
+                        "ファイル操作を待っています。この画面から戻れます。",
+                    }
+                },
+                {
+                    "archive_saf_cancelled",
+                    new[]
+                    {
+                        "File operation cancelled.",
+                        "已取消文件操作。",
+                        "ファイル操作をキャンセルしました。",
+                    }
+                },
+                {
+                    "archive_saved_copy",
+                    new[]
+                    {
+                        "Backup copy saved.",
+                        "已另存备份。",
+                        "バックアップを別名で保存しました。",
+                    }
+                },
+                {
+                    "archive_import_failed",
+                    new[]
+                    {
+                        "Could not read the selected backup ZIP.",
+                        "无法读取所选备份 ZIP。",
+                        "選択したバックアップ ZIP を読み込めませんでした。",
+                    }
+                },
+                {
+                    "archive_copy_failed",
+                    new[]
+                    {
+                        "Could not save the backup copy.",
+                        "无法另存备份。",
+                        "バックアップを別名で保存できませんでした。",
+                    }
+                },
+                {
+                    "archive_transfer_unavailable",
+                    new[]
+                    {
+                        "No file operation result. Try again.",
+                        "未收到文件操作结果，请重试。",
+                        "ファイル操作の結果を取得できませんでした。再試行してください。",
+                    }
+                },
+                {
+                    "archive_recovery_options",
+                    new[] { "Recovery Options", "返回恢复选项", "復旧方法に戻る" }
+                },
+                {
+                    "archive_browse_recovery",
+                    new[] { "Choose a Backup", "另选备份", "バックアップを選ぶ" }
+                },
+                { "archive_quit_recovery", new[] { "Quit Game", "退出游戏", "ゲームを終了" } },
+                {
+                    "archive_rescue_current",
+                    new[]
+                    {
+                        "The current save may be incomplete. Check the backup before using it.",
+                        "本机存档可能不完整。请先核对备份内容。",
+                        "端末のセーブは一部欠けている可能性があります。バックアップの内容を確認してください。",
+                    }
+                },
+                {
+                    "archive_rescue_unknown",
+                    new[]
+                    {
+                        "On this device (unverified)",
+                        "本机存档（待确认）",
+                        "この端末（未確認）",
+                    }
+                },
+                {
+                    "archive_rescue_preview_title",
+                    new[] { "Recovery Preview", "备份恢复预览", "復旧内容の確認" }
+                },
+                {
+                    "archive_rescue_confirm_title",
+                    new[] { "Use This Backup?", "使用此备份？", "このバックアップを使いますか？" }
+                },
+                {
+                    "archive_rescue_confirm_warning",
+                    new[]
+                    {
+                        "This backup will replace the save on this device. A copy of the interrupted save will be kept separately.",
+                        "此备份将替换本机存档。上次未完成还原时的数据会另行保留。",
+                        "このバックアップで端末のセーブを置き換えます。中断時のセーブは別に保存されます。",
+                    }
+                },
+                {
+                    "archive_rescue_cross_platform",
+                    new[]
+                    {
+                        "The current save may be incomplete. This device keeps its graphics settings.",
+                        "本机存档可能不完整。本机画质设置会保留。",
+                        "端末のセーブは一部欠けている可能性があります。この端末の画質設定は保持されます。",
+                    }
+                },
+                {
+                    "archive_rescue_continue",
+                    new[] { "Continue to Recovery", "继续恢复", "復旧へ進む" }
+                },
+                {
+                    "archive_rescue_action",
+                    new[] { "Use This Backup", "用此备份恢复", "このバックアップで復旧" }
+                },
+                {
+                    "archive_rescue_failed",
+                    new[]
+                    {
+                        "Recovery did not finish. You can try again or choose another backup.",
+                        "备份恢复未完成。可重试或更换备份。",
+                        "復旧が完了しませんでした。再試行するか、別のバックアップを選んでください。",
+                    }
+                },
+                {
+                    "archive_rescue_restored",
+                    new[]
+                    {
+                        "Save recovered from the selected backup.",
+                        "已使用所选备份恢复存档。",
+                        "選択したバックアップからセーブを復旧しました。",
+                    }
+                },
+                {
+                    "archive_incompatible_paths",
+                    new[]
+                    {
+                        "This device cannot read the song paths in this backup.",
+                        "当前设备无法识别备份里的谱面路径。",
+                        "この端末ではバックアップ内の譜面パスを読み取れません。",
+                    }
+                },
+                {
+                    "archive_generated_line",
+                    new[] { "{0} · {1} · {2}", "{0} · {1} · {2}", "{0} · {1} · {2}" }
+                },
                 { "ui_play_button", new[] { "PLAY", "开始", "プレイ" } },
                 { "ui_quit", new[] { "Quit", "退出", "終了" } },
                 { "ui_credits", new[] { "Credits", "制作人员", "クレジット" } },

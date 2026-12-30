@@ -101,10 +101,52 @@ namespace OsuVR
             float height,
             float size = 15f,
             MenuCue cue = MenuCue.Tap
+        ) => MakeButton<Button>(parent, name, label, font, action, x, y, width, height, size, cue);
+
+        internal static DeleteConfirmButton DeleteButton(
+            Transform parent,
+            string name,
+            string label,
+            TMP_FontAsset font,
+            UnityAction action,
+            float x,
+            float y,
+            float width,
+            float height,
+            float size = 15f,
+            MenuCue cue = MenuCue.Tap
+        ) =>
+            MakeButton<DeleteConfirmButton>(
+                parent,
+                name,
+                label,
+                font,
+                action,
+                x,
+                y,
+                width,
+                height,
+                size,
+                cue
+            );
+
+        private static T MakeButton<T>(
+            Transform parent,
+            string name,
+            string label,
+            TMP_FontAsset font,
+            UnityAction action,
+            float x,
+            float y,
+            float width,
+            float height,
+            float size,
+            MenuCue cue
         )
+            where T : Button
         {
             var rect = Rect(parent, name, x, y, width, height);
-            var button = rect.gameObject.AddComponent<Button>();
+            var button = rect.gameObject.AddComponent<T>();
             button.targetGraphic = Fill(rect, Color.white, true);
             MainMenuStyle.StyleButton(button, MainMenuStyle.Control);
             button.navigation = new Navigation { mode = Navigation.Mode.None };

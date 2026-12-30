@@ -40,6 +40,18 @@ namespace OsuVR
                 TryLoad(filePath + ".bak");
         }
 
+        internal void MatchCatalog(SongReferenceCase index)
+        {
+            if (favorites.Count == 0)
+                return;
+            var keys = new List<string>(favorites);
+            if (index.Match(keys, maps: false, byFolder: true))
+            {
+                favorites.Clear();
+                favorites.UnionWith(keys);
+            }
+        }
+
         public bool IsFavorite(string folderPath)
         {
             string key = GetKey(folderPath);

@@ -92,13 +92,13 @@ namespace OsuVR
 
             foreach (var diff in Difficulties)
             {
-                if (
-                    !string.IsNullOrEmpty(diff.Version)
-                    && (
-                        diff.Version.ToLower().Contains("normal")
-                        || diff.Version.ToLower().Contains("easy")
-                    )
-                )
+                string version = diff.Version;
+                if (version == "Easy" || version == "Normal")
+                    return diff;
+                if (string.IsNullOrEmpty(version))
+                    continue;
+                string lower = version.ToLower();
+                if (lower.Contains("normal") || lower.Contains("easy"))
                     return diff;
             }
 
@@ -455,13 +455,30 @@ namespace OsuVR
             List<(double time, double multiplier)> velocities
         )
         {
-            string[] parts = line.Split(',');
-            if (parts.Length < 3)
+            // 只读取影响结束时间的列，曲库扫描无需分配坐标、样本或控制点字符串。
+            ReadOnlySpan<char> text = line.AsSpan();
+            Span<Range> parts = stackalloc Range[8];
+            int count = 0;
+            int start = 0;
+            while (count < parts.Length)
+            {
+                int comma = text.Slice(start).IndexOf(',');
+                if (comma < 0)
+                {
+                    parts[count++] = start..text.Length;
+                    break;
+                }
+                int end = start + comma;
+                parts[count++] = start..end;
+                start = end + 1;
+            }
+
+            if (count < 3)
                 return 0;
 
             if (
                 double.TryParse(
-                    parts[2],
+                    text[parts[2]],
                     NumberStyles.Float,
                     CultureInfo.InvariantCulture,
                     out double time
@@ -469,23 +486,22 @@ namespace OsuVR
             )
             {
                 int rawType = 0;
-                if (parts.Length > 3 && int.TryParse(parts[3], out rawType))
+                if (count > 3 && int.TryParse(text[parts[3]], out rawType))
                 {
-                    if ((rawType & 2) != 0 && parts.Length > 7)
+                    if ((rawType & 2) != 0 && count > 7)
                     {
                         double pixelLength = 0;
                         int repeatCount = 1;
                         if (
                             double.TryParse(
-                                parts[7],
+                                text[parts[7]],
                                 NumberStyles.Float,
                                 CultureInfo.InvariantCulture,
                                 out pixelLength
                             )
                         )
                         {
-                            if (parts.Length > 6)
-                                int.TryParse(parts[6], out repeatCount);
+                            int.TryParse(text[parts[6]], out repeatCount);
                             // osu! 官方公式：时长 = 长度 / (100 * SliderMultiplier) 拍 * beatLength * 折返数
                             double beatLength = GetBeatLengthAt(redLines, time);
                             double velocity = 1d;
@@ -503,11 +519,11 @@ namespace OsuVR
                             return time + sliderDuration;
                         }
                     }
-                    else if ((rawType & 8) != 0 && parts.Length > 5)
+                    else if ((rawType & 8) != 0 && count > 5)
                     {
                         if (
                             double.TryParse(
-                                parts[5],
+                                text[parts[5]],
                                 NumberStyles.Float,
                                 CultureInfo.InvariantCulture,
                                 out double endTime

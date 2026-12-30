@@ -318,7 +318,7 @@ namespace OsuVR
                 TextAlignmentOptions.Center
             );
             deletionStatus.color = MainMenuStyle.Rose;
-            var confirm = ScoreDialog.Action(
+            var confirm = ScoreDialog.DeleteAction(
                 choice,
                 "ConfirmDeleteScore",
                 "ui_score_confirm_delete",
@@ -363,6 +363,7 @@ namespace OsuVR
                 deletionStatus.text = LocalizationManager.GetText("ui_score_confirm");
                 confirm.interactable = true;
                 choice.gameObject.SetActive(true);
+                confirm.BeginConfirmation();
             });
         }
 

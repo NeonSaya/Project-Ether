@@ -606,6 +606,7 @@ namespace OsuVR.Storyboard
         {
             UnloadStoryboard();
             UnloadVideo();
+            cachedRGM = null;
         }
 
         public void ResetForRetry()
