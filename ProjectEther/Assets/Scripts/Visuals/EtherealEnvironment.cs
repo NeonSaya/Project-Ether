@@ -674,6 +674,9 @@ namespace OsuVR
 
         private void FindRhythmGameManager()
         {
+            if (currentPhase != GamePhase.Playing)
+                return;
+
             rhythmGameManager = FindFirstObjectByType<RhythmGameManager>();
         }
 
@@ -688,7 +691,10 @@ namespace OsuVR
             // RhythmGameManager 是 GameScene 场景对象，Awake 时的一次性查找在完整流程下必为 null，
             // 进 GameScene 后延迟重找，否则节拍/Kiai 环境响应全程失效
             if (currentPhase == GamePhase.Playing)
+            {
+                CancelInvoke(nameof(FindRhythmGameManager));
                 Invoke(nameof(FindRhythmGameManager), 1f);
+            }
         }
 
         void OnActiveSceneChanged(Scene oldScene, Scene newScene)
@@ -747,6 +753,10 @@ namespace OsuVR
             // 切换到非 Playing 阶段时，重置频谱状态（防止结算场景频谱残留）
             if (currentPhase == GamePhase.Playing && phase != GamePhase.Playing)
             {
+                // 退场后不再持有旧玩法组件及其解码音轨。
+                CancelInvoke(nameof(FindRhythmGameManager));
+                rhythmGameManager = null;
+                cachedBeatmapRef = null;
                 Tones = default;
                 ResetSpectrumState();
             }

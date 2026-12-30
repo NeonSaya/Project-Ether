@@ -39,6 +39,15 @@ namespace OsuVR
             Mesh structure,
             Mesh lamps,
             Vector3[] sockets
+        ) => BuildWithOverture(tier, proximity, structure, lamps, sockets, null);
+
+        internal bool BuildWithOverture(
+            int tier,
+            float proximity,
+            Mesh structure,
+            Mesh lamps,
+            Vector3[] sockets,
+            Mesh additionalShell
         )
         {
             if (!loaded)
@@ -58,7 +67,7 @@ namespace OsuVR
             }
 
             if (
-                !builder.Assemble(structure, shells, tier, proximity)
+                !BuildFrame(tier, proximity, structure, additionalShell)
                 || !builder.Assemble(lamps, emitters, tier, proximity, sockets)
             )
             {
@@ -67,5 +76,8 @@ namespace OsuVR
             }
             return true;
         }
+
+        internal bool BuildFrame(int tier, float proximity, Mesh structure, Mesh additionalShell) =>
+            builder.AssembleFrame(structure, shells, tier, proximity, additionalShell);
     }
 }

@@ -166,21 +166,55 @@ namespace OsuVR
             float width,
             float height,
             MenuCue cue = MenuCue.Tap
-        )
-        {
-            var button = SongSelectionStyle.Button(
-                parent,
-                name,
-                key == null ? "" : Text(key),
-                font,
-                action,
-                x,
-                y,
-                width,
-                height,
-                15,
-                cue
+        ) =>
+            SetActionText(
+                SongSelectionStyle.Button(
+                    parent,
+                    name,
+                    key == null ? "" : Text(key),
+                    font,
+                    action,
+                    x,
+                    y,
+                    width,
+                    height,
+                    15,
+                    cue
+                ),
+                key
             );
+
+        private DeleteConfirmButton DeleteActionButton(
+            Transform parent,
+            string name,
+            string key,
+            UnityAction action,
+            float x,
+            float y,
+            float width,
+            float height,
+            MenuCue cue = MenuCue.Tap
+        ) =>
+            SetActionText(
+                SongSelectionStyle.DeleteButton(
+                    parent,
+                    name,
+                    key == null ? "" : Text(key),
+                    font,
+                    action,
+                    x,
+                    y,
+                    width,
+                    height,
+                    15,
+                    cue
+                ),
+                key
+            );
+
+        private static T SetActionText<T>(T button, string key)
+            where T : Button
+        {
             if (key != null)
                 button
                     .GetComponentInChildren<TextMeshProUGUI>()
@@ -430,7 +464,7 @@ namespace OsuVR
             feedback.text = Store.Lists[index].Name;
             Label(panel, "Help", 24, 108, 702, 34, 16).text = Text("ui_playlist_keep_maps");
             ActionButton(panel, "KeepPlaylist", "ui_back", Browse, 24, 166, 198, 46, MenuCue.Back);
-            var button = ActionButton(
+            var button = DeleteActionButton(
                 panel,
                 "ConfirmDeletePlaylist",
                 "ui_playlist_delete",
@@ -455,6 +489,7 @@ namespace OsuVR
                 MenuCue.Reset
             );
             StyleDangerButton(button, action: true);
+            button.BeginConfirmation();
         }
 
         private void OrderTracks()
@@ -633,7 +668,7 @@ namespace OsuVR
                 46,
                 MenuCue.Back
             );
-            var button = ActionButton(
+            var button = DeleteActionButton(
                 panel,
                 "ConfirmRemove",
                 "ui_playlist_remove",
@@ -656,6 +691,7 @@ namespace OsuVR
                 MenuCue.Reset
             );
             StyleDangerButton(button, action: true);
+            button.BeginConfirmation();
         }
 
         // 危险动作改为弱底配玫瑰字与细边线，与主操作实心玫瑰区隔，不改位置热区与确认语义。

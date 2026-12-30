@@ -137,7 +137,7 @@ namespace OsuVR
                 182,
                 MenuCue.Back
             );
-            var confirmClear = Action(
+            var confirmClear = DeleteAction(
                 panel,
                 "ConfirmClearScores",
                 "ui_scores_confirm",
@@ -153,6 +153,7 @@ namespace OsuVR
                 MenuCue.Reset
             );
             StyleRoseOutline(confirmClear);
+            confirmClear.BeginConfirmation();
         }
 
         private IEnumerator ClearScores(TextMeshProUGUI warning)

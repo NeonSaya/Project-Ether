@@ -7,6 +7,7 @@ namespace OsuVR
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void InitializeGame()
         {
+            PlayerDataRecovery.TryRecover();
             CreateSettingsManager();
             CreateGameContext();
             CreateUnicodeFontLoader();

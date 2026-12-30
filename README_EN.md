@@ -171,6 +171,16 @@ Start at the main menu. In the editor, run `MainMenuScene` first so the game can
 
 **My scores** — Select a difficulty and open “My scores” to see the local ranking. Select a score to view the results and Mods for that play. Past scores keep the nickname you used at the time. AutoPlay and unfinished plays don’t count towards the ranking.
 
+**Preventing accidental deletions (v0.8.5 in development)** — If your ray is already on the confirmation button when it appears, move that controller away, aim back at the button and press again. This applies when deleting scores or playlists, clearing all scores or removing a song from a playlist. Moving the other controller does not count.
+
+**Statistics (v0.8.5 in development)** — Open “Statistics” on the main menu to see your completed manual plays, full combos, grades and five most played songs on this device. Earlier scores count towards your plays. Play time is recorded from v0.8.5 onwards and excludes pauses and countdowns.
+
+**Backups (v0.8.5 in development)** — Open “Backups” on the main menu and select “Create Backup”. The ZIP contains scores, favourites, recent plays, playlists, your nickname and settings. Keep a separate copy of your songs and beatmap files.
+
+* On Windows, select “Open backup folder” and copy the ZIP somewhere safe. To restore it, put the ZIP in `PlayerBackups` next to `Songs`, then select “Refresh” in the game.
+* On Android, use “Save Copy” to save the ZIP outside the app folder before uninstalling. After reinstalling or changing devices, choose “Import” and select the ZIP.
+* Close any other copies of Ether, including older versions. Use “Preview Restore” to compare the two saves. Once you confirm, Ether backs up the current save and replaces it with the selected backup. When you switch platforms, the destination device keeps its graphics and frame rate settings.
+
 **Playing a map** — Use the trigger to select menu items. During a song, aim with your rays to hit notes. You don’t need to press a button for each hit.
 
 * **Circle** — Aim either ray at the note as the approach circle shrinks to meet its edge.
@@ -214,7 +224,7 @@ Whether you play each note or turn on AutoPlay, the stage should feel like it be
 ### Phase 2: Data-Driven Audio Visualization Stage (Audio $\rightarrow$ Visual)
 - [x] **Gameplay stage** — A 128-point spectrum runs along the floor lights and twin arcs. Higher graphics presets add realtime lighting and Effekseer particles that respond to the beat, hits and Kiai.
 - [x] **Circular hall** — The menus and results share a star field and a dark reflective floor. Previews light up both sides of the hall, and the colours change with your grade.
-- [x] **Dynamic stage** — Manual play and AutoPlay share the same stage. Timbre and harmony shape the palette. Distant lights spread out in layers from the opening trend and the song’s bass and treble balance, while the floor rails, near arcs, far arcs and side wings take turns leading. Beams fan out as a melody returns. Charts without media get the full show. Reflections use only the final composite of the video and Storyboard.
+- [x] **Dynamic stage** — Manual play and AutoPlay share the same stage. Timbre and harmony shape the palette. Distant lights spread out in layers from the opening trend and the song’s bass and treble balance, while the floor rails, near arcs, far arcs and side wings take turns leading. Beams fan out as a melody returns. In the v0.8.5 development version, 14 new light fins above the arcs and along the sides light up in sequence with the music, even with the screen off. Reflections use only the final composite of the video and Storyboard.
 - [ ] **Storyboard transitions** — As the results screen comes in, the side lights fade from the far end of the stage towards you. We’re considering a few particles along the outer arc, away from the notes.
 - [x] **Stage alternatives** — Compared songs from fixed viewpoints for visuals, occlusion and frame time. Adopted Sonosthesia-style multi-band shaping and StageLightManeuver-style group handoffs in our own code and kept our local volumetric beams; Unity Splines is deferred, and neither the URP Volumetric Light package nor UnitySSGIURP is integrated.
 

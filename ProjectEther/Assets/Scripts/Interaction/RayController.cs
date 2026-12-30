@@ -4,6 +4,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Utilities;
 using UnityEngine.UI;
 
 namespace OsuVR
@@ -112,6 +113,7 @@ namespace OsuVR
 
         void OnEnable()
         {
+            DeleteConfirmButton.ForgetAim(this);
             currentMode = ControlMode.Direct1to1;
             if (triggerAction != null)
                 triggerAction.Enable();
@@ -125,6 +127,7 @@ namespace OsuVR
 
         void OnDisable()
         {
+            DeleteConfirmButton.ForgetAim(this);
             if (triggerAction != null)
                 triggerAction.Disable();
             scrollAction?.Disable();
@@ -188,6 +191,7 @@ namespace OsuVR
 
         void OnDestroy()
         {
+            DeleteConfirmButton.ForgetAim(this);
             if (triggerAction != null)
             {
                 triggerAction.Disable();
@@ -374,6 +378,24 @@ namespace OsuVR
                 scrollAction = fallbackScrollAction;
             }
             scrollAction.Enable();
+        }
+
+        internal ReadOnlyArray<InputControl> DeleteAimControls =>
+            triggerAction != null && triggerAction.enabled ? triggerAction.controls : default;
+
+        internal object GetDeleteMouseSource()
+        {
+            if (!isRightHand)
+                return null;
+
+            var mouse = Mouse.current;
+            if (mouse != null && mouse.added && mouse.enabled)
+                return mouse;
+#if ENABLE_LEGACY_INPUT_MANAGER
+            return Input.mousePresent ? DeleteConfirmButton.LegacyMouseSource : null;
+#else
+            return null;
+#endif
         }
 
         private bool WasClickedThisFrame()
@@ -671,12 +693,21 @@ namespace OsuVR
             previousUIHoverObject = currentUIHoverObject;
             currentUIHoverObject = null;
             if (pointerData == null)
-                pointerData = new RayPointerEventData(eventSystem, isRightHand);
+                pointerData = new RayPointerEventData(eventSystem, isRightHand)
+                {
+                    Controller = this,
+                };
             pointerData.pointerCurrentRaycast = default;
             if (visualRay == null)
+            {
+                if (DeleteConfirmButton.HasVisibleConfirmation)
+                    DeleteConfirmButton.ForgetAim(this);
                 return;
+            }
 
             var ray = new Ray(visualRay.position, visualRay.forward);
+            if (DeleteConfirmButton.HasVisibleConfirmation)
+                DeleteConfirmButton.ObserveAim(this, ray);
             float closestDistance = float.MaxValue;
             Canvas closestCanvas = null;
             RaycastResult closestResult = default;
@@ -806,7 +837,10 @@ namespace OsuVR
         private void UpdatePointerData()
         {
             if (pointerData == null)
-                pointerData = new RayPointerEventData(eventSystem, isRightHand);
+                pointerData = new RayPointerEventData(eventSystem, isRightHand)
+                {
+                    Controller = this,
+                };
 
             if (
                 isPointerDown
@@ -984,7 +1018,33 @@ namespace OsuVR
                 // 先消费点击，避免回调切换 UI 后在松开时再次触发。
                 data.eligibleForClick = false;
                 bool selectingDropdownItem = selectable is Toggle && IsInDropdownList(hitObject);
-                ExecuteEvents.Execute(pointerClickTarget, data, ExecuteEvents.pointerClickHandler);
+                if (selectable is DeleteConfirmButton && data is RayPointerEventData guarded)
+                {
+                    // 证明只在本次真实按下的分派期间可用，复用事件对象并不能重复确认。
+                    guarded.DeletePressSource = guarded.IsControllerPress
+                        ? triggerAction.activeControl?.device
+                        : GetDeleteMouseSource();
+                    try
+                    {
+                        ExecuteEvents.Execute(
+                            pointerClickTarget,
+                            data,
+                            ExecuteEvents.pointerClickHandler
+                        );
+                    }
+                    finally
+                    {
+                        guarded.DeletePressSource = null;
+                    }
+                }
+                else
+                {
+                    ExecuteEvents.Execute(
+                        pointerClickTarget,
+                        data,
+                        ExecuteEvents.pointerClickHandler
+                    );
+                }
                 if (selectingDropdownItem)
                     CloseActiveDropdown();
             }
@@ -1175,6 +1235,8 @@ namespace OsuVR
     internal sealed class RayPointerEventData : PointerEventData
     {
         internal bool IsRightHand { get; }
+        internal RayController Controller { get; set; }
+        internal object DeletePressSource { get; set; }
         internal bool IsControllerPress { get; set; }
         internal bool ReleasedByController { get; set; }
 

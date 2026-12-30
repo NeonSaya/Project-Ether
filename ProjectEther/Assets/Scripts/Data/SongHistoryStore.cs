@@ -97,6 +97,15 @@ namespace OsuVR
             }
         }
 
+        internal void MatchCatalog(SongReferenceCase index)
+        {
+            if (folders.Count == 0)
+                return;
+            var maps = folders.ConvertAll(folder => lastMaps[folder]);
+            if (index.Match(maps, maps: true, byFolder: true))
+                SetMaps(maps);
+        }
+
         public bool Record(string path)
         {
             if (!canWrite || string.IsNullOrEmpty(path))

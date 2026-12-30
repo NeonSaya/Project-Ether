@@ -16,9 +16,7 @@ namespace OsuVR
         internal const int NameLimit = 24;
         private static LocalScoreStore current;
         internal static LocalScoreStore Current =>
-            current ??= new LocalScoreStore(
-                Path.Combine(Application.persistentDataPath, "LocalScores")
-            );
+            current ??= new LocalScoreStore(Path.Combine(PlayerDataRecovery.Root, "LocalScores"));
 
         internal static string Nickname => PlayerPrefs.GetString(NicknameKey, DefaultName);
 
@@ -63,12 +61,13 @@ namespace OsuVR
         }
 
         private readonly string directory;
+        internal string ScoreDirectory => directory;
         private Task tail = Task.CompletedTask;
 
         internal LocalScoreStore(string directory) => this.directory = directory;
 
         // 主线程按交互顺序入队，磁盘访问、解析和写入交给后台。返回选歌时不会抢在上一局保存之前读榜。
-        private Task<T> Enqueue<T>(Func<T> work)
+        internal Task<T> Enqueue<T>(Func<T> work)
         {
             var task = tail.ContinueWith(
                 _ =>
@@ -166,7 +165,7 @@ namespace OsuVR
                 return true;
             });
 
-        private static Board Read(string path)
+        internal static Board Read(string path)
         {
             string backup = path + ".bak";
             bool primary = File.Exists(path);
@@ -189,7 +188,7 @@ namespace OsuVR
             return board;
         }
 
-        private static Board Parse(string path)
+        internal static Board Parse(string path)
         {
             Board board;
             try

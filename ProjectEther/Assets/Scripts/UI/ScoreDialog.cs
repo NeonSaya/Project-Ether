@@ -98,21 +98,56 @@ namespace OsuVR
             float y,
             float width,
             MenuCue cue = MenuCue.Tap
-        )
-        {
-            var button = SongSelectionStyle.Button(
-                parent,
-                name,
-                "",
-                MenuPageStyle.Font,
-                click,
-                x,
-                y,
-                width,
-                44,
-                18,
+        ) =>
+            StyleAction(
+                SongSelectionStyle.Button(
+                    parent,
+                    name,
+                    "",
+                    MenuPageStyle.Font,
+                    click,
+                    x,
+                    y,
+                    width,
+                    44,
+                    18,
+                    cue
+                ),
+                key,
                 cue
             );
+
+        internal static DeleteConfirmButton DeleteAction(
+            Transform parent,
+            string name,
+            string key,
+            UnityAction click,
+            float x,
+            float y,
+            float width,
+            MenuCue cue = MenuCue.Tap
+        ) =>
+            StyleAction(
+                SongSelectionStyle.DeleteButton(
+                    parent,
+                    name,
+                    "",
+                    MenuPageStyle.Font,
+                    click,
+                    x,
+                    y,
+                    width,
+                    44,
+                    18,
+                    cue
+                ),
+                key,
+                cue
+            );
+
+        private static T StyleAction<T>(T button, string key, MenuCue cue)
+            where T : Button
+        {
             button
                 .GetComponentInChildren<TextMeshProUGUI>(true)
                 .gameObject.AddComponent<LocalizedText>()
