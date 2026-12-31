@@ -98,12 +98,13 @@ namespace OsuVR
         };
 
         /// <summary>
-        /// 一体机共用四档。中降低、超高降高时保留抗锯齿，渲染比例降至原来的 5/6，粒子密度降至 3/4。
+        /// 一体机共用四档。中降低、超高降高时保留抗锯齿，粒子密度降至原来的 3/4。
         /// </summary>
         private static readonly GraphicsPreset[] STANDALONE_PRESETS =
         {
             new GraphicsPreset(0, 2, 0.55f, 0.30f), // 低画质
-            new GraphicsPreset(1, 2, 0.66f, 0.40f), // 中画质（首次运行与重置）
+            // PICO 4 Ultra 上 0.66 和 2/3 都会提交 1280 宽的区域到 1248 宽的纹理。中档对齐到 1248。
+            new GraphicsPreset(1, 2, 0.65f, 0.40f), // 中画质（首次运行与重置）
             new GraphicsPreset(2, 4, 0.75f, 0.48f), // 高画质
             new GraphicsPreset(3, 4, 0.90f, 0.64f), // 超高画质
         };
@@ -351,10 +352,10 @@ namespace OsuVR
                 0,
                 QualitySettings.names.Length - 1
             );
-            QualitySettings.SetQualityLevel(unityQuality, true);
-            // 不锁帧：PC 由 VR SDK 控制，Android 由 FrameRateUnlocker 跑满设备刷新率
-            Application.targetFrameRate = -1;
-            QualitySettings.vSyncCount = settings.enableVSync ? 1 : 0;
+            // 切场和高、超高互切时管线档位可能相同，避免重复应用昂贵的质量设置。
+            if (QualitySettings.GetQualityLevel() != unityQuality)
+                QualitySettings.SetQualityLevel(unityQuality, true);
+            FrameRateUnlocker.ApplyFramePolicy();
 
             int aaValue =
                 settings.antiAliasing >= 8 ? 8
@@ -387,7 +388,7 @@ namespace OsuVR
             }
 
             Debug.Log(
-                $"[SettingsManager] Graphics: Q={settings.qualityLevel}, AA={settings.antiAliasing}, RS={settings.renderScale:F2}, PD={settings.particleDensity:F2}, FPS={Application.targetFrameRate}"
+                $"[SettingsManager] Graphics: Q={settings.qualityLevel}, AA={settings.antiAliasing}, RS={settings.renderScale:F2}, PD={settings.particleDensity:F2}, targetFrameRate={Application.targetFrameRate}"
             );
         }
 

@@ -213,6 +213,7 @@ namespace OsuVR
         /// </summary>
         void Start()
         {
+            PlayTimeFocusFeature.FocusChanged += RefreshPerformanceClock;
             Debug.Log($"开始初始化节奏游戏管理器...");
 
             AudioSettings.GetDSPBufferSize(out int bufferLength, out _);
@@ -2312,8 +2313,10 @@ namespace OsuVR
         private void OnApplicationFocus(bool focused)
         {
             performanceHasFocus = focused;
-            UpdatePerformanceClock(AudioSettings.dspTime);
+            RefreshPerformanceClock();
         }
+
+        private void RefreshPerformanceClock() => UpdatePerformanceClock(AudioSettings.dspTime);
 
         private void UpdatePerformanceClock(double now)
         {
@@ -2323,7 +2326,7 @@ namespace OsuVR
                 && !IsInOutro
                 && !isGameEnded
                 && !useAutoPlay
-                && performanceHasFocus
+                && (PlayTimeFocusFeature.HasFocus ?? performanceHasFocus)
                 && !performanceApplicationPaused
             )
                 performanceClock.Resume(now, introSkipped ? now : dspStartTime);
@@ -2383,6 +2386,7 @@ namespace OsuVR
         /// </summary>
         void OnDestroy()
         {
+            PlayTimeFocusFeature.FocusChanged -= RefreshPerformanceClock;
             songRequest?.Dispose();
             songRequest = null;
             SavePlayedSong();
