@@ -3,7 +3,7 @@
 ![Unity](https://img.shields.io/badge/Made%20with-Unity%202022.3%20LTS-black?style=flat&logo=unity)
 ![C#](https://img.shields.io/badge/Language-C%23-blue)
 ![Platform](https://img.shields.io/badge/Platform-PC%20VR%20%2F%20Standalone%20VR%20(OpenXR)-green)
-![Status](https://img.shields.io/badge/Status-v0.8.4-brightgreen)
+![Status](https://img.shields.io/badge/Status-v0.8.5-brightgreen)
 
 [中文](README.md) | **English**
 
@@ -15,9 +15,9 @@
 
 We wanted to bring the feel of hitting notes in Beat Saber together with the stage lighting of an MMD show in VRChat. Even on a map without a video or Storyboard, the lights move with the music.
 
-> 🟢 **Project version v0.8.4**
+> 🟢 **Project version v0.8.5**
 >
-> Pick a difficulty to see your best score, then open “My scores” to revisit past results. You can track imports and scans on the song selection screen. Scrolling and switching songs are smoother in large libraries.
+> Open “Statistics” on the main menu to see your manual plays, time played and most played songs. Use “Backups” to take your scores, playlists and settings with you. On stage, 14 new light fins above the arcs and along the sides light up in time with the music.
 
 > Play circles, sliders and spinners on a single map, or add your favourite difficulties to a playlist and let AutoPlay run through it. Brightness and opacity settings apply to the combined background, video and Storyboard.
 >
@@ -53,7 +53,7 @@ We wanted to bring the feel of hitting notes in Beat Saber together with the sta
 * **VR interaction** — All six scenes share a 6DoF origin through `StageTrackingSpace`. Controller haptics (`HapticProfile`) respond to map volume and judgements. Some panels use `CurvedUIEffect` to adjust their curvature, and `HUDFollower` lets the score display turn smoothly with your head.
 * **Mods and languages**: Ether supports AutoPlay, HR and FL. `LocalizationManager` handles the multilingual interface. Hit sounds and haptics use `TimingPoint × SampleVolume × Settings`.
 * **Stage lighting**: `AudioLink` and `Lasp` supply spectrum and song data. A 128-point spectrum runs along the floor rails and twin overhead arcs. Eleven layers of particles respond to the beat and Kiai sections. Each play starts with a fresh palette for the stars and lights. Hits light up the corresponding side. `CodeOnlyVFX` provides fallback effects on lower-end devices.
-* **Platforms and quality**: PC VR uses Windows OpenXR. Standalone Pico and Quest builds use Android, Vulkan, IL2CPP and ARM64. Dummy materials keep the required custom shaders in the build. Both platforms have four quality presets. Standalone frame rates are uncapped and depend on the hardware and workload. On standalone headsets, realtime spotlights start at Medium, with Effekseer sparks and embers on High and Ultra.
+* **Platforms and quality**: PC VR uses Windows OpenXR. Standalone Pico and Quest builds use Android, Vulkan, IL2CPP and ARM64. Dummy materials keep the required custom shaders in the build. Both platforms have four quality presets. On standalone headsets, all four presets request the highest refresh rate the headset reports. Actual frame rates depend on the hardware, scene complexity and thermal limits. On standalone headsets, realtime spotlights start at Medium, with Effekseer sparks and embers on High and Ultra.
 * **Floor Performance Monitor**: Uses Graphy to provide FPS, memory, and audio monitoring with charts and an optional toggle.
 * **Unified Interface & Original Spinner**: Main menu, song select, settings, credits, pause and result share one deep-purple canvas with open hairlines and cyan-rose accents, and menu actions carry a light set of sounds; the controller appearance page presents three shells on a live 3D stand. The spinner uses original dial, rotor and two-way motion cues, with the outer ring closing in as time runs out.
 
@@ -170,15 +170,15 @@ Start at the main menu. In the editor, run `MainMenuScene` first so the game can
 
 **My scores** — Select a difficulty and open “My scores” to see the local ranking. Select a score to view the results and Mods for that play. Past scores keep the nickname you used at the time. AutoPlay and unfinished plays don’t count towards the ranking.
 
-**Preventing accidental deletions (v0.8.5 in development)** — If your ray is already on the confirmation button when it appears, move that controller away, aim back at the button and press again. This applies when deleting scores or playlists, clearing all scores or removing a song from a playlist. Moving the other controller does not count.
+**Preventing accidental deletions (v0.8.5)** — If your ray is already on the confirmation button when it appears, move that controller away, aim back at the button and press again. This applies when deleting scores or playlists, clearing all scores or removing a song from a playlist. Moving the other controller does not count.
 
-**Statistics (v0.8.5 in development)** — Open “Statistics” on the main menu to see your completed manual plays, full combos, grades and five most played songs on this device. Earlier scores count towards your plays. Play time is recorded from v0.8.5 onwards and excludes pauses and countdowns.
+**Statistics (v0.8.5)** — Open “Statistics” on the main menu to see your completed manual plays, full combos, grades and five most played songs on this device. Earlier scores count towards your plays. Play time is recorded from v0.8.5 onwards and excludes pauses and countdowns.
 
-**Backups (v0.8.5 in development)** — Open “Backups” on the main menu and select “Create Backup”. The ZIP contains scores, favourites, recent plays, playlists, your nickname and settings. Keep a separate copy of your songs and beatmap files.
+**Backups (v0.8.5)** — Open “Backups” on the main menu and select “Create Backup”. The ZIP contains scores, favourites, recent plays, playlists, your nickname and settings. Keep a separate copy of your songs and beatmap files.
 
 * On Windows, select “Open backup folder” and copy the ZIP somewhere safe. To restore it, put the ZIP in `PlayerBackups` next to `Songs`, then select “Refresh” in the game.
 * On Android, use “Save Copy” to save the ZIP outside the app folder before uninstalling. After reinstalling or changing devices, choose “Import” and select the ZIP.
-* Close any other copies of Ether, including older versions. Use “Preview Restore” to compare the two saves. Once you confirm, Ether backs up the current save and replaces it with the selected backup. When you switch platforms, the destination device keeps its graphics and frame rate settings.
+* Close any other copies of Ether, including older versions. Use “Preview Restore” to compare the two saves. Once you confirm, Ether backs up the current save and replaces it with the selected backup. When you switch platforms, the destination device keeps its graphics settings and its preference for showing the FPS counter.
 
 **Playing a map** — Use the trigger to select menu items. During a song, aim with your rays to hit notes. You don’t need to press a button for each hit.
 
@@ -203,7 +203,7 @@ A: Streaming and audio output can introduce latency when using Quest Link, Air L
 A: Yes. Use `XR Device Simulator` with a keyboard and mouse. In your PR, describe what you simulated and what still needs testing on a headset. You can also help with translations and documentation.
 
 **Q5: Which devices does the standalone headset version support?**
-A: Standalone Android builds have been available since v0.7.1. Target headsets include Pico Neo 3, Pico 4, Pico 4 Ultra, Quest 2, Quest 3 and Quest 3S. Players have reported that gameplay and Storyboards work on Pico Neo 3, Pico 4 Ultra and Quest 3. Those reports didn’t specify a game version. We’re still checking controller input, video decoding and performance during long sessions on each device. Standalone frame rates are uncapped. The game starts on Medium, with four quality presets available in Settings.
+A: Standalone Android builds have been available since v0.7.1. Target headsets include Pico Neo 3, Pico 4, Pico 4 Ultra, Quest 2, Quest 3 and Quest 3S. Players have reported that gameplay and Storyboards work on Pico Neo 3, Pico 4 Ultra and Quest 3. Those reports didn’t specify a game version. We’re still checking controller input, video decoding and performance during long sessions on each device. The game starts on Medium, with four quality presets available in Settings.
 
 **Q6: Why doesn't the Storyboard effect look exactly the same as in osu!?**
 A: Ether’s Storyboard engine draws on osu!lazer and storybrew. Differences in floating-point precision, blending and texture sampling between Unity and osu! can affect the result. If an animation looks off or plays at the wrong time, include a timestamp and tell us whether you compared it with osu!stable or osu!lazer so we can reproduce it.
@@ -223,7 +223,7 @@ Whether you play each note or turn on AutoPlay, the stage should feel like it be
 ### Phase 2: Data-Driven Audio Visualization Stage (Audio $\rightarrow$ Visual)
 - [x] **Gameplay stage** — A 128-point spectrum runs along the floor lights and twin arcs. Higher graphics presets add realtime lighting and Effekseer particles that respond to the beat, hits and Kiai.
 - [x] **Circular hall** — The menus and results share a star field and a dark reflective floor. Previews light up both sides of the hall, and the colours change with your grade.
-- [x] **Dynamic stage** — Manual play and AutoPlay share the same stage. Timbre and harmony shape the palette. Distant lights spread out in layers from the opening trend and the song’s bass and treble balance, while the floor rails, near arcs, far arcs and side wings take turns leading. Beams fan out as a melody returns. In the v0.8.5 development version, 14 new light fins above the arcs and along the sides light up in sequence with the music, even with the screen off. Reflections use only the final composite of the video and Storyboard.
+- [x] **Dynamic stage** — Manual play and AutoPlay share the same stage. Timbre and harmony shape the palette. Distant lights spread out in layers from the opening trend and the song’s bass and treble balance, while the floor rails, near arcs, far arcs and side wings take turns leading. Beams fan out as a melody returns. In v0.8.5, 14 new light fins above the arcs and along the sides light up in sequence with the music, even with the screen off. Reflections use only the final composite of the video and Storyboard.
 - [ ] **Storyboard transitions** — As the results screen comes in, the side lights fade from the far end of the stage towards you. We’re considering a few particles along the outer arc, away from the notes.
 - [x] **Stage alternatives** — Compared songs from fixed viewpoints for visuals, occlusion and frame time. Adopted Sonosthesia-style multi-band shaping and StageLightManeuver-style group handoffs in our own code and kept our local volumetric beams; Unity Splines is deferred, and neither the URP Volumetric Light package nor UnitySSGIURP is integrated.
 

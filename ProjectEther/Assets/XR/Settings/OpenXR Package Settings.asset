@@ -478,6 +478,26 @@ MonoBehaviour:
   company: Unity
   priority: 0
   required: 0
+--- !u!114 &1838946270932721947
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 04fff7dddc6a4c78871703652712fe15, type: 3}
+  m_Name: PlayTimeFocusFeature Standalone
+  m_EditorClassIdentifier:
+  m_enabled: 1
+  nameUi: Play Time Focus
+  version: 1.0.0
+  featureIdInternal: com.nyaon.projectether.playtimefocus
+  openxrExtensionStrings:
+  company: Nyaon
+  priority: 0
+  required: 0
 --- !u!114 &2066277064843584794
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -589,6 +609,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   features:
   - {fileID: -5823373077781984395}
+  - {fileID: 7660530861912482022}
   - {fileID: -4305341633286979460}
   - {fileID: -3745777094478504963}
   - {fileID: -1997663892607503693}
@@ -669,6 +690,7 @@ MonoBehaviour:
   - {fileID: -2307509418176355664}
   - {fileID: -5463349527110084664}
   - {fileID: -8520261404626358375}
+  - {fileID: 1838946270932721947}
   - {fileID: -1440217163993831092}
   - {fileID: -7404333559879815134}
   m_renderMode: 0
@@ -693,6 +715,26 @@ MonoBehaviour:
   featureIdInternal: com.unity.openxr.feature.input.khrsimpleprofile
   openxrExtensionStrings: 
   company: Unity
+  priority: 0
+  required: 0
+--- !u!114 &7660530861912482022
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bf03bd35b0ba4adba39a3c7a00694f27, type: 3}
+  m_Name: DisplayRefreshRateFeature Android
+  m_EditorClassIdentifier:
+  m_enabled: 1
+  nameUi: Display Refresh Rate
+  version: 1.0.0
+  featureIdInternal: com.nyaon.projectether.refreshrate
+  openxrExtensionStrings: XR_FB_display_refresh_rate
+  company: Nyaon
   priority: 0
   required: 0
 --- !u!114 &8950945862469612938

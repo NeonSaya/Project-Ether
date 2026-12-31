@@ -1,7 +1,10 @@
 ﻿using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.XR;
+using UnityEngine.XR.Management;
+using UnityEngine.XR.OpenXR;
+using OculusPerformance = Unity.XR.Oculus.Performance;
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
 using System;
 using System.Runtime.InteropServices;
@@ -36,218 +39,248 @@ namespace OsuVR
         }
 #endif
 
-        [Header("设置")]
-        [Tooltip("是否尝试强制开启 120Hz (如果设备支持)")]
-        public bool tryForce120Hz = true;
-
-        [Tooltip("PCVR 目标帧率 (-1 表示不限制，完全交给 SteamVR/Oculus 运行时)")]
-        public int pcTargetFrameRate = -1;
-
-        private static FrameRateUnlocker _instance;
+        private static FrameRateUnlocker instance;
+        private Coroutine check;
+        private bool started;
+        private bool paused;
 
         private void Awake()
         {
-            if (_instance != null && _instance != this)
+            if (instance != null && instance != this)
             {
-                // 如果已经有一个实例存在，说明我是多余的（比如从游戏退回菜单时重新加载出来的那个）
-                // 直接销毁我自己
-                Destroy(this.gameObject);
+                Destroy(gameObject);
                 return;
             }
 
-            //如果没有实例，那我就是老大
-            _instance = this;
-            DontDestroyOnLoad(this.gameObject);
+            instance = this;
+            DontDestroyOnLoad(gameObject);
         }
 
-        IEnumerator Start()
+        private IEnumerator Start()
         {
-            // 1. 关闭 Unity 内部 VSync (VR SDK 自带同步，Unity 的会导致冲突)
-            QualitySettings.vSyncCount = 0;
+            if (instance != this)
+                yield break;
 
-            // 减少输入延迟
+            started = true;
             QualitySettings.maxQueuedFrames = 1;
+            ApplyFramePolicy();
 
             if (
                 Application.platform == RuntimePlatform.WindowsPlayer
                 || Application.platform == RuntimePlatform.WindowsEditor
             )
             {
-                // PC 模式: 窗口化 + 可缩放 + 可最大化
                 Screen.fullScreenMode = FullScreenMode.Windowed;
-                Application.targetFrameRate = pcTargetFrameRate;
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
-                // 等一帧让窗口创建完成，然后修改窗口样式
                 yield return null;
                 MakeWindowResizable();
 #endif
-                Debug.Log(
-                    $"[FrameRate] PC Mode: Windowed (resizable), Target: {pcTargetFrameRate}, VSync: 0"
-                );
-            }
-            else if (Application.platform == RuntimePlatform.Android)
-            {
-                // 一体机模式 (Quest/PICO)
-                // 不锁帧，交给 AttemptUnlockRate 跑满设备最高刷新率
-                Application.targetFrameRate = -1;
-
-                // 等待 XR 系统完全初始化
-                yield return new WaitForSeconds(1.0f);
-
-                AttemptUnlockRate();
             }
         }
 
-        private void AttemptUnlockRate()
+        // 切档时 Unity 会重新载入画质档内的垂直同步设置。四档都让 XR 运行时调度每一帧。
+        internal static void ApplyFramePolicy()
         {
-            var displays = new List<XRDisplaySubsystem>();
-            SubsystemManager.GetInstances(displays);
+            QualitySettings.vSyncCount = 0;
+            Application.targetFrameRate = -1;
+            OnDemandRendering.renderFrameInterval = 1;
+            OnSessionReady();
+        }
 
-            if (displays.Count == 0)
-            {
-                Debug.LogWarning("[FrameRate] No XR Display found!");
+        private void OnApplicationPause(bool isPaused)
+        {
+            paused = isPaused;
+            if (isPaused)
+                CancelCheck();
+            else if (started)
+                ApplyFramePolicy();
+        }
+
+        private void OnApplicationFocus(bool focused)
+        {
+            if (focused && started && !paused)
+                ApplyFramePolicy();
+        }
+
+        private void OnEnable()
+        {
+            if (started)
+                ScheduleCheck();
+        }
+
+        private void OnDisable() => CancelCheck();
+
+        private void OnDestroy()
+        {
+            if (instance == this)
+                instance = null;
+        }
+
+        private void CancelCheck()
+        {
+            if (check == null)
                 return;
-            }
+            StopCoroutine(check);
+            check = null;
+        }
 
-            var display = displays[0];
+        internal static void OnSessionReady()
+        {
+            if (instance != null)
+                instance.ScheduleCheck();
+        }
 
-            // 目标帧率优先级
-            float[] targets = tryForce120Hz
-                ? new float[] { 120f, 90f, 80f, 72f }
-                : new float[] { 90f, 80f, 72f };
+        private void ScheduleCheck()
+        {
+            if (
+                !started
+                || paused
+                || !isActiveAndEnabled
+                || Application.platform != RuntimePlatform.Android
+            )
+                return;
 
-            // =========================================================
-            // 方案 A: 使用 Unity 2022+ 标准 API (如果有)
-            // =========================================================
-            // 注意：为了防止编译报错，我们这里不直接调用可能不存在的 API
-            // 而是检查该实例是否直接支持该方法 (动态调用)
-            // =========================================================
+            // 启动、切场和摘戴可能连续发出通知。只保留最后一次，等显示子系统就绪。
+            CancelCheck();
+            check = StartCoroutine(RefreshDisplay());
+        }
 
-            bool success = false;
+        // 运行时给出的顺序不固定。原样使用小数频率，不取整，也不改写 SDK 的缓存数组。
+        internal static float HighestRate(float[] available, float below)
+        {
+            float best = 0;
+            if (available != null)
+                foreach (float rate in available)
+                    if (rate > best && rate < below)
+                        best = rate;
+            return best;
+        }
 
-            // 尝试获取可用刷新率列表
-            // 某些版本的 Unity API 是 GetRefreshRates，有的是 TryGet...
-            // 这里我们直接尝试"盲设"，这是最简单有效的方法
-
-            foreach (float targetRate in targets)
+        private IEnumerator RefreshDisplay()
+        {
+            var wait = new WaitForSecondsRealtime(0.5f);
+            for (int attempt = 0; attempt < 16; attempt++)
             {
-                // 1. 尝试调用 TrySetDisplayRefreshRate (标准 API)
-                // 这里的关键是：如果你直接写 display.TrySetDisplayRefreshRate(targetRate) 报错
-                // 说明你的 XR Plugin 包版本较旧或使用了不同的实现。
-                // 我们尝试用 C# 反射来调用它，这样代码永远不会报错。
+                yield return wait;
+                var settings = XRGeneralSettings.Instance;
+                var manager = settings != null ? settings.Manager : null;
+                var loader = manager != null ? manager.activeLoader : null;
+                if (loader == null)
+                    continue;
+                var display = loader.GetLoadedSubsystem<XRDisplaySubsystem>();
+                if (display == null || !display.running)
+                    continue;
 
-                if (CallTrySetRateReflectively(display, targetRate))
+                var rates = new DisplayRates(loader, display);
+                float[] available = rates.Available();
+                float highest = HighestRate(available, float.PositiveInfinity);
+                if (highest <= 0)
                 {
-                    Debug.Log(
-                        $"<color=green>[FrameRate] Success (XR API)! Locked to {targetRate}Hz</color>"
-                    );
-                    Application.targetFrameRate = (int)targetRate;
-                    success = true;
-                    break;
-                }
-            }
-
-            // =========================================================
-            // 方案 B: Android 原生调用 (Quest 专用兜底)
-            // =========================================================
-            if (!success && Application.platform == RuntimePlatform.Android)
-            {
-                Debug.Log("[FrameRate] XR API failed, trying Oculus Android Native...");
-                foreach (float targetRate in targets)
-                {
-                    if (SetRateViaOculusAndroid(targetRate))
-                    {
-                        Debug.Log(
-                            $"<color=green>[FrameRate] Success (Android Native)! Locked to {targetRate}Hz</color>"
+                    if (attempt == 15)
+                        Debug.LogWarning(
+                            $"[FrameRate] {loader.name} 无可用频率列表，读回 {rates.Current():F2} Hz"
                         );
-                        Application.targetFrameRate = (int)targetRate;
-                        success = true;
-                        break;
-                    }
+                    continue;
                 }
-            }
 
-            if (!success)
-            {
-                Debug.LogWarning(
-                    "[FrameRate] Failed to set high refresh rate. Running at system default."
+                float current = rates.Current();
+                Debug.Log(
+                    $"[FrameRate] {loader.name} 可用 [{string.Join(", ", available)}] Hz，当前 {current:F2} Hz"
                 );
-            }
-        }
-
-        /// <summary>
-        /// 使用反射调用 TrySetDisplayRefreshRate，避免编译错误
-        /// </summary>
-        private bool CallTrySetRateReflectively(XRDisplaySubsystem display, float rate)
-        {
-            try
-            {
-                var type = display.GetType();
-                var method = type.GetMethod("TrySetDisplayRefreshRate");
-
-                if (method != null)
+                for (float target = highest; target > 0; target = HighestRate(available, target))
                 {
-                    // 调用: bool TrySetDisplayRefreshRate(float rate)
-                    object result = method.Invoke(display, new object[] { rate });
-                    return (bool)result;
-                }
-            }
-            catch
-            {
-                // 忽略反射错误
-            }
-            return false;
-        }
-
-        /// <summary>
-        /// 针对 Oculus Quest/Quest 2/Pro/3 的底层 Android 调用
-        /// 这是最强力的修改方式，直接绕过 Unity XR SDK
-        /// </summary>
-        private bool SetRateViaOculusAndroid(float rate)
-        {
-#if UNITY_ANDROID && !UNITY_EDITOR
-            try
-            {
-                using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
-                using (var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
-                using (var window = activity.Call<AndroidJavaObject>("getWindow"))
-                using (
-                    var display = window
-                        .Call<AndroidJavaObject>("getWindowManager")
-                        .Call<AndroidJavaObject>("getDefaultDisplay")
-                )
-                {
-                    var modes = display.Call<AndroidJavaObject[]>("getSupportedModes");
-
-                    if (modes == null)
-                        return false;
-
-                    foreach (var mode in modes)
+                    // 已在最高档时不重复请求，拒绝后的备选也不得把当前刷新率降下来。
+                    if (current >= target - 0.1f)
+                        break;
+                    if (!rates.Request(target))
                     {
-                        float modeRate = mode.Call<float>("getRefreshRate");
-                        // 允许 0.5 的误差 (例如 90.0 vs 89.9)
-                        if (Mathf.Abs(modeRate - rate) < 0.5f)
-                        {
-                            int modeId = mode.Call<int>("getModeId");
-
-                            using (
-                                var layoutParams = window.Call<AndroidJavaObject>("getAttributes")
-                            )
-                            {
-                                layoutParams.Set("preferredDisplayModeId", modeId);
-                                window.Call("setAttributes", layoutParams);
-                            }
-                            return true;
-                        }
+                        Debug.LogWarning($"[FrameRate] 运行时拒绝 {target:F2} Hz");
+                        current = rates.Current();
+                        if (current <= 0)
+                            break;
+                        continue;
                     }
+
+                    Debug.Log($"[FrameRate] 已请求 {target:F2} Hz，等待读回");
+                    // 请求成功只表示运行时收到了请求。实际切换可能要等几帧。
+                    for (int poll = 0; poll < 5; poll++)
+                    {
+                        yield return wait;
+                        if (manager == null || manager.activeLoader != loader || !display.running)
+                            break;
+                        current = rates.Current();
+                        if (current >= target - 0.1f)
+                            break;
+                    }
+                    if (current <= 0 || current >= target - 0.1f)
+                        break;
+                    if (manager == null || manager.activeLoader != loader || !display.running)
+                        break;
+                    Debug.LogWarning($"[FrameRate] {target:F2} Hz 未生效，读回 {current:F2} Hz");
                 }
+
+                if (manager == null || manager.activeLoader != loader || !display.running)
+                    continue;
+                if (current >= highest - 0.1f)
+                    Debug.Log($"[FrameRate] 已确认最高刷新率 {current:F2} Hz");
+                else
+                    Debug.LogWarning(
+                        $"[FrameRate] 最高 {highest:F2} Hz，实际 {current:F2} Hz（0 表示暂不可读）"
+                    );
+                check = null;
+                yield break;
             }
-            catch (System.Exception)
+            Debug.LogWarning("[FrameRate] 未取得头显支持的刷新率，继续使用运行时设置");
+            check = null;
+        }
+
+        // Quest 及由 OVRPort 转换的 PICO 包优先走实际加载的 Oculus XR。
+        // 仅在 Unity OpenXR 接管时使用该会话自己的扩展，不跨加载器传递句柄。
+        private readonly struct DisplayRates
+        {
+            private readonly XRDisplaySubsystem display;
+            private readonly bool oculus;
+            private readonly DisplayRefreshRateFeature openXR;
+
+            internal DisplayRates(XRLoader loader, XRDisplaySubsystem display)
             {
-                // 静默失败，可能是非 Quest 设备
+                this.display = display;
+                oculus = loader is Unity.XR.Oculus.OculusLoader;
+                openXR =
+                    loader is OpenXRLoader
+                        ? OpenXRSettings.Instance.GetFeature<DisplayRefreshRateFeature>()
+                        : null;
             }
-#endif
-            return false;
+
+            internal float[] Available()
+            {
+                if (oculus)
+                    return OculusPerformance.TryGetAvailableDisplayRefreshRates(out var rates)
+                        ? rates
+                        : null;
+                return openXR != null ? openXR.Available : null;
+            }
+
+            internal bool Request(float rate) =>
+                oculus
+                    ? OculusPerformance.TrySetDisplayRefreshRate(rate)
+                    : openXR != null && openXR.Request(rate);
+
+            internal float Current()
+            {
+                float rate = 0;
+                if (oculus && OculusPerformance.TryGetDisplayRefreshRate(out rate) && Valid(rate))
+                    return rate;
+                if (openXR != null)
+                {
+                    rate = openXR.Current();
+                    if (Valid(rate))
+                        return rate;
+                }
+                return display.TryGetDisplayRefreshRate(out rate) && Valid(rate) ? rate : 0f;
+            }
+
+            private static bool Valid(float rate) => rate > 0f && !float.IsInfinity(rate);
         }
     }
 }
