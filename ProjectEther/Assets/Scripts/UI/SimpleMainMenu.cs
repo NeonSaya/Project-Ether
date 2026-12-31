@@ -32,7 +32,7 @@ namespace OsuVR
         private const float HomeModelDepth = 71f;
 
         private readonly List<RectTransform> lines = new();
-        private readonly List<MainMenuButton> buttons = new(5);
+        private readonly List<MainMenuButton> buttons = new(7);
         private readonly GameObject[] previewModels = new GameObject[
             ControllerAppearance.ModelCount
         ];
@@ -45,6 +45,8 @@ namespace OsuVR
         private TextMeshProUGUI greeting;
         private double nextGreetingCheck;
         private ControllerAppearanceMenu controllerAppearanceMenu;
+        private PlayerStatisticsPage statistics;
+        private PlayerArchivePage backups;
         private LocalizedText controllerAppearanceName;
         private RectTransform controllerPreviewAnchor;
         private Transform controllerPreviewPivot;
@@ -65,6 +67,8 @@ namespace OsuVR
             LocalizationManager.OnLanguageChanged += RefreshControllerAppearanceEntry;
             LocalizationManager.OnLanguageChanged += RefreshGreeting;
             LocalizationManager.ReloadAndNotify();
+            if (PlayerDataRecovery.Required)
+                OpenBackups();
         }
 
         private void OnDestroy()
@@ -144,6 +148,8 @@ namespace OsuVR
             BuildHeader(header);
             BuildActions(root);
             BuildControllerAppearanceEntry(root);
+            PlayerLink(root, "Btn_Statistics", "ui_stats_short", 196f, OpenStatistics);
+            PlayerLink(root, "Btn_Backups", "ui_backup_short", 368f, OpenBackups);
             MenuPageStyle.Label(
                 header,
                 "Version",
@@ -151,7 +157,7 @@ namespace OsuVR
                 null,
                 Left,
                 352,
-                196,
+                104,
                 30,
                 13,
                 Muted
@@ -305,6 +311,45 @@ namespace OsuVR
             );
             Line(visuals, underlineWidth - 5, lineY, underlineWidth, lineY - 5, accent);
             BindButton(rect, visuals, label.rectTransform, end, accent, cue, onClick);
+        }
+
+        // 两张个人页面独立直达。保留开演的第一视觉层级和展台原有投影。
+        private void PlayerLink(RectTransform root, string name, string key, float x, Action open)
+        {
+            var rect = MenuPageStyle.Rect(root, name, x, 345, 152, 44);
+            var visuals = ButtonVisuals(rect);
+            var label = ButtonLabel(visuals, key, 8, 0, 137, 37, 16);
+            label.color = Color.Lerp(Muted, Foreground, .55f);
+            Line(visuals, 1, 38, 125, 38, DimRule);
+            var accent = Line(visuals, 129, 38, 144, 38, Color.white);
+            Line(visuals, 144, 38, 151, 33, Rule);
+            BindButton(rect, visuals, label.rectTransform, accent, Cyan, MenuCue.Open, open);
+        }
+
+        private void OpenStatistics()
+        {
+            if (statistics == null)
+                statistics = PlayerPage.Create<PlayerStatisticsPage>(
+                    transform,
+                    "PlayerStatisticsCanvas",
+                    "ui_stats_title",
+                    ShowMainCanvas
+                );
+            rootCanvas.gameObject.SetActive(false);
+            statistics.Show();
+        }
+
+        private void OpenBackups()
+        {
+            if (backups == null)
+                backups = PlayerPage.Create<PlayerArchivePage>(
+                    transform,
+                    "PlayerArchiveCanvas",
+                    "ui_backups_title",
+                    ShowMainCanvas
+                );
+            rootCanvas.gameObject.SetActive(false);
+            backups.Show();
         }
 
         private void BuildControllerAppearanceEntry(RectTransform root)
@@ -501,7 +546,7 @@ namespace OsuVR
                 float progress = Mathf.SmoothStep(
                     0f,
                     1f,
-                    (revealElapsed - 0.045f - i * 0.029f) / 0.19f
+                    (revealElapsed - 0.045f - Mathf.Min(i, 4) * 0.029f) / 0.19f
                 );
                 buttons[i].SetEntrance(progress);
                 if (i == controllerCardIndex)

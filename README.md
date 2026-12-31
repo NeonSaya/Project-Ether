@@ -3,7 +3,7 @@
 ![Unity](https://img.shields.io/badge/Made%20with-Unity%202022.3%20LTS-black?style=flat&logo=unity)
 ![C#](https://img.shields.io/badge/Language-C%23-blue)
 ![Platform](https://img.shields.io/badge/Platform-PC%20VR%20%2F%20Standalone%20VR%20(OpenXR)-green)
-![Status](https://img.shields.io/badge/Status-v0.8.4-brightgreen)
+![Status](https://img.shields.io/badge/Status-v0.8.5-brightgreen)
 
 **中文** | [English](README_EN.md)
 
@@ -15,9 +15,9 @@
 
 做 Ether 时，我们想把《Beat Saber》的打击感和 VRChat 里 MMD 舞台的演出感放在一起。即使一张谱没有视频或 Storyboard，舞台的灯光也会跟着这首歌变化。
 
-> 🟢 **工程版本 v0.8.4**
+> 🟢 **工程版本 v0.8.5**
 >
-> 选好难度就能看到自己的最佳成绩，点开「个人记录」可以回看每一局的结算。选歌页会显示谱包导入和曲库扫描进度，歌多时滚动列表和切歌也更流畅。
+> 主菜单新增「个人统计」和「存档备份」。可以查看手打局数、演奏时长和常玩曲目，也可以把成绩、歌单和设置打包带走。舞台上方和两侧新增 14 枚弧翼，跟着乐句依次亮起。
 
 > 支持单点 (Circle)、滑条 (Slider) 和转盘 (Spinner)。你可以选一张谱直接开打，也可以把喜欢的难度加入歌单，让 AutoPlay 从第一首连播到最后一首。背景图、视频和 Storyboard 合成后，可以在设置里统一调节亮度和透明度。
 >
@@ -53,7 +53,7 @@
 * **VR 交互** — 六个场景通过 `StageTrackingSpace` 共用一个 6DoF 定位原点。手柄震动 (`HapticProfile`) 随谱面音量和判定结果变化。部分面板用 `CurvedUIEffect` 调整曲率，`HUDFollower` 让计分栏随头部转向平滑移动。
 * **Mod 与语言**：支持 AutoPlay、HR、FL 等 Mod。`LocalizationManager` 管理多语言界面。音效和震动强度按 `TimingPoint × SampleVolume × 设置` 计算。
 * **舞台演出**：`AudioLink` 和 `Lasp` 提供频谱与乐曲分析数据。128 点频谱沿脚边直轨和头顶双弧展开，11 层环境粒子随节拍和 Kiai 变化。每次开歌时，星尘与灯带会换一组相近的色调，击打会点亮对应的一侧。低配设备可使用 `CodeOnlyVFX` 的粒子效果。
-* **平台与画质**：PC VR 使用 Windows OpenXR，Pico 和 Quest 一体机使用 Android 构建（Vulkan、IL2CPP、ARM64）。工程用 Dummy Material 保留构建所需的自定义 Shader。两个平台各有四档画质。一体机不锁帧，实际帧率取决于设备和负载；中档起启用实时聚光灯，高档和超高档还有 Effekseer 火花和余烬。
+* **平台与画质**：PC VR 使用 Windows OpenXR，Pico 和 Quest 一体机使用 Android 构建（Vulkan、IL2CPP、ARM64）。工程用 Dummy Material 保留构建所需的自定义 Shader。两个平台各有四档画质。一体机在四档画质下都会尝试使用头显支持的最高刷新率。实际帧率取决于设备、场景负载和温控。中档起启用实时聚光灯，高档和超高档还有 Effekseer 火花和余烬。
 * **地面性能监视器**: 使用 Graphy 提供 FPS、内存和音频监控，支持图表显示与开关控制。
 * **统一的界面与原创转盘**: 主菜单、选歌、设置、制作人员、暂停与结算共用深紫底、开放细线与青粉点缀，菜单操作配有轻量音效；手柄外观页以实时 3D 展台呈现三款外观。转盘改用原创表盘、转子与双向转动提示，外圈随剩余时间收拢。
 
@@ -170,6 +170,16 @@ Android 构建已配置为使用自定义签名：keystore 放在 Unity 的用�
 
 **个人记录**　选好难度，点「个人记录」就能看到本机排名。选中一局可回看结算和当时使用的 Mod。旧成绩保留当时的昵称。AutoPlay 和中途退出的演奏不入榜。
 
+**防误删（v0.8.5）**　删除成绩、清空成绩、删除歌单或移除曲目时，如果射线已停在确认键上，先用这只手移开，再移回来重新按下。另一只手移动不会触发确认。
+
+**个人统计（v0.8.5）**　在主菜单点「个人统计」，可以看到这台设备上打完了多少局、全连了几次、各个评级的分布和最常玩的五首歌。旧成绩也算局数，演奏时长从 v0.8.5 开始记录，暂停和倒计时不计时。
+
+**存档备份（v0.8.5）**　在主菜单点「存档备份」→「创建本机备份」。ZIP 里有成绩、收藏、最近游玩、歌单、昵称和设置。歌曲和谱面文件请单独保留。
+
+* Windows 上点「打开备份目录」，将 ZIP 复制到别处。要还原时，把 ZIP 放进与 `Songs` 同级的 `PlayerBackups`，再回游戏点「刷新」。
+* Android 上用「另存备份」把 ZIP 存到应用目录外，换机或重装后用「导入备份」选回它。请在卸载前另存一份。
+* 还原前先退出其他正在运行的 Ether，包括旧版本。点「预览还原」对比两边的存档。确认后，游戏先自动备份当前存档，再用所选备份替换本机数据。跨平台还原会保留目标设备的画质和帧率显示设置。
+
 **怎么打歌？** 菜单用扳机 (Trigger) 点选。打歌时只需移动射线，不用按键击打。
 
 * **单点 (Circle)** — 看外圈 (Approach Circle) 缩到音符边缘，在这一拍用任一手柄的射线瞄准音符。
@@ -193,7 +203,7 @@ A: 使用 Quest Link、Air Link 或 Virtual Desktop 时，串流和音频输出�
 A: 可以参与。`XR Device Simulator` 能用键鼠模拟头显和手柄。提交 PR 时请说明模拟了哪些操作，哪些还需要在真机上确认。翻译和文档也欢迎参与。
 
 **Q5：一体机版本支持哪些设备？**
-A: 从 v0.7.1 起，Project Ether 提供 Android 一体机安装包，目标机型包括 Pico Neo 3、Pico 4、Pico 4 Ultra、Quest 2、Quest 3 和 Quest 3S。已有玩家反馈 Pico Neo 3、Pico 4 Ultra 和 Quest 3 可以正常打歌和播放 Storyboard。这些反馈未注明游戏版本，手柄输入、视频解码和长时间游玩的表现仍在逐台核对。一体机不锁帧，首次启动默认中画质，可在设置中切换四档画质。
+A: 从 v0.7.1 起，Project Ether 提供 Android 一体机安装包，目标机型包括 Pico Neo 3、Pico 4、Pico 4 Ultra、Quest 2、Quest 3 和 Quest 3S。已有玩家反馈 Pico Neo 3、Pico 4 Ultra 和 Quest 3 可以正常打歌和播放 Storyboard。这些反馈未注明游戏版本，手柄输入、视频解码和长时间游玩的表现仍在逐台核对。一体机首次启动默认中画质，可在设置中切换四档画质。
 
 **Q6：为什么 Storyboard 的效果和 osu! 里看到的不完全一样？**
 A: Ether 的 SB 引擎参考了 osu!lazer 和 storybrew。Unity 与 osu! 在浮点精度、混合模式和纹理采样上的差异，可能影响最终画面。若某段动画的位置、颜色或时机不对，请附上时间点，并注明对照的是 osu!stable 还是 osu!lazer，方便我们复现和修正。
@@ -213,7 +223,7 @@ A: Ether 的 SB 引擎参考了 osu!lazer 和 storybrew。Unity 与 osu! 在浮�
 ### 阶段二：数据驱动的音频可视化舞台 (Audio $\rightarrow$ Visual)
 - [x] **打歌舞台** — 128 点频谱沿直线灯带和双弧展开。实时灯光和 Effekseer 粒子按画质档位启用，响应节拍、击打和 Kiai。
 - [x] **环形大厅** — 从主菜单到结算共用星空与暗镜面地台，试听点亮两翼，出成绩时灯光跟着评级换色。
-- [x] **动态舞台** — 普通游玩和 AutoPlay 共用舞台。音色与和声影响配色，远景灯阵随开场走势与全曲频段分层舒展，直轨、近弧、远弧与侧翼轮流承担主光，旋律回归时灯束重新展开。纯谱也有完整演出，幕布映光只读取视频与 Storyboard 的最终合成画面。
+- [x] **动态舞台** — 普通游玩和 AutoPlay 共用舞台。音色与和声影响配色，远景灯阵随开场走势与全曲频段分层舒展，直轨、近弧、远弧与侧翼轮流承担主光，旋律回归时灯束重新展开。v0.8.5 在双弧上方和两侧新增了 14 枚弧翼，随乐句依次亮起。关掉幕布也能看到这段演出。幕布映光只读取视频与 Storyboard 的最终合成画面。
 - [ ] **Storyboard 转场** — 进入结算时，两侧灯带从远到近依次熄灭。沿外弧点亮少量光尘的方案仍在考虑中，中央留给读谱。
 - [x] **舞台方案对照** — 已在固定曲目和视点下对照观感、遮挡与帧时间。借鉴 Sonosthesia 的多频带形变与 StageLightManeuver 的灯组交接自行实现，保留自研局部体积光；Unity Splines 暂缓，不接入 URP 体积光插件与 UnitySSGIURP。
 

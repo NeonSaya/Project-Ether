@@ -56,6 +56,9 @@ public class FilePickerActivity extends UnityPlayerActivity
         // 先交给 Unity 处理自身发起的请求（权限等），保证不影响引擎原有链路
         super.onActivityResult(requestCode, resultCode, data);
 
+        if (PlayerArchiveTransfer.onActivityResult(this, requestCode, resultCode, data))
+            return;
+
         if (requestCode != REQUEST_PICK_OSU)
             return;
 

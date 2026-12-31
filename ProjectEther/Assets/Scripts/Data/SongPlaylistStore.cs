@@ -198,6 +198,12 @@ namespace OsuVR
         public string MapPath(int index, int item) =>
             Path.Combine(root, lists[index].maps[item].Replace('/', Path.DirectorySeparatorChar));
 
+        internal void MatchCatalog(SongReferenceCase index)
+        {
+            foreach (var list in lists)
+                index.Match(list.maps, maps: true, byFolder: false);
+        }
+
         internal bool Contains(int index, string path)
         {
             string key = Key(path);

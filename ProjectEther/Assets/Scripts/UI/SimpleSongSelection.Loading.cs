@@ -109,6 +109,7 @@ namespace OsuVR
         private async void ReadLibrary(CancellationTokenSource request, LibraryProgress status)
         {
             List<BeatmapSet> catalog;
+            SongReferenceCase spelling = null;
             try
             {
                 var token = request.Token;
@@ -121,7 +122,14 @@ namespace OsuVR
                 BeatmapImporter.HasNewImport = false;
                 batch.Report(false);
                 catalog = await LibraryProgress.Run(
-                    () => SongMetaLoader.ScanGrouped(folder, index, status, token),
+                    () =>
+                    {
+                        var loaded = SongMetaLoader.ScanGrouped(folder, index, status, token);
+                        // Windows 文件名忽略大小写。Android 只在新目录就绪时建立临时对照，不在滚动中找文件。
+                        if (System.IO.Path.DirectorySeparatorChar == '/' && loaded.Count != 0)
+                            spelling = new SongReferenceCase(folder, loaded);
+                        return loaded;
+                    },
                     token
                 );
             }
@@ -138,7 +146,15 @@ namespace OsuVR
                 request.Dispose();
             }
             if (this != null && isActiveAndEnabled && !request.IsCancellationRequested)
+            {
+                if (spelling != null)
+                {
+                    Favorites.MatchCatalog(spelling);
+                    History.MatchCatalog(spelling);
+                    Playlists.MatchCatalog(spelling);
+                }
                 RebuildSongList(catalog);
+            }
         }
 
         // 同一批次内切换搜索、排序或语言只改变最终查询，不重复读取媒体。

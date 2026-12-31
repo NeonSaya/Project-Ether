@@ -637,8 +637,21 @@ namespace OsuVR
             if (hand.currentTask != null)
             {
                 bool done = false;
-                if (hand.currentTask is HitCircle && time > hand.currentTask.StartTime + 20)
+                if (hand.currentTask is HitCircle circle && time > circle.StartTime + 20)
+                {
+                    // 跳帧可能跨过收手点。退任务前仍按原窗口尝试，不能越过实时 OD 晚击线。
+                    if (
+                        !hand.triggeredNotes.Contains(circle)
+                        && gameManager.GetCurrentMusicTimeMs()
+                            <= circle.StartTime + gameManager.JudgementWindowMs
+                    )
+                    {
+                        TryTriggerHit(hand, time);
+                        if (hand.triggeredNotes.Contains(circle))
+                            hand.lastValidAimPos = hand.taskTargetAim;
+                    }
                     done = true;
+                }
                 else if (hand.currentTask is SliderObject s && time > s.EndTime + 25)
                     done = true;
                 else if (hand.currentTask is SpinnerObject sp && time > sp.EndTime)

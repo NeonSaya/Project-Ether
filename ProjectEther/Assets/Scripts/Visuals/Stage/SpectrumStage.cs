@@ -32,6 +32,11 @@ namespace OsuVR
         private readonly SpectrumStageGeometry geometry = new();
         private float proximity;
         private bool ready;
+        private OvertureRig overture;
+        private Mesh overtureShell;
+#if UNITY_EDITOR
+        private bool showOvertureForCapture = true;
+#endif
         private float bodyEnergy;
         private bool visible;
         private bool changed;
@@ -94,9 +99,37 @@ namespace OsuVR
         private float activity;
         private float attackDuration = 1.6f;
 
+        internal void AttachOverture(OvertureRig rig) => overture = rig;
+
+#if UNITY_EDITOR
+        internal void SetOvertureVisibleForCapture(bool show)
+        {
+            if (show == showOvertureForCapture || overture == null)
+                return;
+            showOvertureForCapture = show;
+            if (ready && overtureShell != null)
+                geometry.BuildFrame(tier, proximity, frame, ShellForDrawing);
+            overture.SetCaptureVisibility(show);
+        }
+#endif
+
+        private Mesh ShellForDrawing
+        {
+            get
+            {
+#if UNITY_EDITOR
+                if (!showOvertureForCapture)
+                    return null;
+#endif
+                return overtureShell;
+            }
+        }
+
         internal void Dispose()
         {
             Hide();
+            overture?.Dispose();
+            overture = null;
             screenLight.Dispose();
         }
 
@@ -115,6 +148,13 @@ namespace OsuVR
             outroActive = false;
             hasOutroRailSnapshot = false;
             hasPaletteFrame = false;
+            overture?.Hide();
+            if (overtureShell != null)
+            {
+                overtureShell = null;
+                if (ready)
+                    geometry.BuildFrame(tier, proximity, frame, null);
+            }
             if (frameRenderer != null)
                 frameRenderer.enabled = false;
             if (lightRenderer != null)
@@ -143,19 +183,42 @@ namespace OsuVR
             int quality = profile.Tier;
             var screen = HolographicScreenManager.Instance;
             float position = screen != null ? screen.GetStageProximity() : 0f;
+            var r = system.Response;
+            bool nextOutroActive = system.TryGetOutroCurtain(out outroCurtain);
+            var shell = overture?.Prepare(
+                quality,
+                position,
+                profile.Active && profile.Scenery && (r.OnStage || nextOutroActive),
+                geometry.Mounts
+            );
+            bool shellChanged = shell != overtureShell;
+            overtureShell = shell;
             if (quality != tier || !Mathf.Approximately(position, proximity))
             {
                 tier = quality;
                 proximity = position;
-                ready = geometry.Build(tier, proximity, frame, lights, sockets);
+                ready = geometry.BuildWithOverture(
+                    tier,
+                    proximity,
+                    frame,
+                    lights,
+                    sockets,
+                    ShellForDrawing
+                );
                 accents.Prepare(tier);
                 if (!ready)
                     Hide();
             }
+            else if (ready && shellChanged)
+            {
+                geometry.BuildFrame(tier, proximity, frame, ShellForDrawing);
+            }
             if (!ready)
+            {
+                overture?.Hide();
                 return false;
+            }
 
-            var r = system.Response;
             bool reset =
                 !visible
                 || !r.OnStage
@@ -230,7 +293,6 @@ namespace OsuVR
             sweep.Apply(tier, proximity, r.PhrasePhase, kiaiLevel, eye, sockets, geometry.Mounts);
             // 只提亮灯光，沿用灯芯和聚光灯的峰值上限，不增加粒子触发或改变幕布曝光。
             float lightGain = !profile.Active ? gain : gain * (profile.Soft ? 1.04f : 1.08f);
-            bool nextOutroActive = system.TryGetOutroCurtain(out outroCurtain);
             if (nextOutroActive)
             {
                 // 结算转场开始（含 Curtain=0）会触发舞台 reset；仅在首帧快照上帧色表，避免洗色或跳变。
@@ -242,7 +304,7 @@ namespace OsuVR
                 hasOutroRailSnapshot = false;
             }
             outroActive = nextOutroActive;
-            Illuminate(r, lightGain, profile);
+            Illuminate(r, lightGain, profile, dt, reset);
             if (!outroActive)
                 hasPaletteFrame = true;
             sweep.Volume?.Draw(palette, r, sweep.Motion);
@@ -345,7 +407,9 @@ namespace OsuVR
         private void Illuminate(
             in StageLightingSystem.StageResponse r,
             float gain,
-            in StageProfile profile
+            in StageProfile profile,
+            float dt,
+            bool reset
         )
         {
             var tones = r.Tones.Active ? r.Tones : new StageTones(0f, 0f, 0f);
@@ -359,6 +423,21 @@ namespace OsuVR
             cool = Color.Lerp(cool, new Color(.38f, .91f, 1f), .32f * theme);
             rose = Color.Lerp(rose, new Color(1f, .49f, .35f), .36f * theme);
             distant = Color.Lerp(distant, Color.Lerp(cool, rose, .5f), .64f * reprise);
+            if (overtureShell != null)
+                overture.Illuminate(
+                    r,
+                    profile,
+                    motion,
+                    left,
+                    right,
+                    cool,
+                    rose,
+                    gain,
+                    dt,
+                    reset,
+                    outroActive,
+                    outroCurtain
+                );
             cool = screenLight.Tint(cool, false, screenOpacity);
             rose = screenLight.Tint(rose, true, screenOpacity);
             beams.Update(cool, rose, profile.Active, profile.Soft, r.Music.Reach);

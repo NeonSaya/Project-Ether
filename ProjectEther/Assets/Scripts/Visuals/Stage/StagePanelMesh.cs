@@ -35,6 +35,23 @@ namespace OsuVR
             int tier,
             float proximity,
             Vector3[] sockets = null
+        ) => AssemblePanels(target, layers, tier, proximity, sockets, null);
+
+        internal bool AssembleFrame(
+            Mesh target,
+            Mesh[] layers,
+            int tier,
+            float proximity,
+            Mesh additionalShell
+        ) => AssemblePanels(target, layers, tier, proximity, null, additionalShell);
+
+        private bool AssemblePanels(
+            Mesh target,
+            Mesh[] layers,
+            int tier,
+            float proximity,
+            Vector3[] sockets,
+            Mesh additionalShell
         )
         {
             bool illuminated = sockets != null;
@@ -146,14 +163,49 @@ namespace OsuVR
                     sockets[i * 2] = new Vector3(-p.x, p.y, p.z);
                 }
             }
+            // 新弧翼已含双侧和最终色表坐标，只附加一次，也不参与上面的锚点扫描。
+            if (additionalShell != null)
+                AppendOverture(additionalShell, proximity);
+            WriteMesh(target);
+            if (!illuminated)
+                target.RecalculateNormals();
+            return true;
+        }
+
+        internal void AssembleOvertureLights(Mesh target, Mesh mesh, float proximity)
+        {
+            positions.Clear();
+            uv.Clear();
+            indices.Clear();
+            AppendOverture(mesh, proximity);
+            WriteMesh(target);
+        }
+
+        private void AppendOverture(Mesh mesh, float proximity)
+        {
+            mesh.GetVertices(partVertices);
+            mesh.GetUVs(0, partUV);
+            mesh.GetUVs(1, shifts);
+            mesh.GetTriangles(partIndices, 0);
+            int start = positions.Count;
+            for (int i = 0; i < partVertices.Count; i++)
+            {
+                var p = partVertices[i];
+                var d = shifts[i] * (32f * proximity);
+                positions.Add(new Vector3(-p.x + d.x, p.y + d.y, -p.z));
+                uv.Add(partUV[i]);
+            }
+            for (int i = 0; i < partIndices.Count; i++)
+                indices.Add(start + partIndices[i]);
+        }
+
+        private void WriteMesh(Mesh target)
+        {
             target.Clear();
             target.indexFormat = positions.Count > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16;
             target.SetVertices(positions);
             target.SetUVs(0, uv);
             target.SetTriangles(indices, 0);
-            if (!illuminated)
-                target.RecalculateNormals();
-            return true;
         }
     }
 }

@@ -87,6 +87,7 @@ namespace OsuVR
                 : new List<(BeatmapSet set, BeatmapMetadata key)>(catalog.Count);
             string[] words = Normalize(SearchText)
                 .Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+            var versions = words.Length == 0 ? null : new Dictionary<string, string>();
             foreach (var source in catalog)
             {
                 if (FavoritesOnly && (isFavorite == null || !isFavorite(source.FolderPath)))
@@ -98,17 +99,37 @@ namespace OsuVR
                     && !(WithStoryboard && source.HasStoryboard)
                 )
                     continue;
-                var visible = new BeatmapSet
+                BeatmapSet visible;
+                if (
+                    words.Length == 0
+                    && BpmRange == SongBpmRange.Any
+                    && LengthRange == SongLengthRange.Any
+                    && ApproachRange == SongApproachRange.Any
+                )
                 {
-                    Title = source.Title,
-                    Artist = source.Artist,
-                    FolderPath = source.FolderPath,
-                    BackgroundPath = source.BackgroundPath,
-                };
-                foreach (var difficulty in source.Difficulties)
-                    if (Matches(difficulty, words))
+                    if (source.Difficulties.Count == 0)
+                        continue;
+                    visible = ProjectSet(source);
+                    visible.Difficulties.AddRange(source.Difficulties);
+                }
+                else
+                {
+                    visible = null;
+                    SearchPrefix prefix = default;
+                    foreach (var difficulty in source.Difficulties)
+                    {
+                        if (!MatchesAttributes(difficulty))
+                            continue;
+                        if (
+                            words.Length != 0
+                            && !MatchesSearch(difficulty, words, versions, ref prefix)
+                        )
+                            continue;
+                        visible ??= ProjectSet(source);
                         visible.Difficulties.Add(difficulty);
-                if (visible.Difficulties.Count == 0)
+                    }
+                }
+                if (visible == null)
                     continue;
                 if (RecentOnly)
                     result.Add(visible);
@@ -139,7 +160,16 @@ namespace OsuVR
             return result;
         }
 
-        private bool Matches(BeatmapMetadata map, string[] words)
+        private static BeatmapSet ProjectSet(BeatmapSet source) =>
+            new BeatmapSet
+            {
+                Title = source.Title,
+                Artist = source.Artist,
+                FolderPath = source.FolderPath,
+                BackgroundPath = source.BackgroundPath,
+            };
+
+        private bool MatchesAttributes(BeatmapMetadata map)
         {
             bool bpm =
                 BpmRange == SongBpmRange.Any
@@ -164,25 +194,65 @@ namespace OsuVR
                     && map.ApproachRate < 8f
                 )
                 || (ApproachRange == SongApproachRange.AtLeast8 && map.ApproachRate >= 8f);
-            if (!bpm || !length || !approach)
-                return false;
-            if (words.Length == 0)
-                return true;
-            string text = Normalize(
-                string.Join(
-                    "\n",
-                    map.Title,
-                    map.TitleUnicode,
-                    map.Artist,
-                    map.ArtistUnicode,
-                    map.Creator,
-                    map.Version
-                )
-            );
+            return bpm && length && approach;
+        }
+
+        private static bool MatchesSearch(
+            BeatmapMetadata map,
+            string[] words,
+            Dictionary<string, string> versions,
+            ref SearchPrefix prefix
+        )
+        {
+            string text = prefix.NormalizeFor(map);
+            string version = map.Version ?? "";
+            if (!versions.TryGetValue(version, out string normalizedVersion))
+            {
+                normalizedVersion = Normalize(version);
+                // 常见难度名在多个谱包中重复。只在一次查询内保留少量短名称。
+                if (versions.Count < 64 && version.Length <= 64)
+                    versions.Add(version, normalizedVersion);
+            }
+
+            // 查询词不含换行，不能跨越两部分。两部分都先执行规范化，沿用运行时的异常行为。
             foreach (string word in words)
-                if (!text.Contains(word))
+                if (!text.Contains(word) && !normalizedVersion.Contains(word))
                     return false;
             return true;
+        }
+
+        private struct SearchPrefix
+        {
+            private string title;
+            private string titleUnicode;
+            private string artist;
+            private string artistUnicode;
+            private string creator;
+            private string normalized;
+
+            public string NormalizeFor(BeatmapMetadata map)
+            {
+                // 谱包内常共享这些字段。逐难度比较字段值，避免复用其他难度的元数据。
+                if (
+                    normalized == null
+                    || title != map.Title
+                    || titleUnicode != map.TitleUnicode
+                    || artist != map.Artist
+                    || artistUnicode != map.ArtistUnicode
+                    || creator != map.Creator
+                )
+                {
+                    title = map.Title;
+                    titleUnicode = map.TitleUnicode;
+                    artist = map.Artist;
+                    artistUnicode = map.ArtistUnicode;
+                    creator = map.Creator;
+                    normalized = Normalize(
+                        string.Join("\n", title, titleUnicode, artist, artistUnicode, creator)
+                    );
+                }
+                return normalized;
+            }
         }
 
         internal static int CompareTracks(
