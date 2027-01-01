@@ -902,7 +902,7 @@ namespace OsuVR
 
                         if (!sbPlaybackEnabled)
                         {
-                            // 播放关闭：卸载上一首残留的 SB/视频，防止旧内容经 GetRenderTexture 注入幕布继续显示
+                            // 播放关闭时先卸载上一首的 SB 和视频，避免重新绑定旧帧。
                             renderer.UnloadAll();
                         }
                         else if (hasValidSB && !string.IsNullOrEmpty(videoPath))
@@ -940,7 +940,7 @@ namespace OsuVR
                         if (videoRT != null)
                             HolographicScreenManager.Instance?.SetVideoTexture(videoRT);
 
-                        var sbRT = renderer.GetRenderTexture();
+                        var sbRT = renderer.GetOverlaySurface();
                         if (hasValidSB && sbPlaybackEnabled && sbRT != null)
                             HolographicScreenManager.Instance?.SetRenderTexture(sbRT);
                     }

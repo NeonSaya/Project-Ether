@@ -275,6 +275,14 @@ namespace OsuVR
         private ParticleSystem bokehPS;
         private ParticleSystem crystalsPS;
         private ParticleSystem nebulaPS;
+#if UNITY_ANDROID || UNITY_EDITOR
+        private ParticleSystemRenderer nebulaRenderer;
+        private ClubGridStage nebulaSkyOwner;
+        private bool nebulaSkyRequested;
+        private bool nebulaSkyActive;
+        private bool nebulaForceOffBeforeSky;
+        private ParticleSystemCullingMode nebulaCullingModeBeforeSky;
+#endif
         private ParticleSystem fallingStarPS;
         private ParticleSystem ringPS;
         private ParticleSystem auroraPS;
@@ -704,6 +712,20 @@ namespace OsuVR
             CheckAudioLinkAvailability();
         }
 
+#if UNITY_ANDROID || UNITY_EDITOR
+        void OnEnable()
+        {
+            if (StageProfile.Current.Standalone)
+                UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering += BeforeSkyRender;
+        }
+
+        void OnDisable()
+        {
+            UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering -= BeforeSkyRender;
+            RestoreNebulaSkyCover();
+        }
+#endif
+
         void OnDestroy()
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
@@ -750,6 +772,9 @@ namespace OsuVR
         /// </summary>
         void ApplyPhase(GamePhase phase)
         {
+#if UNITY_ANDROID || UNITY_EDITOR
+            RestoreNebulaSkyCover();
+#endif
             // 切换到非 Playing 阶段时，重置频谱状态（防止结算场景频谱残留）
             if (currentPhase == GamePhase.Playing && phase != GamePhase.Playing)
             {
@@ -1397,6 +1422,9 @@ namespace OsuVR
             colorOL.color = g;
 
             var renderer = nebulaPS.GetComponent<ParticleSystemRenderer>();
+#if UNITY_ANDROID || UNITY_EDITOR
+            nebulaRenderer = renderer;
+#endif
             renderer.material = nebulaMaterial;
             renderer.renderMode = ParticleSystemRenderMode.Billboard;
             renderer.enableGPUInstancing = true;
@@ -2156,7 +2184,174 @@ namespace OsuVR
             if (!stageRailActive)
                 UpdateSpectrumBars();
             stageRailRequested = false;
+#if UNITY_ANDROID || UNITY_EDITOR
+            if (nebulaSkyRequested || nebulaSkyActive)
+                UpdateNebulaSkyCover(StageProfile.Current.Standalone);
+#endif
         }
+
+#if UNITY_ANDROID || UNITY_EDITOR
+        // 舞台每帧报到。天球消失、换场或相机不再被完整覆盖时，星云立即恢复绘制。
+        internal void BindNebulaSky(ClubGridStage owner)
+        {
+            nebulaSkyOwner = owner;
+            nebulaSkyRequested = owner != null;
+        }
+
+        // 相机只要有一次不满足条件，就恢复原绘制，等下次舞台报到后再决定。
+        private void BeforeSkyRender(
+            UnityEngine.Rendering.ScriptableRenderContext context,
+            Camera camera
+        )
+        {
+            if (nebulaSkyActive && (camera != _cachedCam || !CanSkipNebulaForSky()))
+                RestoreNebulaSkyCover();
+        }
+
+        private void UpdateNebulaSkyCover(bool standalone)
+        {
+            if (!standalone || !nebulaSkyRequested || !CanSkipNebulaForSky())
+            {
+                RestoreNebulaSkyCover();
+                return;
+            }
+
+            nebulaSkyRequested = false;
+            if (nebulaSkyActive)
+                return;
+
+            // 只跳过这层的绘制。保持粒子继续模拟，避免天空消失后星云突然跳动。
+            var main = nebulaPS.main;
+            nebulaCullingModeBeforeSky = main.cullingMode;
+            nebulaForceOffBeforeSky = nebulaRenderer.forceRenderingOff;
+            main.cullingMode = ParticleSystemCullingMode.AlwaysSimulate;
+            nebulaRenderer.forceRenderingOff = true;
+            nebulaSkyActive = true;
+        }
+
+        private bool CanSkipNebulaForSky()
+        {
+            MeshRenderer sky = nebulaSkyOwner != null ? nebulaSkyOwner.OpaqueSky : null;
+            ParticleSystemRenderer neb = nebulaRenderer;
+            Camera cam = _cachedCam;
+            if (
+                sky == null
+                || !sky.enabled
+                || !sky.gameObject.activeInHierarchy
+                || sky.forceRenderingOff
+                || neb == null
+                || !neb.enabled
+                || !neb.gameObject.activeInHierarchy
+                || nebulaPS == null
+                || atriumActive
+                || currentPhase != GamePhase.Playing
+                || cam == null
+                || !cam.isActiveAndEnabled
+                || !cam.CompareTag("MainCamera")
+                || cam.orthographic
+                || cam.targetTexture != null
+                || Camera.allCamerasCount != 1
+            )
+                return false;
+
+            Material skyMat = sky.sharedMaterial;
+            if (
+                skyMat == null
+                || nebulaMaterial == null
+                || !ReferenceEquals(neb.sharedMaterial, nebulaMaterial)
+                || skyMat.renderQueue < 2000
+                || skyMat.renderQueue >= 2500
+                || skyMat.renderQueue <= nebulaMaterial.renderQueue
+                || !skyMat.HasProperty("_Surface")
+                || skyMat.GetFloat("_Surface") != 0f
+                || skyMat.GetFloat("_Cull") == (float)UnityEngine.Rendering.CullMode.Front
+                || skyMat.GetFloat("_ZWrite") != 1f
+                || skyMat.GetFloat("_AlphaClip") != 0f
+                || skyMat.GetFloat("_SrcBlend") != (float)UnityEngine.Rendering.BlendMode.One
+                || skyMat.GetFloat("_DstBlend") != (float)UnityEngine.Rendering.BlendMode.Zero
+                || (cam.cullingMask & (1 << sky.gameObject.layer)) == 0
+            )
+                return false;
+
+            Transform st = sky.transform;
+            Vector3 scale = st.lossyScale;
+            float minScale = Mathf.Min(scale.x, Mathf.Min(scale.y, scale.z));
+            float maxScale = Mathf.Max(scale.x, Mathf.Max(scale.y, scale.z));
+            if (!(minScale > 0f))
+                return false;
+
+            Vector3 camPos = cam.transform.position;
+            float camDist = Vector3.Distance(camPos, st.position);
+            // 自建天球半径为 188 米，给三角面、双眼间距和头部移动留出余量。
+            float inside = 170f * minScale - camDist;
+            float outside = camDist + 188f * maxScale + 5f;
+            bool stereo = cam.stereoEnabled;
+            if (
+                !(
+                    inside > 2f
+                    && cam.nearClipPlane > 0
+                    && cam.nearClipPlane * 4f < inside
+                    && cam.farClipPlane > outside
+                )
+            )
+                return false;
+
+            // 自定义投影、相机剔除矩阵和逐层剔除都能截断天空。避免读取会分配数组的 layerCullDistances。
+            if (
+                !cam.TryGetCullingParameters(stereo, out var cull)
+                || cull.cullingPlaneCount != 6
+                || !(cull.GetLayerCullingDistance(sky.gameObject.layer) > outside)
+                || !(cull.GetCullingPlane(5).GetDistanceToPoint(st.position) > outside - camDist)
+            )
+                return false;
+            if (!stereo)
+                return EnclosesSky(cam.projectionMatrix, inside, outside);
+            return EnclosesSky(
+                    cam.GetStereoProjectionMatrix(Camera.StereoscopicEye.Left),
+                    inside,
+                    outside
+                )
+                && EnclosesSky(
+                    cam.GetStereoProjectionMatrix(Camera.StereoscopicEye.Right),
+                    inside,
+                    outside
+                );
+        }
+
+        private static bool EnclosesSky(Matrix4x4 projection, float inside, float outside)
+        {
+            if (
+                projection.m32 != -1f
+                || projection.m33 != 0f
+                || projection.m20 != 0
+                || projection.m21 != 0
+            )
+                return false;
+            var p = projection.decomposeProjection;
+            float x = Mathf.Max(Mathf.Abs(p.left), Mathf.Abs(p.right));
+            float y = Mathf.Max(Mathf.Abs(p.bottom), Mathf.Abs(p.top));
+            return p.zFar > outside
+                && p.zNear > 0f
+                && x * x + y * y + p.zNear * p.zNear < inside * inside;
+        }
+
+        private void RestoreNebulaSkyCover()
+        {
+            nebulaSkyRequested = false;
+            nebulaSkyOwner = null;
+            if (!nebulaSkyActive)
+                return;
+            nebulaSkyActive = false;
+            if (nebulaRenderer != null && nebulaRenderer.forceRenderingOff)
+                nebulaRenderer.forceRenderingOff = nebulaForceOffBeforeSky;
+            if (nebulaPS != null)
+            {
+                var main = nebulaPS.main;
+                if (main.cullingMode == ParticleSystemCullingMode.AlwaysSimulate)
+                    main.cullingMode = nebulaCullingModeBeforeSky;
+            }
+        }
+#endif
 
         private void UpdateSpectrumBars()
         {

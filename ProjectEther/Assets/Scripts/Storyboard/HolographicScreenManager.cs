@@ -64,11 +64,18 @@ namespace OsuVR.Storyboard
             || (videoOverlayObject != null && videoOverlayObject.activeInHierarchy);
 
         // 舞台只读最终显示层。已有 SB 合成时绝不再次混入视频和背景。
-        internal Texture GetStageImage(out Vector3 center, out float opacity, out bool storyboard)
+        // flipY 为真表示该 SB 合成图图顶位于 V=0（直接光栅布局），映光取样需同步反转 Y。
+        internal Texture GetStageImage(
+            out Vector3 center,
+            out float opacity,
+            out bool storyboard,
+            out bool flipY
+        )
         {
             center = default;
             opacity = 0;
             storyboard = false;
+            flipY = false;
             if (!_hasContent || !IsStoryboardEnabled())
                 return null;
 
@@ -80,7 +87,10 @@ namespace OsuVR.Storyboard
             {
                 center = overlayObject.transform.position;
                 storyboard = true;
-                return overlayMaterial.mainTexture;
+                var tex = overlayMaterial.mainTexture;
+                var sbRenderer = StoryboardRenderer.Instance;
+                flipY = sbRenderer != null && sbRenderer.IsDirectRasterSurface(tex);
+                return tex;
             }
             if (videoOverlayObject != null && videoOverlayObject.activeInHierarchy)
             {
@@ -153,6 +163,7 @@ namespace OsuVR.Storyboard
             // 只重置内容绑定; 保留幕布的全部几何参数与设置。
             _hideBackgroundForSB = false;
             _hasStoryboardTexture = false;
+            boundStoryboardRt = null;
             if (overlayObject != null)
                 overlayObject.SetActive(false);
             ReleaseBackground();
@@ -180,6 +191,7 @@ namespace OsuVR.Storyboard
         {
             _hasContent = false;
             _hasStoryboardTexture = false;
+            boundStoryboardRt = null;
             _hasVideo = false;
             _hideBackgroundForSB = false;
             if (screenObject != null)
@@ -189,6 +201,44 @@ namespace OsuVR.Storyboard
             if (overlayObject != null)
                 overlayObject.SetActive(false);
             ReleaseBackground();
+            SyncStoryboardSurfaceLayout();
+        }
+
+        // 真实 SB 屏幕正在显示该渲染器自身的合成 RT，才允许切换直接光栅布局。
+        internal bool IsStoryboardSurfaceBound(RenderTexture rt)
+        {
+            return _hasContent
+                && _hasStoryboardTexture
+                && ReferenceEquals(boundStoryboardRt, rt)
+                && overlayObject != null
+                && overlayObject.activeInHierarchy;
+        }
+
+        // 直接光栅布局绑定本幕布时用 SB 独享的反向 UV 网格；位置、三角形和羽化贴图不变，稳态不重写。
+        internal void SyncStoryboardSurfaceLayout()
+        {
+            if (overlayFilter == null)
+                return;
+            Mesh desired = GetOrCreateCurvedMesh();
+            var sbRenderer = StoryboardRenderer.Instance;
+            if (
+                boundStoryboardRt != null
+                && sbRenderer != null
+                && sbRenderer.IsDirectRasterSurface(boundStoryboardRt)
+            )
+            {
+                if (_overlayDirectMesh == null)
+                    _overlayDirectMesh = CreateCurvedMesh(
+                        ScreenWidth,
+                        ScreenHeight,
+                        CurveRadius,
+                        CurveSegments,
+                        true
+                    );
+                desired = _overlayDirectMesh;
+            }
+            if (overlayFilter.sharedMesh != desired)
+                overlayFilter.sharedMesh = desired;
         }
 
         /// <summary>
@@ -227,6 +277,7 @@ namespace OsuVR.Storyboard
             // 确保 Overlay 层存在
             EnsureOverlayCreated();
             _hasStoryboardTexture = true;
+            boundStoryboardRt = rt;
 
             if (overlayMaterial != null)
             {
@@ -367,6 +418,7 @@ namespace OsuVR.Storyboard
                     screenObject.SetActive(false);
                 if (videoOverlayObject != null)
                     videoOverlayObject.SetActive(false);
+                SyncStoryboardSurfaceLayout();
                 return;
             }
 
@@ -394,6 +446,7 @@ namespace OsuVR.Storyboard
                     videoOverlayObject.SetActive(false);
             }
             // SB Overlay 独立, 不受 BG/视频互斥影响
+            SyncStoryboardSurfaceLayout();
         }
 
         void ApplySettings()
@@ -435,7 +488,10 @@ namespace OsuVR.Storyboard
             }
         }
 
+        MeshFilter overlayFilter;
         Mesh _sharedCurvedMesh;
+        Mesh _overlayDirectMesh;
+        RenderTexture boundStoryboardRt;
 
         Mesh GetOrCreateCurvedMesh()
         {
@@ -582,8 +638,8 @@ namespace OsuVR.Storyboard
             overlayObject.transform.localRotation = Quaternion.identity;
 
             // 2. 共享弯曲 Mesh
-            var overlayFilter = overlayObject.AddComponent<MeshFilter>();
-            overlayFilter.mesh = GetOrCreateCurvedMesh();
+            overlayFilter = overlayObject.AddComponent<MeshFilter>();
+            overlayFilter.sharedMesh = GetOrCreateCurvedMesh();
 
             // 3. Overlay 材质: SB RenderTexture × 边缘羽化纹理
             Shader overlayShader = Shader.Find("OsuVR/SBOverlay");
@@ -623,7 +679,13 @@ namespace OsuVR.Storyboard
         //  Mesh / Texture 生成
         // =========================================================
 
-        static Mesh CreateCurvedMesh(float width, float height, float radius, int segments)
+        static Mesh CreateCurvedMesh(
+            float width,
+            float height,
+            float radius,
+            int segments,
+            bool flipV = false
+        )
         {
             var mesh = new Mesh();
             mesh.name = "HolographicScreen_Curved";
@@ -651,7 +713,7 @@ namespace OsuVR.Storyboard
 
                     int idx = yi * vertCountX + xi;
                     vertices[idx] = new Vector3(x, y, z);
-                    uvs[idx] = new Vector2(u, v);
+                    uvs[idx] = new Vector2(u, flipV ? 1f - v : v);
                 }
             }
 
@@ -751,6 +813,8 @@ namespace OsuVR.Storyboard
                 Destroy(edgeFadeTexture);
             if (_sharedCurvedMesh != null)
                 Destroy(_sharedCurvedMesh);
+            if (_overlayDirectMesh != null)
+                Destroy(_overlayDirectMesh);
             if (Instance == this)
                 Instance = null;
         }

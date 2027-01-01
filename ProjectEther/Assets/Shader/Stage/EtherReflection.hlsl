@@ -71,6 +71,10 @@ void EtherReflection_float(float3 PointWS, float3 NormalWS, float3 ViewWS, out f
     float2 edge = smoothstep(float2(0,0), float2(0.22,0.20), distanceToEdge);
     float fade = edge.x * edge.y * smoothstep(0.0, 0.74, 1.0 - uv.y)
         * smoothstep(0.215, 0.445, uv.y);
+#if defined(UNITY_PLATFORM_ANDROID)
+    // 保留地面底色和镶线。反光权重为零时无需计算高光和采样幕布。
+    if (fade == 0.0) return;
+#endif
     float3 f0 = lerp(0.04, 0.015, 0.70);
     float3 reflection = VAL_SpecularContribution(n, v, PointWS, 0.235, f0,
         a, b, c, d, (_VAL_Intensity * fade).xxx, false, true);

@@ -23,10 +23,12 @@ namespace OsuVR
 
         // 高与超高共享 High Fidelity 管线，AA、渲染比例和粒子密度仍由四档预设决定。
         private static readonly int[] UNITY_QUALITY_LEVELS = { 0, 1, 2, 2 };
+        private const int RendererWithoutSsao = 1;
         private readonly Dictionary<int, RenderPipelineAsset> originalPipelines = new();
         private readonly Dictionary<int, UniversalRenderPipelineAsset> runtimePipelines = new();
         private int initialQualityLevel;
         private UniversalRenderPipelineAsset concertPipeline;
+        private UniversalAdditionalCameraData desktopGameCamera;
 
         private const string PREF_KEY_AUDIO_OFFSET = "Settings_AudioOffset";
         private const string PREF_KEY_MASTER_VOLUME = "Settings_MasterVolume";
@@ -98,15 +100,14 @@ namespace OsuVR
         };
 
         /// <summary>
-        /// 一体机共用四档。中降低、超高降高时保留抗锯齿，粒子密度降至原来的 3/4。
+        /// 一体机共用四档。PICO 4 Ultra 实测 57%～59%、66%～69% 和 74% 会提交超出眼纹理宽度的区域。
         /// </summary>
         private static readonly GraphicsPreset[] STANDALONE_PRESETS =
         {
-            new GraphicsPreset(0, 2, 0.55f, 0.30f), // 低画质
-            // PICO 4 Ultra 上 0.66 和 2/3 都会提交 1280 宽的区域到 1248 宽的纹理。中档对齐到 1248。
-            new GraphicsPreset(1, 2, 0.65f, 0.40f), // 中画质（首次运行与重置）
-            new GraphicsPreset(2, 4, 0.75f, 0.48f), // 高画质
-            new GraphicsPreset(3, 4, 0.90f, 0.64f), // 超高画质
+            new GraphicsPreset(0, 2, 0.50f, 0.25f), // 低画质
+            new GraphicsPreset(1, 2, 0.60f, 0.38f), // 中画质（首次运行与重置）
+            new GraphicsPreset(2, 4, 0.65f, 0.51f), // 高画质
+            new GraphicsPreset(3, 4, 0.75f, 0.64f), // 超高画质
         };
 
         private static GraphicsPreset[] PresetsFor(RuntimePlatform platform) =>
@@ -168,6 +169,8 @@ namespace OsuVR
                 return;
 
             SceneManager.sceneLoaded -= OnSceneLoaded;
+            if (desktopGameCamera != null)
+                desktopGameCamera.SetRenderer(-1);
             int currentQuality = QualitySettings.GetQualityLevel();
             foreach (var pair in runtimePipelines)
             {
@@ -340,7 +343,9 @@ namespace OsuVR
                 : Mathf.Clamp01(settings.masterVolume) * Mathf.Clamp01(settings.musicVolume);
         }
 
-        public void ApplyGraphicsSettings()
+        public void ApplyGraphicsSettings() => ApplyGraphicsProfile(Application.platform);
+
+        private void ApplyGraphicsProfile(RuntimePlatform platform)
         {
             settings.qualityLevel = Mathf.Clamp(
                 settings.qualityLevel,
@@ -367,18 +372,37 @@ namespace OsuVR
             var urpAsset = GetRuntimePipeline(unityQuality);
             if (urpAsset != null)
             {
-                // PC 低中档仅在打歌时借用带附加灯和 Effekseer 的渲染器，保留玩家的全局档位。
-                if (
-                    settings.dynamicStage
-                    && Application.platform != RuntimePlatform.Android
-                    && SceneManager.GetActiveScene().name
-                        == (GameContext.Instance?.GameSceneName ?? "GameScene")
-                )
+                bool onStage =
+                    SceneManager.GetActiveScene().name
+                    == (GameContext.Instance?.GameSceneName ?? "GameScene");
+                // PC 低中档仅在打歌时借用带附加灯和 Effekseer 的管线，保留玩家的全局档位。
+                if (settings.dynamicStage && platform != RuntimePlatform.Android && onStage)
                     urpAsset = ForStage(urpAsset, unityQuality);
                 if (QualitySettings.renderPipeline != urpAsset)
                     QualitySettings.renderPipeline = urpAsset;
                 urpAsset.msaaSampleCount = aaValue;
                 urpAsset.renderScale = Mathf.Clamp(settings.renderScale, 0.5f, 1.0f);
+
+                // 一体机中、高、超高档只切换到不含 SSAO 的渲染器，保留各档灯光、分辨率和抗锯齿。
+                if (platform == RuntimePlatform.Android)
+                {
+                    var camera = Camera.main;
+                    if (
+                        camera != null
+                        && camera.TryGetComponent<UniversalAdditionalCameraData>(out var data)
+                    )
+                        data.SetRenderer(unityQuality == 0 ? -1 : RendererWithoutSsao);
+                }
+                else
+                {
+                    // Windows 仅在演奏时省下 SSAO。低档借用舞台管线后才有第二个渲染器。
+                    bool windows =
+                        platform == RuntimePlatform.WindowsPlayer
+                        || platform == RuntimePlatform.WindowsEditor;
+                    bool useStageRenderer =
+                        windows && onStage && (unityQuality != 0 || urpAsset == concertPipeline);
+                    ApplyDesktopGameRenderer(urpAsset, useStageRenderer);
+                }
             }
 
             if (EtherealEnvironment.Instance != null)
@@ -418,6 +442,30 @@ namespace OsuVR
             return concertPipeline;
         }
 
+        private void ApplyDesktopGameRenderer(
+            UniversalRenderPipelineAsset pipeline,
+            bool useStageRenderer
+        )
+        {
+            // 只接管使用默认渲染器的主相机。换相机或离开演奏时恢复原默认值。
+            UniversalAdditionalCameraData target = null;
+            var camera = useStageRenderer ? Camera.main : null;
+            if (camera != null)
+                camera.TryGetComponent(out target);
+
+            // 已销毁的 Unity 对象也会与 null 相等，仍要释放其托管引用。
+            if (ReferenceEquals(desktopGameCamera, target))
+                return;
+            if (desktopGameCamera != null)
+                desktopGameCamera.SetRenderer(-1);
+            desktopGameCamera = null;
+            if (target == null || target.scriptableRenderer != pipeline.GetRenderer(-1))
+                return;
+
+            target.SetRenderer(RendererWithoutSsao);
+            desktopGameCamera = target;
+        }
+
         private UniversalRenderPipelineAsset GetRuntimePipeline(int unityQuality)
         {
             if (!Application.isPlaying)
@@ -433,6 +481,9 @@ namespace OsuVR
                 return null;
 
             runtime = Instantiate(source);
+            // 一体机高、超高档共用运行时管线，在创建渲染器前设定缓冲区保存策略。
+            if (Application.platform == RuntimePlatform.Android && unityQuality == 2)
+                runtime.storeActionsOptimization = StoreActionsOptimization.Discard;
             runtime.name = source.name + " (Runtime)";
             runtime.hideFlags = HideFlags.DontSave;
             originalPipelines.Add(unityQuality, original);

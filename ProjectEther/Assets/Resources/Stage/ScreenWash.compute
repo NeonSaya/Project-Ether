@@ -6,6 +6,7 @@ Texture2D<float4> Previous;
 SamplerState sampler_linear_clamp;
 RWTexture2D<unorm float4> Wash;
 float4 Layout; // 反向分辨率、编码标志、平滑系数
+float SourceFlipY; // 大于 0.5 时源图顶部位于 V=0，取样 Y 反转
 groupshared float3 light[64];
 
 // 每组取一个面光源色块。只读最终图像，不复制原画大小的 RT。
@@ -13,7 +14,8 @@ groupshared float3 light[64];
 void Reduce(uint3 group : SV_GroupID, uint3 id : SV_GroupThreadID, uint key : SV_GroupIndex)
 {
     float2 p = (group.xy + (id.xy + 0.5) / 8.0) * Layout.xy;
-    float4 source = Source.SampleLevel(sampler_linear_clamp, p, 0);
+    float2 sourceUV = float2(p.x, SourceFlipY > 0.5 ? 1.0 - p.y : p.y);
+    float4 source = Source.SampleLevel(sampler_linear_clamp, sourceUV, 0);
     float3 value = saturate(source.rgb);
     if (Layout.z > 0.5)
         value = SRGBToLinear(value);

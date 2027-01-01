@@ -206,7 +206,12 @@ namespace OsuVR
             float songSeconds
         )
         {
-            var source = screen.GetStageImage(out var center, out var amount, out bool storyboard);
+            var source = screen.GetStageImage(
+                out var center,
+                out var amount,
+                out bool storyboard,
+                out bool flipY
+            );
             if (!source || (source is RenderTexture rt && !rt.IsCreated()))
             {
                 ClearImage();
@@ -281,6 +286,7 @@ namespace OsuVR
                         mix
                     )
                 );
+                filter.SetFloat("SourceFlipY", flipY ? 1f : 0f);
                 filter.Dispatch(kernel, next.width, next.height, 1);
                 (current, next) = (next, current);
                 material.SetTexture("_VAL_CookieTex", current);
