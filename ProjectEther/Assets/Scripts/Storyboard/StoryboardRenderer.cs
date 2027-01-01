@@ -241,6 +241,20 @@ namespace OsuVR.Storyboard
         Camera renderCamera;
         RenderTexture renderTexture;
         RenderTexture rasterSurface;
+
+        // renderTexture 当前内容是否为图顶位于 UV V=0 的直接光栅布局。
+        bool directRasterLayout;
+        bool topOrigin;
+
+        // 外部截图可能持续持有纹理，本曲余下时间保持正向输出。
+        bool requireUprightTexture;
+
+#if UNITY_EDITOR
+        // 仅用于编辑器回归：0 跟随运行平台，1 强制直绘路径，-1 强制旧路翻转合成。
+        internal int directRasterOverrideForTests = 0;
+        internal long DirectRasterFrameCount { get; private set; }
+        internal long LegacyFlipBlitCount { get; private set; }
+#endif
         Texture underlayTexture;
         bool underlayEncoded;
         GameObject isolatedRoot;
@@ -423,6 +437,7 @@ namespace OsuVR.Storyboard
         )
         {
             UnloadAll();
+            requireUprightTexture = false;
 
             if (storyboard == null || storyboard.TotalElementCount == 0)
             {
@@ -550,6 +565,10 @@ namespace OsuVR.Storyboard
             drawCommands?.Clear();
             drawProperties?.Clear();
             ClearRenderTexture();
+            SetRasterLayout(false);
+            // 截图或回退合成才需要的中间纹理，支持直绘的平台不跨曲占用显存。
+            if (rasterSurface != null && SupportsDirectRaster())
+                ReleaseRasterSurface();
             if (instanceCapacity > InitialInstanceCapacity)
                 ReleaseInstanceBuffers();
 
@@ -768,7 +787,56 @@ namespace OsuVR.Storyboard
                 SetUnderlay(null, false);
         }
 
-        public RenderTexture GetRenderTexture() => renderTexture;
+        // 幕布可直接读取光栅结果。外部调用者始终拿到同一张正向纹理。
+        internal RenderTexture GetOverlaySurface() => renderTexture;
+
+        /// <summary>返回正向画面。调用后会保持本曲后续输出的朝向，供持续取帧。</summary>
+        public RenderTexture GetRenderTexture()
+        {
+            requireUprightTexture = true;
+            if (!directRasterLayout)
+                return renderTexture;
+
+            // 只转换已显示的画面，不提前完成等待 LateUpdate 的下一帧。
+            if (!TryRestoreDisplayOrientation())
+            {
+                // 纹理刚丢失时不能把清空的结果记作已呈现，暂停同刻也要重画。
+                presentedTime = double.NaN;
+                ClearRenderTexture();
+            }
+            SetRasterLayout(false);
+            return renderTexture;
+        }
+
+        bool TryRestoreDisplayOrientation()
+        {
+            if (renderTexture == null || !renderTexture.IsCreated())
+                return false;
+            var previous = RenderTexture.active;
+            bool srgb = GL.sRGBWrite;
+            var filter = renderTexture.filterMode;
+            try
+            {
+                if (!EnsureRasterSurface())
+                    return false;
+                renderTexture.filterMode = FilterMode.Point;
+                GL.sRGBWrite = false;
+                Graphics.Blit(renderTexture, rasterSurface, new Vector2(1, -1), new Vector2(0, 1));
+                Graphics.Blit(rasterSurface, renderTexture);
+                return true;
+            }
+            catch (UnityException e)
+            {
+                Debug.LogWarning($"[SBRenderer] 无法恢复截图纹理，下一帧将重新合成。{e.Message}");
+                return false;
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+                GL.sRGBWrite = srgb;
+                renderTexture.filterMode = filter;
+            }
+        }
 
         public RenderTexture GetVideoRenderTexture() => videoRT;
 
@@ -798,6 +866,25 @@ namespace OsuVR.Storyboard
                 );
         }
 
+        // 回到前台时，系统可能已经重建空白纹理。保留待绘制帧和触发历史，只让同刻缓存失效。
+        void OnApplicationPause(bool paused)
+        {
+            if (!paused)
+                InvalidateResumedFrame();
+        }
+
+        void OnApplicationFocus(bool focused)
+        {
+            if (focused)
+                InvalidateResumedFrame();
+        }
+
+        void InvalidateResumedFrame()
+        {
+            if (isRendering && SupportsDirectRaster())
+                presentedTime = double.NaN;
+        }
+
         void Update()
         {
             // 只有 Fail 图层时没有精灵，仍需合成底图及视频失败后的回退画面。
@@ -824,7 +911,7 @@ namespace OsuVR.Storyboard
                 && !hasVideo
                 && !(underlayTexture is RenderTexture)
                 && renderTexture.IsCreated()
-                && (rasterSurface == null || rasterSurface.IsCreated())
+                && (directRasterLayout || rasterSurface == null || rasterSurface.IsCreated())
                 && (
                     musicTime == presentedTime
                     || (
@@ -926,6 +1013,7 @@ namespace OsuVR.Storyboard
         {
             if (!isRendering)
                 return;
+            requireUprightTexture = true;
             ProcessPendingTriggers();
             ScheduleStoryboardFrame(milliseconds);
             FinishFrame();
@@ -951,23 +1039,77 @@ namespace OsuVR.Storyboard
             if (!framePending)
                 return;
             framePending = false;
+            // 纹理重建后提交仍可能失败，只有成功绘制的帧才可在暂停或尾奏时复用。
+            presentedTime = double.NaN;
             if (_jobActiveCount <= 128)
                 PrepareDraws().Execute();
-            RenderInstances();
-            presentedTime = frameTime;
+            if (RenderInstances())
+                presentedTime = frameTime;
         }
 
-        void RenderInstances()
+        internal bool IsDirectRasterSurface(Texture texture) =>
+            directRasterLayout && ReferenceEquals(texture, renderTexture);
+
+        void SetRasterLayout(bool direct)
+        {
+            if (directRasterLayout == direct)
+                return;
+            directRasterLayout = direct;
+            var screen = HolographicScreenManager.Instance;
+            if (screen != null)
+                screen.SyncStoryboardSurfaceLayout();
+        }
+
+        bool CanRenderDirectToScreen()
+        {
+            if (!topOrigin || requireUprightTexture || !SupportsDirectRaster())
+                return false;
+            var screen = HolographicScreenManager.Instance;
+            return screen != null && screen.IsStoryboardSurfaceBound(renderTexture);
+        }
+
+        static bool IsDirectRasterRuntimePlatform(RuntimePlatform platform) =>
+            platform == RuntimePlatform.Android
+            || platform == RuntimePlatform.WindowsPlayer
+            || platform == RuntimePlatform.WindowsEditor;
+
+        bool SupportsDirectRaster()
+        {
+#if UNITY_EDITOR
+            if (directRasterOverrideForTests > 0)
+                return true;
+            if (directRasterOverrideForTests < 0)
+                return false;
+#endif
+            return IsDirectRasterRuntimePlatform(Application.platform);
+        }
+
+        bool EnsureRasterSurface()
+        {
+            if (rasterSurface == null)
+            {
+                rasterSurface = new RenderTexture(renderTexture.descriptor)
+                {
+                    name = "Storyboard display raster",
+                    filterMode = FilterMode.Point,
+                };
+            }
+            return rasterSurface.IsCreated() || rasterSurface.Create();
+        }
+
+        bool RenderInstances()
         {
             if (renderTexture == null || storyboardMaterial == null)
-                return;
-            if (!renderTexture.IsCreated())
-                renderTexture.Create();
-            if (rasterSurface != null && !rasterSurface.IsCreated())
-                rasterSurface.Create();
+                return false;
+            if (!renderTexture.IsCreated() && !renderTexture.Create())
+                return false;
+            bool direct = CanRenderDirectToScreen();
+            bool flip = topOrigin && !direct;
+            if (flip && !EnsureRasterSurface())
+                return false;
             var summary = drawSummary[0];
             drawCommands.Clear();
-            drawCommands.SetRenderTarget(rasterSurface != null ? rasterSurface : renderTexture);
+            drawCommands.SetRenderTarget(flip ? rasterSurface : renderTexture);
             drawCommands.SetViewport(new Rect(0, 0, renderTexture.width, renderTexture.height));
             drawCommands.ClearRenderTarget(false, true, Color.black);
             if (summary.x > 0)
@@ -1030,15 +1172,19 @@ namespace OsuVR.Storyboard
             }
             if (!isWidescreen)
                 drawCommands.DisableScissorRect();
-            // 先按显示方向光栅化, 再适配 Unity 的 RT 方向。
-            // 翻转几何会改变半像素边界处的边缘像素归属。
-            if (rasterSurface != null)
+            // 翻转几何会改变半像素处的边缘归属。直接显示时只翻转幕布与映光的取样方向。
+            if (flip)
+            {
                 drawCommands.Blit(
                     rasterSurface,
                     renderTexture,
                     new Vector2(1, -1),
                     new Vector2(0, 1)
                 );
+#if UNITY_EDITOR
+                LegacyFlipBlitCount++;
+#endif
+            }
             // 显式的命令顺序绕过 URP 的透明排序与 LightMode 选择。
             var previousTarget = RenderTexture.active;
             bool previousSRGB = GL.sRGBWrite;
@@ -1052,6 +1198,12 @@ namespace OsuVR.Storyboard
                 RenderTexture.active = previousTarget;
                 GL.sRGBWrite = previousSRGB;
             }
+            SetRasterLayout(direct);
+#if UNITY_EDITOR
+            if (direct)
+                DirectRasterFrameCount++;
+#endif
+            return true;
         }
 
         void ClearRenderTexture()
@@ -1471,17 +1623,13 @@ namespace OsuVR.Storyboard
             );
             renderTexture.name = "Storyboard encoded RGB";
             renderTexture.wrapMode = TextureWrapMode.Clamp;
+            renderTexture.filterMode = FilterMode.Bilinear;
             renderTexture.antiAliasing = 1;
             renderTexture.Create();
-            if (SystemInfo.graphicsUVStartsAtTop)
-            {
-                rasterSurface = new RenderTexture(renderTexture.descriptor)
-                {
-                    name = "Storyboard display raster",
-                    filterMode = FilterMode.Point,
-                };
-                rasterSurface.Create();
-            }
+            topOrigin = SystemInfo.graphicsUVStartsAtTop;
+            // 支持直绘的平台按需创建中间翻转纹理，非目标平台沿用旧路预分配。
+            if (topOrigin && !SupportsDirectRaster())
+                EnsureRasterSurface();
             renderCamera.targetTexture = renderTexture;
             renderCamera.enabled = false; // 有序合成器使用同一套投影矩阵。
             ClearRenderTexture();
@@ -1529,6 +1677,15 @@ namespace OsuVR.Storyboard
                 DestroyImmediate(value);
         }
 
+        void ReleaseRasterSurface()
+        {
+            if (rasterSurface == null)
+                return;
+            rasterSurface.Release();
+            ReleaseObject(rasterSurface);
+            rasterSurface = null;
+        }
+
         void OnDestroy()
         {
             UnloadAll();
@@ -1543,11 +1700,7 @@ namespace OsuVR.Storyboard
                 ReleaseObject(renderTexture);
             }
 
-            if (rasterSurface != null)
-            {
-                rasterSurface.Release();
-                ReleaseObject(rasterSurface);
-            }
+            ReleaseRasterSurface();
             if (quadMesh != null)
                 ReleaseObject(quadMesh);
 

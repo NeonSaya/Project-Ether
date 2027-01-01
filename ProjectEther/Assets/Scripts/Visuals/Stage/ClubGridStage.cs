@@ -100,6 +100,36 @@ namespace OsuVR
         private Texture2D atriumPalette;
         private Texture2D stagePalette;
         private Material sky;
+#if UNITY_ANDROID || UNITY_EDITOR
+        private MeshRenderer skyRenderer;
+        private MeshFilter skyFilter;
+        private Mesh skyMesh;
+        private Texture2D skyTexture;
+        private Shader skyShader;
+        private static readonly int SkyMapId = Shader.PropertyToID("_BaseMap");
+
+        // 只认本舞台实际创建的整球和贴图。材质、网格或贴图被替换时保留原有星云绘制。
+        internal MeshRenderer OpaqueSky
+        {
+            get
+            {
+                if (
+                    !isActiveAndEnabled
+                    || !skyRenderer
+                    || !skyFilter
+                    || !skyMesh
+                    || !skyTexture
+                    || skyFilter.sharedMesh != skyMesh
+                    || !sky
+                    || sky.shader != skyShader
+                    || skyRenderer.sharedMaterial != sky
+                    || sky.GetTexture(SkyMapId) != skyTexture
+                )
+                    return null;
+                return skyRenderer;
+            }
+        }
+#endif
         private GameObject performance;
         private int dustRevision;
 
@@ -115,6 +145,13 @@ namespace OsuVR
             spectrumStage?.Dispose();
             spectrumStage = null;
             sky = null;
+#if UNITY_ANDROID || UNITY_EDITOR
+            skyRenderer = null;
+            skyFilter = null;
+            skyMesh = null;
+            skyTexture = null;
+            skyShader = null;
+#endif
             performance = null;
             DestroySafe(stagePalette);
             stagePalette = null;
@@ -127,13 +164,23 @@ namespace OsuVR
             if (skyMap != null)
             {
                 sky = NewGlow(Color.white, false, skyMap, "EtherSky");
-                AddMesh(
+                var dome = AddMesh(
                     "EtherSky",
                     NewMesh(EtherSky.Create()),
                     sky,
                     new Vector3(0f, 2.46f, 0f),
                     Quaternion.identity
                 );
+#if UNITY_ANDROID || UNITY_EDITOR
+                if (sky.shader.name == "Universal Render Pipeline/Unlit")
+                {
+                    skyRenderer = dome.GetComponent<MeshRenderer>();
+                    skyFilter = dome.GetComponent<MeshFilter>();
+                    skyMesh = skyFilter.sharedMesh;
+                    skyTexture = skyMap;
+                    skyShader = sky.shader;
+                }
+#endif
                 performance = AddEmpty("Performance", Vector3.zero, Quaternion.identity);
             }
             stagePalette = new Texture2D(
@@ -538,6 +585,10 @@ namespace OsuVR
                     spectrumStage.Hide();
                 if (playing)
                     atrium.Hide();
+#if UNITY_ANDROID || UNITY_EDITOR
+                if (playing && skyRenderer != null)
+                    environment.BindNebulaSky(this);
+#endif
                 bool hall =
                     !playing
                     && system != null
